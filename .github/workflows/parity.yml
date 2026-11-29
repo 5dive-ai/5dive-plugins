@@ -128,7 +128,7 @@ jobs:
           browser_probe_timeout_unit.sh browser_served_probe_unit.sh browser_launch_env_unit.sh
           browser_act_upload_unit.sh browser_act_show_expect_unit.sh browser_signin_form_unit.sh
           browser_read_lists_unit.sh browser_pay_checkout_unit.sh browser_fetch_nudge_unit.sh
-          browser_finish_check_unit.sh browser_lease_wait_unit.sh browser_groups_unit.sh
+          browser_finish_check_unit.sh browser_lease_wait_unit.sh
         env:
           BROWSER_UPSTREAM_DIR: ${{ runner.temp }}/5dive-browser
           BROWSER_MIRROR_BRANCH: ${{ github.head_ref || github.ref_name }}
@@ -182,8 +182,11 @@ jobs:
       # DIVE-5336: the owner's authenticator seed. LAST: its live arm needs the
       # pinned playwright-core, installed in the copied tree (`run --npm`), and the
       # browser suites above grade the executor's "playwright is absent" refusals.
-      - name: browser totp harness (5dive-browser's own, on this tree)
-        run: bash tests/browser_mirror.sh run --npm browser_totp_unit.sh
+      # DIVE-9530: the sign-in groups harness runs here too: its L live arms need
+      # that playwright-core and FAIL by design under CI without it (upstream runs
+      # it after its own install as well).
+      - name: browser totp and groups harnesses (5dive-browser's own, on this tree)
+        run: bash tests/browser_mirror.sh run --npm browser_totp_unit.sh browser_groups_unit.sh
         env:
           BROWSER_UPSTREAM_DIR: ${{ runner.temp }}/5dive-browser
           FIVEDIVE_BROWSER_LEASE_WAIT: "no"
