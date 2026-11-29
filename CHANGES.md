@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Fixed — browser 1.100.0: a second job on the same signed-in site waits its turn instead of failing (DIVE-9513)
+- Mirror of 5dive-ai/5dive-browser#192 (c909e84), which also brings 1.99.0 (#191, DIVE-9506: the agent checks every
+  sort, filter and answer the task asks for before it finishes). A page verb on a site another caller holds now queues
+  for up to 2 minutes (`FIVEDIVE_BROWSER_LEASE_WAIT`, default 120 s) with one line naming the holder, so a scheduled
+  read no longer skips; `--no-wait` keeps the old fail-fast, and `totp fill` and `lease --take` stay fail-fast.
+- parity runs two more upstream harnesses on this copy: `browser_finish_check_unit.sh`, `browser_lease_wait_unit.sh`.
+
 ### Fixed — browser 1.98.1: opening a menu card is not a payment, and a typed yes approves nothing (DIVE-9502)
 - Mirror of 5dive-ai/5dive-browser#190 (85c8e72), which also brings 1.98.0 (#189, DIVE-9500: a failed page fetch
   points the agent at `5dive browser read`, the new `hooks/`). A click is classified by the control's name plus its
