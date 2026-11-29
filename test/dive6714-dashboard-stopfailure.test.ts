@@ -79,7 +79,7 @@ const helperLog = () => (existsSync(join(home, 'helper.log')) ? readFileSync(joi
 // Wait (bounded) for its last line — "pending=…\n" — then hand back the log;
 // the caller's assertions stay exactly as strict. A missed deadline returns
 // whatever is there, so a hook that never starts the helper still fails.
-function awaitHelperLog(deadlineMs = 10_000): string {
+function awaitHelperLog(deadlineMs = 3_000): string {
   const end = Date.now() + deadlineMs
   let log = helperLog()
   while (!/^pending=.*\n/m.test(log) && Date.now() < end) {
