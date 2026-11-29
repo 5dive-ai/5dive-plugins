@@ -128,9 +128,14 @@ jobs:
           browser_probe_timeout_unit.sh browser_served_probe_unit.sh browser_launch_env_unit.sh
           browser_act_upload_unit.sh browser_act_show_expect_unit.sh browser_signin_form_unit.sh
           browser_read_lists_unit.sh browser_pay_checkout_unit.sh browser_fetch_nudge_unit.sh
+          browser_finish_check_unit.sh browser_lease_wait_unit.sh browser_groups_unit.sh
         env:
           BROWSER_UPSTREAM_DIR: ${{ runner.temp }}/5dive-browser
           BROWSER_MIRROR_BRANCH: ${{ github.head_ref || github.ref_name }}
+          # DIVE-9513 (browser 1.100.0): a page verb waits its turn on a held site. The older
+          # harnesses hold a lease on purpose and grade the refusal, so they keep the fail-fast,
+          # as upstream's CI does; browser_lease_wait_unit.sh unsets it and grades the wait.
+          FIVEDIVE_BROWSER_LEASE_WAIT: "no"
       # DIVE-7658: `5dive agent teams connect|status|disconnect` against a stubbed
       # 5dive. Root: connect writes another user's 0600 file and refuses anyone else.
       - name: teams CLI harness
@@ -181,4 +186,5 @@ jobs:
         run: bash tests/browser_mirror.sh run --npm browser_totp_unit.sh
         env:
           BROWSER_UPSTREAM_DIR: ${{ runner.temp }}/5dive-browser
+          FIVEDIVE_BROWSER_LEASE_WAIT: "no"
           BROWSER_MIRROR_BRANCH: ${{ github.head_ref || github.ref_name }}
