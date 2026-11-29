@@ -1,5 +1,14 @@
 ## Unreleased
 
+### Fixed — browser 1.100.1: sign-in groups show again in the app; `group ls` answers the CLI's forwarded --json (DIVE-9530)
+- Mirror of 5dive-ai/5dive-browser `dive-9530-group-ls-json-mode` (901c7fa), which also brings 1.99.0 (#191, DIVE-9506:
+  the finish check before a turn that drove a page stops) and 1.100.0 (#192, DIVE-9513: a second job on a busy site
+  waits its turn). The 5dive CLI passes a global `--json` to a plugin as `FIVEDIVE_JSON_MODE=1`; `group ls` and ten
+  other verbs only read the literal flag, so `5dive browser group ls --json` printed text and the groups control never
+  showed. They read both now.
+- parity runs three more upstream harnesses on this copy (`browser_finish_check_unit.sh`, `browser_lease_wait_unit.sh`,
+  `browser_groups_unit.sh`) and pins `FIVEDIVE_BROWSER_LEASE_WAIT=no` for the older ones, as upstream's CI does.
+
 ### Fixed — browser 1.98.1: opening a menu card is not a payment, and a typed yes approves nothing (DIVE-9502)
 - Mirror of 5dive-ai/5dive-browser#190 (85c8e72), which also brings 1.98.0 (#189, DIVE-9500: a failed page fetch
   points the agent at `5dive browser read`, the new `hooks/`). A click is classified by the control's name plus its

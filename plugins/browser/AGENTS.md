@@ -399,6 +399,11 @@ the Vault first. On your next turn, check the login or fill by name. Never ask f
 - **Every brokered request is attributed to YOU.** The daemon reads the calling seat from the
   kernel, so the lease and the audit row say `holder=claude on_behalf_of=<your seat>`. You
   cannot set that field and should not try to.
+- **A busy site is a line, not a failure (DIVE-9513).** One caller at a time per site. If
+  another job holds it, your verb waits its turn (up to 120 s) and prints one line saying who
+  has it: `waiting for the <site> browser: held by …`. That pause is not a hang; do not kill
+  it or retry in parallel. `--wait=<seconds>` waits longer; `--no-wait` refuses at once (exit
+  69) for a caller that would rather skip. Still busy after the wait: exit 69 naming the holder.
 - **Some sites block datacenter IPs at login.** "Request blocked by network security" is the
   site's policy meeting a VM's IP, not our bug. Tell the human: some sites block server IPs;
   `5dive browser proxy set <url>` sends this box's browser through your own proxy. Use only a

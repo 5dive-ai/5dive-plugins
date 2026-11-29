@@ -81,7 +81,7 @@ still does not load, say so rather than reading the screenshot as the page.
 The box's logins share one browser (Shopify, CJ, Facebook…). When you use a site, that browser
 switches to the way the site needs: input mode for CJ, the normal browser for Shopify. A verb
 that says it re-served the browser did that; carry on. It will not switch while the owner is in
-the window or another agent is mid-step: wait and try again, with `--wait` on an input verb.
+the window or another agent is mid-step: the verb waits its turn (up to 120 s, `--wait=<s>` for longer).
 `status` never switches it. If the window is stuck or in the wrong mode, restart it yourself:
 
 ```bash

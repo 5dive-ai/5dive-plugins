@@ -507,6 +507,10 @@ usage() {
                                       # at a time: two in one logged-in profile
                                       # overwrite each other and read as flakiness.
                                       # A person at the viewer PREEMPTS an agent.
+                                      # A busy browser is a LINE: every page verb
+                                      # waits its turn (up to 120s, one stderr line
+                                      # says who has it). --wait=<s> waits longer,
+                                      # --no-wait refuses at once (exit 69).
   5dive browser snapshot <site> <url> [--out=<dir>] [--interactive] [--json] [--wait-for=<target>] [--delta]
                                       # ONE cycle, one page instant: the refs, the
                                       # document and a PNG of the same tab. What `tree`,
@@ -1635,6 +1639,7 @@ USAGE
 
 _group_ls() {
   local json=0 a
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
   for a in "$@"; do
     case "$a" in --json) json=1 ;; *) die "$E_USAGE" "unknown flag: $a" ;; esac
   done
@@ -4025,6 +4030,21 @@ _verify_spec() {
 # and that sharing is the corruption being avoided. A read-only lease would be a
 # lease that protects the cheap half.
 #
+# A BUSY BROWSER IS A LINE, NOT A REFUSAL (DIVE-9513). Every page verb (snapshot,
+# read, links, shot, tree, act, run, the input verbs, clipboard) WAITS ITS TURN in
+# the FIFO below, up to LEASE_WAIT_DEFAULT seconds, when the caller names no wait.
+# It used to refuse at once unless the caller passed --wait, and box report 1643
+# was the price: an owner's 10-minute read-only watch logged "browser busy,
+# nothing read" every time an agent's snapshot happened to hold the site. A lease
+# lives for one call, so the line moves between an agent's calls. Parallel reads
+# on a COPY of the login were the other option and were not chosen (lodar,
+# 2026-11-28): some sites sign out a login that is used twice at once.
+# --no-wait (or FIVEDIVE_BROWSER_LEASE_WAIT=no) is the old fail-fast.
+# STILL FAIL-FAST, ON PURPOSE: `totp fill` (a code that waits two minutes has
+# expired), `lease --take` (a hold taken by hand says at once that it did not get
+# the browser; it has --wait), and render's own re-acquire guard (a process that
+# already holds the lease must not queue behind itself).
+#
 # EVERY PATH THIS SECTION DELETES IS BUILT WITH ${x:?}. These are `rm -rf` on
 # paths assembled from variables, inside a directory holding a live credential.
 # An empty component would make one of them an rm of the profile root or of `/`,
@@ -4034,6 +4054,17 @@ _verify_spec() {
 LEASE_TTL_DEFAULT=300
 LEASE_TTL_MAX=3600
 LEASE_WAIT_DEFAULT=120
+
+# The wait a page verb uses when its caller named none (DIVE-9513): the
+# FIVEDIVE_BROWSER_LEASE_WAIT seconds, or `no` for the old fail-fast, else 120.
+# A value that is neither is not a reason to refuse a read: it reads as the default.
+_lease_wait_default() {
+  local w="${FIVEDIVE_BROWSER_LEASE_WAIT:-}"
+  case "$w" in
+    no|0) echo no ;;
+    *) if [[ "$w" =~ ^[0-9]{1,5}$ ]]; then echo "$w"; else echo "$LEASE_WAIT_DEFAULT"; fi ;;
+  esac
+}
 
 _lease_dir()   { echo "${1:?lease: no profile dir}/.5dive-lease"; }
 _lease_meta()  { echo "${1:?lease: no profile dir}/.5dive-lease/meta"; }
@@ -4088,7 +4119,7 @@ _lease_own_note() {  # _lease_own_note <describe-line>
   local me; me="$(_seat)"
   case "$1" in
     *"held by $me ("*|*"on behalf of $me ("*)
-      printf '\nThat holder is THIS seat (%s): an earlier browser call of yours is still running, usually one\nwhose caller stopped waiting while it was still typing. It frees the moment that call ends.\nQueue behind it instead of retrying: add --wait (or --wait=<seconds> on act).' "$me" ;;
+      printf '\nThat holder is THIS seat (%s): an earlier browser call of yours is still running, usually one\nwhose caller stopped waiting while it was still typing. It frees the moment that call ends.\nQueue behind it instead of retrying: run it again without --no-wait (it waits its turn, up to %ss),\nor with --wait=<seconds> for a longer turn.' "$me" "$LEASE_WAIT_DEFAULT" ;;
   esac
 }
 
@@ -4194,6 +4225,28 @@ _lease_queue_first() {  # echoes the oldest LIVE ticket, sweeping dead ones
   done
   return 1
 }
+# How many LIVE waiters joined before <ticket> (DIVE-9513: the place in line the
+# waiting line names). Dead tickets are skipped, not swept: the sweep is
+# _lease_queue_first's job and one sweeper is enough.
+_lease_queue_ahead() {  # _lease_queue_ahead <profile-dir> <ticket> -> count
+  local q f pid n=0 mine="${2##*/}"
+  q="$(_lease_qdir "${1:?}")"
+  for f in $(ls -1 "$q" 2>/dev/null | sort); do
+    [[ "$f" == "$mine" ]] && break
+    pid=$(cat "${q:?}/${f:?}" 2>/dev/null)
+    [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null && n=$(( n + 1 ))
+  done
+  printf '%s\n' "$n"
+}
+# The one line a queued caller prints (DIVE-9513), so a two-minute pause reads
+# as a line and not as a hang. <who> is a describe line ("busy: held by …").
+_lease_wait_say() {  # _lease_wait_say <site> <who> <ahead|""> <wait-seconds>
+  local who="${2#busy: }" place=""
+  who="${who%%$'\n'*}"
+  [[ -n "$3" ]] && { if (( $3 > 0 )); then place=", $3 ahead of you"; else place=", you are next"; fi; }
+  printf '%s: waiting for the %s browser: %s%s (up to %ss; --no-wait refuses at once instead)\n' \
+    "$PROG" "$1" "${who:-held by another caller}" "$place" "$4" >&2
+}
 
 # ---- the one entry point every verb uses ------------------------------------
 _LEASE_DIR=""; _LEASE_TOKEN=""; _LEASE_TICKET=""
@@ -4282,15 +4335,22 @@ Nothing was taken. Stop it and let the next call start it again:  sudo 5dive bro
     fi
     [[ "$wait" == no ]] && break
     (( waited >= wait )) && break
+    # One line, once, naming who has it (DIVE-9513). The broker has no ticket
+    # queue (see above), so there is no place in line to name.
+    (( waited == 0 )) && _lease_wait_say "$site" "$err" "" "$wait"
     sleep 1; waited=$(( waited + 1 ))
   done
   if [[ -z "$token" ]]; then
     local who; who=$(_daemon_call "$d" '{"op":"lease","act":"status"}' 2>/dev/null)
     [[ -n "$who" ]] || who="$err"
-    die "$E_UNAVAILABLE" "${who:-busy: somebody else holds it}$(_lease_own_note "$who")
-Another caller holds the $site browser on this box. Refusing rather than joining them in it: two callers in
-one logged-in profile overwrite each other's drafts and read as site flakiness, not as a collision.
-Wait for it with --wait, or see who has it: 5dive browser lease $site --status"
+    if [[ "$wait" == no ]]; then
+      die "$E_UNAVAILABLE" "${who:-busy: somebody else holds it}$(_lease_own_note "$who")
+Another caller holds the $site browser on this box. Refusing (--no-wait) rather than joining them in it: two
+callers in one logged-in profile overwrite each other's drafts and read as site flakiness, not as a collision.
+Leave out --no-wait to wait your turn (up to ${LEASE_WAIT_DEFAULT}s), or see who has it: 5dive browser lease $site --status"
+    fi
+    die "$E_UNAVAILABLE" "waited ${waited}s for the $site browser and it is still ${who:-busy: somebody else holds it}$(_lease_own_note "$who")
+Try again later, or see who has it: 5dive browser lease $site --status"
   fi
   _LEASE_DIR="$d"; _LEASE_TOKEN="$token"
   trap '_lease_release' EXIT
@@ -4298,7 +4358,11 @@ Wait for it with --wait, or see who has it: 5dive browser lease $site --status"
 }
 
 _lease_take() {  # _lease_take <site> <profile-dir> <purpose> [<wait-seconds>|no]
-  local site="$1" d="${2:?}" purpose="$3" wait="${4:-no}" token
+  # No wait named == the default wait (DIVE-9513), not a refusal.
+  local site="$1" d="${2:?}" purpose="$3" wait="${4:-$(_lease_wait_default)}" token
+  [[ "$wait" == 0 ]] && wait=no
+  [[ "$wait" == no || "$wait" =~ ^[0-9]{1,5}$ ]] \
+    || die "$E_USAGE" "the lease wait takes whole seconds (--wait=<seconds>) or --no-wait; got: $wait"
   local ttl="${FIVEDIVE_BROWSER_LEASE_TTL:-$LEASE_TTL_DEFAULT}"
   (( ttl > LEASE_TTL_MAX )) && ttl="$LEASE_TTL_MAX"
   if (( _SITE_BROKERED )); then _lease_take_brokered "$site" "$d" "$purpose" "$wait" "$ttl"; return $?; fi
@@ -4310,12 +4374,13 @@ _lease_take() {  # _lease_take <site> <profile-dir> <purpose> [<wait-seconds>|no
   if [[ "$wait" == no ]]; then
     local _desc; _desc="$(_lease_describe "$d")"
     die "$E_UNAVAILABLE" "${_desc}$(_lease_own_note "$_desc")
-Another caller holds the $site browser. Refusing rather than joining them in it: two callers in one
-logged-in profile overwrite each other's drafts and read as site flakiness, not as a collision.
-Wait for it with --wait, or see who has it: 5dive browser lease $site --status"
+Another caller holds the $site browser. Refusing (--no-wait) rather than joining them in it: two callers in
+one logged-in profile overwrite each other's drafts and read as site flakiness, not as a collision.
+Leave out --no-wait to wait your turn (up to ${LEASE_WAIT_DEFAULT}s), or see who has it: 5dive browser lease $site --status"
   fi
   _LEASE_TICKET=$(_lease_queue_join "$d")
   trap '_lease_release' EXIT
+  _lease_wait_say "$site" "$(_lease_describe "$d")" "$(_lease_queue_ahead "$d" "$_LEASE_TICKET")" "$wait"
   local waited=0
   while (( waited < wait )); do
     if [[ "$(_lease_queue_first "$d")" == "$_LEASE_TICKET" ]] \
@@ -4327,7 +4392,9 @@ Wait for it with --wait, or see who has it: 5dive browser lease $site --status"
     fi
     sleep 1; waited=$(( waited + 1 ))
   done
-  die "$E_UNAVAILABLE" "waited ${wait}s for the $site browser and it is still $(_lease_describe "$d")"
+  local _desc; _desc="$(_lease_describe "$d")"
+  die "$E_UNAVAILABLE" "waited ${wait}s for the $site browser and it is still ${_desc}$(_lease_own_note "$_desc")
+Try again later, or see who has it: 5dive browser lease $site --status"
 }
 
 cmd_lease() {
@@ -4487,11 +4554,12 @@ cmd_run() {
   #
   # --approved-id, and not act's --approved, for the same reason (DIVE-4984): a
   # bare `approved` could be an adapter's {approved}; a dashed name cannot.
-  local lwait=no psettle="" approved="" rest=() a
+  local lwait="" psettle="" approved="" rest=() a
   for a in "$@"; do
     case "$a" in
       --lease-wait)    lwait="$LEASE_WAIT_DEFAULT" ;;
       --lease-wait=*)  lwait="${a#*=}" ;;
+      --no-wait|--no-lease-wait) lwait=no ;;
       --page-settle=*) psettle="${a#*=}" ;;
       --approved-id=*) approved="${a#*=}" ;;
       *) rest+=("$a") ;;
@@ -4859,7 +4927,8 @@ _run_verify_in_session() {  # <adapter-file> <action> <profile-dir> <url> <expec
 # file, it survives a navigation, a browser restart and a class-name change, and
 # the browser that printed it does not have to still be running when it is used.
 cmd_tree() {
-  local site="" url="" interactive=0 json=0 wait="no" settle=""
+  local site="" url="" interactive=0 json=0 wait="" settle=""
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
   while (($#)); do
     case "$1" in
       --interactive) interactive=1 ;;
@@ -4867,6 +4936,7 @@ cmd_tree() {
       --settle=*) settle="${1#*=}" ;;
       --wait)   wait="$LEASE_WAIT_DEFAULT" ;;
       --wait=*) wait="${1#*=}" ;;
+      --no-wait) wait=no ;;
       -h|--help) usage; return 0 ;;
       -*) die "$E_USAGE" "unknown flag: $1" ;;
       *) if [[ -z "$site" ]]; then site="$1"; else url="$1"; fi ;;
@@ -7311,7 +7381,8 @@ _page_open() {  # _page_open <site> <url>
   # the whole prologue, and a second acquire by the same process would deadlock
   # against itself.
   if [[ -z "$_LEASE_TOKEN" ]]; then
-    _lease_take "$site" "$dir" "${_PG_PURPOSE:-render}" no
+    # DIVE-9513: read/links/shot wait their turn too; --no-wait / --lease-wait set it.
+    _lease_take "$site" "$dir" "${_PG_PURPOSE:-render}" "${_PG_LEASE_WAIT:-}"
     trap '_lease_and_serve_release' EXIT
   fi
 
@@ -7480,6 +7551,8 @@ cmd_shot() {
       --size=*) size="${1#*=}" ;;
       --full)   size="$SHOT_SIZE_FULL" ;;
       --wait=*) wait="${1#*=}" ;;
+      --no-wait) _PG_LEASE_WAIT=no ;;
+      --lease-wait=*) _PG_LEASE_WAIT="${1#*=}" ;;
       -h|--help) usage; return 0 ;;
       -*) die "$E_USAGE" "unknown flag: $1" ;;
       *) if [[ -z "$site" ]]; then site="$1"; else url="$1"; fi ;;
@@ -7937,6 +8010,8 @@ READ_CAP_DEFAULT=30000
 _cmd_read_like() { # _cmd_read_like read|links <site> <url> [flags]
   local kind="$1"; shift
   local site="" url="" out="" json=0 wait="$READ_WAIT_DEFAULT" wait_for="" full=0
+  # links already prints JSON, so only read takes the forwarded --json (DIVE-9530)
+  [[ "$kind" == read && "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1
   local -a more=()
   local cap="${FIVEDIVE_BROWSER_READ_CAP_MS:-$READ_CAP_DEFAULT}"
   while (($#)); do
@@ -7948,6 +8023,8 @@ _cmd_read_like() { # _cmd_read_like read|links <site> <url> [flags]
          [[ -n "$READ_GREP" ]] || die "$E_USAGE" "--grep takes a regex (grep -E, any case), like --grep='price|total'"
          grep -qiE -- "$READ_GREP" </dev/null; (( $? != 2 )) || die "$E_USAGE" "--grep: not a valid regex: $READ_GREP" ;;
       --wait=*) wait="${1#*=}" ;;
+      --no-wait) _PG_LEASE_WAIT=no ;;
+      --lease-wait=*) _PG_LEASE_WAIT="${1#*=}" ;;
       --wait-for=*) wait_for="${1#*=}"; _wait_for_ok "$wait_for" || die "$E_USAGE" "--wait-for takes one CSS selector, ref=<role>/<name> or text=<words>" ;;
       -h|--help)
         if [[ "$kind" == read ]]; then
@@ -8399,7 +8476,8 @@ _settle_json() {
 }
 
 cmd_snapshot() {
-  local site="" url="" out="" interactive=0 json=0 shot=1 full=0 wait="no" settle="" wait_for="" delta=0
+  local site="" url="" out="" interactive=0 json=0 shot=1 full=0 wait="" settle="" wait_for="" delta=0
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
   while (($#)); do
     case "$1" in
       --out=*)  out="${1#*=}" ;;
@@ -8412,6 +8490,7 @@ cmd_snapshot() {
       --settle=*) settle="${1#*=}" ;;
       --wait)   wait="$LEASE_WAIT_DEFAULT" ;;
       --wait=*) wait="${1#*=}" ;;
+      --no-wait) wait=no ;;
       -h|--help)
         printf '%s snapshot <site> <url> [--out=<dir>] [--interactive] [--json] [--no-shot] [--full] [--wait-for=<selector|ref=…|text=…>] [--delta]\n' "$PROG"
         printf '  --delta: only what changed since your last snapshot of <site> (within %ss), and no page.png when it barely moved.\n' "$SNAP_DELTA_TTL"
@@ -9300,7 +9379,8 @@ _act_upload_stage() {  # <steps-file> <stage>
 }
 
 cmd_act() {
-  local site="" url="" steps="" expect="" approved="" out="" json=0 wait="no" settle="" shot=1
+  local site="" url="" steps="" expect="" approved="" out="" json=0 wait="" settle="" shot=1
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
   local wait_for="" interactive=0 expect_wait="${FIVEDIVE_BROWSER_EXPECT_WAIT_MS:-$ACT_EXPECT_WAIT_DEFAULT}" record=""
   _ACT_FULL=0; _ACT_LOOK=0; _ACT_RO=0
   local -a act_argv=("$@")
@@ -9325,6 +9405,7 @@ cmd_act() {
       --settle=*)   settle="${1#*=}" ;;
       --wait)       wait="$LEASE_WAIT_DEFAULT" ;;
       --wait=*)     wait="${1#*=}" ;;
+      --no-wait)    wait=no ;;
       -h|--help)
         printf '%s act [<site>] <url> --steps=<json> [--expect=<regex>] [--expect-wait=<ms>] [--wait-for=<selector|ref=…|text=…>] [--interactive] [--approved=<id>] [--out=<dir>] [--json] [--record=<routine>] [--full]\n' "$PROG"
         printf '  A served browser answers with what the steps changed (new refs, new text) since you last\n'
@@ -9842,6 +9923,7 @@ _act_session() {  # <site> <steps-file> <approved> <shot> <settle> <report> <all
 # .read-artifacts/<site>.<id>/downloads/ unless --out names a directory or a file.
 cmd_download() {
   local site="" url="" out="" json=0 target_dir="" target_file=""
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
   while (($#)); do
     case "$1" in
       --out=*) out="${1#*=}" ;;
@@ -10128,6 +10210,7 @@ _routine_record() {  # <site> <name> <url> <steps> <expect> <wait-for> <stderr-f
 cmd_routine() {
   local sub="${1:-ls}"; shift || true
   local site="" name="" from="" json=0 f
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
   while (($#)); do
     case "$1" in
       --from=*) from="${1#*=}"; [[ "$from" =~ ^[1-9][0-9]{0,2}$ ]] || die "$E_USAGE" "--from takes an act number (1 is the first); got: $from" ;;
@@ -10172,13 +10255,14 @@ cmd_routine() {
 
 cmd_replay() {
   local site="" name="" values="[]" json=0 from=1 approved="" wait="" input=""
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
   while (($#)); do
     case "$1" in
       --values=*) values="${1#*=}" ;;
       --input=*) input="${1#*=}" ;;
       --from=*) from="${1#*=}"; [[ "$from" =~ ^[1-9][0-9]{0,2}$ ]] || die "$E_USAGE" "--from takes an act number (1 is the first); got: $from" ;;
       --approved=*) approved="${1#*=}" ;;
-      --wait|--wait=*) wait="$1" ;;
+      --wait|--wait=*|--no-wait) wait="$1" ;;
       --json) json=1 ;;
       -h|--help)
         printf '%s replay <site> <routine> [--values=<json array>] [--from=<act>] [--approved=<id>] [--json]\n' "$PROG"
@@ -10534,6 +10618,7 @@ _tool_norm_fields() {  # <inputs|outputs> <json>
 cmd_mint() {
   local target="" name="" task="" url="" steps="" inputs='{}' outputs="" example="" access=read
   local expect="" wait_for="" from_routine="" private=0 trial=1 json=0
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
   while (($#)); do
     case "$1" in
       --task=*)    task="${1#*=}" ;;
@@ -10701,6 +10786,7 @@ cmd_tools() {
   local sub="ls"
   case "${1:-}" in ls|show|forget) sub="$1"; shift ;; esac
   local site="" name="" json=0 f
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
   while (($#)); do
     case "$1" in
       --json) json=1 ;;
@@ -14533,8 +14619,8 @@ _input_fetch() {
 # (unless <purpose> is empty) the lease. The owner's own seat starts the serve
 # if nothing holds the profile; a brokered seat has it started as the owner, on
 # demand, by `_open_site` -> `_broker_ready` (DIVE-5389).
-_input_open() {  # _input_open <site> <purpose> <lease-wait|no>
-  local site="$1" purpose="$2" wait="${3:-no}"
+_input_open() {  # _input_open <site> <purpose> [<lease-wait|no>]  (empty: the default wait, DIVE-9513)
+  local site="$1" purpose="$2" wait="${3:-}"
   command -v jq >/dev/null 2>&1 || die "$E_UNAVAILABLE" "jq is needed to talk to the $site browser and is not installed for this seat"
   _open_site "$site"
   local dir="$_SITE_DIR"
@@ -14617,7 +14703,8 @@ _input_rc() {  # map the daemon's exit to this command's, with the handoff advic
 
 cmd_input_verb() {  # <verb> <site> [<url>] [flags]
   local verb="$1"; shift
-  local site="" url="" out="" steps="" json=0 wait="no" settle="" swait=""
+  local site="" url="" out="" steps="" json=0 wait="" settle="" swait=""
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
   local -a act_argv=("$@")
   while (($#)); do
     case "$1" in
@@ -14631,6 +14718,7 @@ cmd_input_verb() {  # <verb> <site> [<url>] [flags]
       # The lease wait in seconds on every input verb (on shot/snapshot --wait=<n>
       # is the settle in ms, kept for the DOM verbs' habit).
       --lease-wait=*) wait="${1#*=}" ;;
+      --no-wait|--no-lease-wait) wait=no ;;
       # Flags of the DOM verbs that mean nothing here are accepted and ignored
       # rather than refused, so an agent's habitual call still gets its screen.
       --interactive|--full|--size=*|--dom=*|--wait-for=*|--expect=*|--expect-wait=*|--no-shot|--delta) ;;
@@ -14650,6 +14738,8 @@ cmd_input_verb() {  # <verb> <site> [<url>] [flags]
   case "$verb" in tree|read|links|run) _input_refuse_dom "$verb" "$site" ;; esac
   [[ -z "$settle" || "$settle" =~ ^[0-9]{1,5}$ ]] || die "$E_USAGE" "--settle takes milliseconds; got: $settle"
   [[ -z "$swait" || "$swait" =~ ^[0-9]{1,5}$ ]] || die "$E_USAGE" "--wait takes milliseconds; got: $swait"
+  # No lease flag: the box default (DIVE-9513), resolved before the check below.
+  [[ -n "$wait" ]] || wait="$(_lease_wait_default)"
   [[ "$wait" == no || "$wait" =~ ^[0-9]{1,5}$ ]] || die "$E_USAGE" "the lease wait takes seconds; got: $wait"
   if [[ -n "$url" ]]; then
     [[ "$url" =~ ^https?://[^/]+ ]] || die "$E_USAGE" "input mode opens only http(s) pages; got: $url"
@@ -14851,13 +14941,14 @@ CLIP_SECRET_CLI=/usr/local/bin/5dive
 # TEST SEAM, honoured only WITHOUT root: the CLI the value is piped to.
 [[ $EUID -ne 0 && -n "${FIVEDIVE_BROWSER_SECRET_CLI:-}" ]] && CLIP_SECRET_CLI="$FIVEDIVE_BROWSER_SECRET_CLI"
 cmd_clipboard() {
-  local site="" name="" conn=tools wait=no
+  local site="" name="" conn=tools wait=""
   while (($#)); do
     case "$1" in
       --to-secret=*) name="${1#*=}" ;;
       --connector=*) conn="${1#*=}" ;;
       --wait)        wait="$LEASE_WAIT_DEFAULT" ;;
       --wait=*|--lease-wait=*) wait="${1#*=}" ;;
+      --no-wait) wait=no ;;
       -h|--help)
         printf '%s clipboard <site> --to-secret=<NAME> [--connector=tools]   # the window'"'"'s clipboard into the secret store, never shown\n' "$PROG"
         printf '  for a key the site only lets you copy: click its Copy button (act), then run this. The clipboard is cleared after.\n'
@@ -14870,6 +14961,8 @@ cmd_clipboard() {
   [[ -n "$name" ]] || die "$E_USAGE" "the clipboard goes only into the secret store, never to the screen or a file: 5dive browser clipboard $site --to-secret=<NAME>"
   [[ "$name" =~ ^[A-Z_][A-Z0-9_]{0,63}$ ]] || die "$E_USAGE" "--to-secret takes a variable name, e.g. CJ_API_KEY; got: $name"
   [[ "$conn" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || die "$E_USAGE" "--connector takes a connector name, e.g. tools; got: $conn"
+  # No lease flag: the box default (DIVE-9513), resolved before the check below.
+  [[ -n "$wait" ]] || wait="$(_lease_wait_default)"
   [[ "$wait" == no || "$wait" =~ ^[0-9]{1,5}$ ]] || die "$E_USAGE" "the lease wait takes seconds; got: $wait"
   _valid_site "$site" && ! _is_public "$site" || die "$E_USAGE" "'$site' is not a site with a window of its own"
   _site_is_input "$site" || die "$E_UNAVAILABLE" "$site is served as the automated browser, so there is no window clipboard to read. This works on a site in input mode (its adapter says \"drive\": \"input\"). Nothing was saved."
