@@ -74,6 +74,20 @@ function fire(payload: Record<string, unknown>, opts: { tmux?: boolean } = {}) {
 const outbox = () => join(home, '.claude', 'channels', 'dashboard', 'notice-outbox')
 const notices = () => (existsSync(outbox()) ? readdirSync(outbox()).filter(n => n.endsWith('.json')) : []).map(n => JSON.parse(readFileSync(join(outbox(), n), 'utf8')))
 const helperLog = () => (existsSync(join(home, 'helper.log')) ? readFileSync(join(home, 'helper.log'), 'utf8') : '')
+// DIVE-9551: the hook spawns the helper DETACHED and exits, so on a loaded CI
+// runner the fake bun may not have written its log yet when fire() returns.
+// Wait (bounded) for its last line — "pending=…\n" — then hand back the log;
+// the caller's assertions stay exactly as strict. A missed deadline returns
+// whatever is there, so a hook that never starts the helper still fails.
+function awaitHelperLog(deadlineMs = 3_000): string {
+  const end = Date.now() + deadlineMs
+  let log = helperLog()
+  while (!/^pending=.*\n/m.test(log) && Date.now() < end) {
+    Bun.sleepSync(20)
+    log = helperLog()
+  }
+  return log
+}
 const resetIn = (s: number) => Math.floor(Date.now() / 1000) + s
 const limit = (tp: string, reset = resetIn(2 * 3600 + 10 * 60 + 20)) => ({
   message: 'Claude usage limit reached', reason: 'usage_limit', stopReason: 'rate_limit', resetsAt: reset, transcript_path: tp,
@@ -138,7 +152,7 @@ describe('DIVE-6714 resume and answer after the reset', () => {
     const tp = transcript([inboundEntry('book the friday flight')])
     const reset = resetIn(600)
     for (let i = 0; i < 5; i++) fire(limit(tp, reset), { tmux: true })
-    const log = helperLog()
+    const log = awaitHelperLog()
     // ONE helper for five StopFailures: the notice claim and the shared lock.
     expect(log.match(/resume-after-reset\.ts/g)?.length).toBe(1)
     expect(log).toContain(`resume-after-reset.ts ${reset} ${home}/sock agent-tap:0.0`)
@@ -150,7 +164,7 @@ describe('DIVE-6714 resume and answer after the reset', () => {
   test('already answered: the helper resumes with a bare continue', () => {
     const tp = transcript([inboundEntry('thanks'), replyEntry()])
     fire(limit(tp), { tmux: true })
-    expect(helperLog()).toContain('pending=\n')
+    expect(awaitHelperLog()).toContain('pending=\n')
     expect(resumePrompt({})).toBe('continue')
   })
 
@@ -167,7 +181,7 @@ describe('DIVE-6714 resume and answer after the reset', () => {
   test('transient error on a dashboard-only seat: the shared error helper', () => {
     const tp = transcript([inboundEntry('hi')])
     fire({ message: 'API Error: Overloaded', transcript_path: tp }, { tmux: true })
-    expect(helperLog()).toContain(`resume-after-error.ts ${home}/sock agent-tap:0.0`)
+    expect(awaitHelperLog()).toContain(`resume-after-error.ts ${home}/sock agent-tap:0.0`)
   })
 })
 
