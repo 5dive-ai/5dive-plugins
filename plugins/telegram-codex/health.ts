@@ -91,6 +91,10 @@ export type ChannelHealth = {
   /** Inbox control verbs this bridge executes (DIVE-5502). A sender checks
    *  this before posting one: an older bridge would run "/clear" as a turn. */
   controls?: string[]
+  /** DIVE-9629: the account's `model/list` at this start, for the /model picker. */
+  models?: Array<{ id: string; label: string }>
+  /** DIVE-9629: messages held for a usage-limit reset, and when they run. */
+  limitHold?: { until: string; count: number }
   /** The live thread's context, from the app-server's own token accounting. */
   context?: {
     inContext: number

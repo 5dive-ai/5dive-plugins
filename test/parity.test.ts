@@ -96,11 +96,12 @@ const GOLDEN_FORK_COMMANDS = [
 // app-server (a config write, the provider's rate-limit read, the signed-in
 // account), which only the dispatcher holds a connection to.
 const FORK_EXTRA_COMMANDS: Record<string, string[]> = {
-  'telegram-codex': ['context', 'clear', 'effort', 'usage', 'account'],
+  // DIVE-9629: heartbeat and digest ported from the Claude seat.
+  'telegram-codex': ['context', 'clear', 'effort', 'usage', 'account', 'heartbeat', 'digest'],
 }
 const GOLDEN_CODEX_COMMANDS = [
   'help', 'status', 'context', 'stop', 'restart', 'clear', 'agents', 'team', 'tasks', 'inbox', 'task', 'org', 'model',
-  'effort', 'usage', 'account', 'ping', 'start',
+  'effort', 'usage', 'account', 'heartbeat', 'digest', 'ping', 'start',
 ]
 const withoutExtras = (plugin: string, cmds: string[]) =>
   cmds.filter(c => !(FORK_EXTRA_COMMANDS[plugin] ?? []).includes(c))
