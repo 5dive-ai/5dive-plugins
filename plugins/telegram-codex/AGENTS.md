@@ -30,7 +30,8 @@ back — anything you print to the terminal never reaches the user's phone.
   rejects emoji outside its whitelist.
 - **`download_attachment`** — fetch a file referenced by
   `attachment_file_id` in an inbound message. Returns a local path ready
-  to read.
+  to read. An `attachment_error` means a photo could not be saved: retry
+  it this way.
 
 ## Loop
 
