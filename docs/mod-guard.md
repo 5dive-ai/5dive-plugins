@@ -123,6 +123,30 @@ transcript showing it.
    policy fires 40× a day on good work" is a measurement rather than an argument — see
    `docs/mod-telemetry-contract.md`.
 
+## On a Codex seat (DIVE-9646)
+
+Codex has no function hooks, so the same rules run as a Codex **command** hook:
+`hooks/codex-guard.ts`, declared in the plugin's manifest as
+`fivedive.codex_hooks: [{event: "PreToolUse", command: "hooks/codex-guard.ts"}]` and written into
+the seat's `~/.codex/config.toml` by `5dive-agent-start`. Same `guard.ts`, same `policy/guard.json`.
+What differs:
+
+- **Tool shapes.** A Codex shell call (`exec_command`, `shell`, `local_shell`, `unified_exec`,
+  `Bash`) is judged as Bash `{command}`; `apply_patch` as one Write per file, whose content is the
+  lines the patch ADDS (a removed line is not judged); Codex "code mode", where every call rides
+  one `exec` tool carrying a JS script, as the commands and patches that script names.
+- **Settings are the hook's environment.** A Codex seat has no settings.json `env` block, so
+  `FIVEDIVE_MOD_GUARD`, `FIVEDIVE_MOD_GUARD_POLICY` and each policy's `unless_env` are read from
+  the Codex process's environment.
+- **A deny** is exit 2 with the policy's reason on stderr, the refusal Codex 0.153.3 honours.
+- **Drops and load failures** go to `~/.5dive/mod-guard-codex.log`, a line only when it differs
+  from the last one (one process per call, so there is no session to say it "once" in).
+- **No telemetry on Codex.** Measured 2026-11-30: nothing in the 5dive CLI reads the
+  `.5dive/mod-telemetry` sink (2 Claude seats write one), and a Codex seat's busy/idle and usage
+  signal already comes from the dispatcher's `health.json`, which the CLI reads. A Codex
+  producer would write a file no reader opens, so it is not built. A denied call is therefore
+  not recorded in a sink on Codex; the log above has load failures only.
+
 ## Known residuals
 
 These are recorded rather than fixed, because each one is ops-fixable in `policy/guard.json`

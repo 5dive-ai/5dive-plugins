@@ -1,10 +1,26 @@
 ## Unreleased
 
-### Added — telegram-codex 0.5.61: the partner-client bot (the Telegram lite profile) on Codex (DIVE-9659)
+### Added — telegram-codex 0.5.64: the partner-client bot (the Telegram lite profile) on Codex (DIVE-9659)
 
 - lodar 2026-11-30: «support codex as much as we support claude». `TELEGRAM_PROFILE=lite` did nothing on a Codex seat, so the CLI and the API refused it for Codex. Now the same flag gives the client's bot: the lite commands only, English and Russian (every other command, `/task_N` included, answers /help); a stranger is told to ask the owner, never given a pairing code; no typed gate answers, no needs-you banner.
 - The dispatcher's own lines (sticky progress ack, «🆕 Fresh session», model notices, failure detail) become the typing indicator or one plain lite line; the detail goes to `ops-failures.jsonl`. The thread starts or resumes with the client rules appended to its developer instructions, and a seat switched back to the default bot resumes once with the default text.
 - `lite.ts` and `local-only.ts` are byte copies of the Claude plugin's; the Codex-only part is `lite-door.ts`. Harness: `test/dive9659-codex-lite-profile.test.ts` (18 arms; the 4 dispatcher and wiring arms go red on the pre-change code).
+
+### Added — dashboard 0.5.47, telegram-codex 0.5.63: the web chat shows the step on a Codex agent, and its voice notes are heard in the owner's language (DIVE-9646)
+
+- dashboard: the manifest declares `fivedive.codex_hooks` (PreToolUse `hooks/status-label.ts`, Stop `hooks/codex-turn-end.ts`), which the 5dive CLI wires into a Codex seat's config.toml. `status-label.ts` reads Codex tool names (`exec`, `exec_command`, `shell`, `unified_exec`, `apply_patch`, `request_user_input` …) as the Claude tool they are (`hooks/codex-tools.ts`); only the name is mapped, never the command text. On the Codex dispatcher's adapter the server now polls the status files and opens "working" for a web-chat message, but only once the seat's Stop hook has stamped a turn there, so a seat whose 5dive does not wire the hooks yet never shows "working" for 30 minutes.
+- telegram-codex: every allowed inbound records the sender's Telegram language in `<state>/lite-lang` (`lite-lang.ts`, the Claude bridge's rule: Russian, else English), the file `5dive-transcribe` reads for a note in `<state>/inbox/`. Before, a Codex seat's voice notes were heard with no language hint.
+- Not changed, measured: the usage-limit notice and auto-resume already reach the web chat on Codex (the dispatcher, DIVE-9629); question taps are not wired (the dispatcher has no handler for Codex's `request_user_input`, and it is off outside plan mode); persona voice already works (a Codex seat carries `~/.claude/persona.yaml`, where `voice-backend.sh` reads it).
+- Harness: `test/dive9646-codex-chat-status-voice.test.ts`, 10 arms, including an end-to-end run of the adapter.
+
+### Added — telegram-codex 0.5.62: a Codex agent sees who said what, and answers formatted, quoted, with a reaction or an edit (DIVE-9628)
+
+- **Who said what.** Every chat message reaches the dispatcher's model with a `<telegram …>` line (its own input item, never mixed into the words): `user`, `name`, `user_id`, `message_id`, `sender_role` (owner, guest or member), and the forwarded-from, replied-to and quoted keys of the Claude plugin (`replyctx.ts`, byte copy). Values are flattened, so a crafted display name cannot forge an attribute. The pane path's `<telegram>` tag gets the same keys.
+- **Groups, as on Claude.** Called by @mention, a reply, its name, the app's "Also answers to" names or `mentionPatterns` (was: the literal @username only). A message that does not call it goes to a group log, and the untagged lines since the last call ride in front of the next one; an edit is logged beside its original. A non-owner's words are fenced as untrusted (`untrusted.ts`). "Owner only" (`groupsOwnerOnly`) drops everyone else before the log, a forum-topic-bound group answers only in its topic, and bots are dropped unless `botToBot` allows them (loop + rate guard, `botguard.ts`). The owner adding the agent from the app lets the group in at once and it says hello; anyone else's add waits in `discovered` (`groupjoin.ts`). Byte copies of the Claude plugin's `grouplog.ts`, `botguard.ts`, `untrusted.ts`, `groupjoin.ts` (one type import differs), pinned by the harness.
+- **The owner record.** The first paired user is stored as `owners` (the Claude plugin's `nextOwners`), so `sender_role` and "owner only" mean the same thing; access.json's group keys are no longer dropped on the plugin's next save.
+- **Answers.** Markdown goes out as Telegram formatting (`tg-html.ts`, HTML mode; plain text if Telegram refuses the markup) instead of being stripped. A turn's first answer quotes the message it answers in a group, and in a DM once the owner has written again. The model can add a `[[react:👍]]` line (a reaction alone sends no text) or start with `[[edit]]` to replace its last message in that chat.
+- Residuals: a group with an empty `allowFrom` still admits only paired users (Claude opens it to members); a thread resumed from before this release learns the new directives at its next new session; the boot greeting and the first-job reply are a separate row.
+- Harness: `test/dive9628-codex-chat-context.test.ts`. Three structural pins in older codex tests follow the new outbox send and the wrapped turn text.
 
 ### Fixed — telegram-codex 0.5.60: button taps, round videos, failed photos and permission prompts work as on Claude Code (DIVE-9623)
 - A tap on a button the bridge does not own (a keyboard the agent sent itself) was dropped and the tapper's spinner kept running. It now reaches the agent the way a typed message does, as `[callback_query data=…]` (the Claude Code wording, DIVE-279), and the tap is answered. A tap on one of 5dive's own buttons (gate answers, connect requests, access requests and the rest) is never forwarded, since those can carry a human nonce; it gets a short toast (`taps.ts`).
@@ -20,6 +36,13 @@
 - A typed «DIVE-N <answer>» in the owner's DM answers that gate with the message as evidence (DIVE-2818); ordinary chat that names a ticket still goes to the agent. The CLI shows Codex the reply line in the same change (5dive `codex-gate-reply-to-clear`).
 - `access_request` MCP tool plus the «pick a person» reply, and `access` / `configure` skills written for `~/.codex/channels/telegram`. In dispatcher mode the model has no MCP tools, so `access_request` is for the MCP-server mode only.
 - owner-ask.ts, knocktap.ts, browser-connect.ts, gatereply.ts, council.ts and taskcard.ts are byte copies of the Claude plugin's (a test pins it); accessreq.ts differs by one type import. Harness: `test/dive9627-codex-owner-taps.test.ts`, 24 arms; parity golden adds `access_request` to codex's extra tools.
+
+### Added — mod 0.6.6: the tool-call guard runs on Codex seats too (DIVE-9646)
+
+- New `hooks/codex-guard.ts`, a Codex PreToolUse command hook over the same `guard.ts` and `policy/guard.json`. It reads Codex shell calls as Bash, `apply_patch` as one Write per file (the content is the lines the patch adds), and code-mode `exec` scripts as the commands and patches they name. A deny is exit 2 with the policy's reason. Settings come from the hook's environment. It fails open, and load failures go to `~/.5dive/mod-guard-codex.log`.
+- The manifest declares it as `fivedive.codex_hooks`, so on a box that seats mod (box.json `mod_seat: on`) 5dive-agent-start writes it into each Codex seat's config.toml from the store's marketplace clone.
+- Telemetry is not ported: nothing reads the sink, and Codex seats already report busy/idle through the dispatcher's health.json. See docs/mod-guard.md.
+- Harness: `test/dive9646-codex-mod-guard.test.ts`.
 
 ### Added — telegram-codex 0.5.58: /stop interrupts the turn, /model and /account pickers, usage-limit hold and resume (DIVE-9629)
 

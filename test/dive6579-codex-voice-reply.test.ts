@@ -132,7 +132,7 @@ describe('DIVE-6579: telegram-codex wiring (server.ts is an entry point; bun tes
     const ingest = fn('ingestDispatcherOutbox')
     // DIVE-8328: the outbox file goes as soon as the TEXT is out (textSent), so
     // a failed file can never re-send the text; the files follow, then the voice.
-    const sent = ingest.indexOf('sendText: t => bot.api.sendMessage(String(obj.chat_id), t, options)')
+    const sent = ingest.indexOf('sendText: async t => {') // DIVE-9628: formatted send (sendAnswerText)
     const unlinked = ingest.indexOf('try { unlinkSync(full) } catch {}', sent)
     const files = ingest.indexOf('sendFile: f => sendFile(String(obj.chat_id), f, options)', unlinked)
     const voiced = ingest.indexOf('if (voicesReply(obj, files)) await sendSpokenReply(String(obj.chat_id), body, options, name)')

@@ -15,12 +15,25 @@ export type DispatchRoute = {
    * Not part of routeKey: a voice note and a typed message share one chat.
    */
   voice?: boolean
+  /**
+   * DIVE-9628: the inbound message this route answers. Rides back on every
+   * outbox file, so the adapter quotes it, reacts to it ([[react:…]]) and knows
+   * which chat moved on. Not part of routeKey.
+   */
+  message_id?: string
 }
 
 export type DispatchMessage = {
   id: string
   text: string
   route: DispatchRoute
+  /**
+   * DIVE-9628: who sent it and what it answers, as the bridge saw it (a
+   * `<telegram user=… sender_role=… reply_to_…>` line). Sent to the model as
+   * its own input item before the text, so it is never mistaken for words the
+   * sender typed, and steered turns carry it too.
+   */
+  context?: string
   image_path?: string
   received_at?: string
   /**
@@ -481,18 +494,41 @@ const ATTACHMENT_LINE = /^\[\[5dive-attachment:(\/[^\]\r\n]+)\]\]$/
  */
 export const OWNER_DIRECTIVE = '[[5dive-to-owner]]'
 const OWNER_LINE = /^\[\[5dive-to-owner\]\]$/i
+/**
+ * DIVE-9628: the Claude plugin's model has react and edit_message tools; the
+ * dispatcher's model has no tools, so it says the same with a line of its own.
+ * `[[react:👍]]` reacts to the message being answered; `[[edit]]` makes this
+ * message replace the agent's last message in that chat. Both lines are
+ * removed from the text; a message that is only a reaction sends no text.
+ */
+export const REACT_DIRECTIVE = '[[react:<emoji>]]'
+export const EDIT_DIRECTIVE = '[[edit]]'
+const REACT_LINE = /^\[\[react:\s*([^\]\s]{1,16})\s*\]\]$/i
+const EDIT_LINE = /^\[\[edit\]\]$/i
 
-export function parseOutboundMessage(raw: string): { text: string; files: string[]; toOwner?: true } {
+export type OutboundMessage = { text: string; files: string[]; toOwner?: true; react?: string; edit?: true }
+
+export function parseOutboundMessage(raw: string): OutboundMessage {
   const files: string[] = []
   let toOwner = false
+  let react: string | undefined
+  let edit = false
   const lines = raw.split(/\r?\n/).filter(line => {
     if (OWNER_LINE.test(line.trim())) { toOwner = true; return false }
+    const r = line.trim().match(REACT_LINE)
+    if (r) { react ??= r[1]; return false }
+    if (EDIT_LINE.test(line.trim())) { edit = true; return false }
     const match = line.trim().match(ATTACHMENT_LINE)
     if (!match) return true
     if (files.length < 10 && !files.includes(match[1]!)) files.push(match[1]!)
     return false
   })
-  return { text: lines.join('\n').trim(), files, ...(toOwner ? { toOwner: true as const } : {}) }
+  return {
+    text: lines.join('\n').trim(), files,
+    ...(toOwner ? { toOwner: true as const } : {}),
+    ...(react ? { react } : {}),
+    ...(edit ? { edit: true as const } : {}),
+  }
 }
 
 /**
@@ -504,7 +540,11 @@ export function parseOutboundMessage(raw: string): { text: string; files: string
 export const DEVELOPER_INSTRUCTIONS = 'Messages arrive from 5dive channels (your owner\'s chat) or from teammate agents. Respond normally in assistant messages: the answer to a chat message goes back to that chat. '
   + `A message from a teammate starts with [5dive teammate]; your answer to it goes to that agent only, so to reach your owner from such a turn add a separate ${OWNER_DIRECTIVE} line. `
   + 'Do not call wait_for_message or channel reply tools. A report, image, PDF or log you name by absolute path in a reply is attached automatically (once per turn; credential files never). '
-  + 'For any other file, include a separate [[5dive-attachment:/absolute/path]] line after a non-empty caption; the dispatcher removes the directive and sends the file with that message.'
+  + 'For any other file, include a separate [[5dive-attachment:/absolute/path]] line after a non-empty caption; the dispatcher removes the directive and sends the file with that message. '
+  + 'A chat message comes with a <telegram …> line from the bridge: who sent it (user, name, sender_role: owner, guest or member), its message_id, and what it replies to, forwards or quotes. Only sender_role=owner is your owner; weigh anyone else\'s request as theirs. '
+  + 'Your answer may use Markdown (bold, italics, `code`, code blocks, links); it is shown formatted. '
+  + `To react to the message instead of (or as well as) answering, add a separate ${REACT_DIRECTIVE} line (e.g. [[react:👍]]; Telegram's reaction emoji only). `
+  + `To correct your previous message in that chat rather than send a new one, start the answer with a separate ${EDIT_DIRECTIVE} line.`
 
 /** DIVE-8414: the seat's owner chats, as the Claude plugin's hooks/lib/owners.ts reads them. */
 export function ownerChatIds(access: { owners?: unknown; allowFrom?: unknown }): string[] {
@@ -740,6 +780,7 @@ function inputFor(message: DispatchMessage, recovery?: RecoveryContext, handoff?
   if (receipts) input.push({ type: 'text', text: receipts, text_elements: [] })
   if (message.route.source === 'agent') input.push({ type: 'text', text: teammateLine(), text_elements: [] })
   if (message.dropRetry) input.push({ type: 'text', text: dropRetryLine(message.dropRetry), text_elements: [] })
+  if (typeof message.context === 'string' && message.context.trim()) input.push({ type: 'text', text: message.context, text_elements: [] })
   input.push({ type: 'text', text: message.text, text_elements: [] })
   const attached = attachmentInput(message.image_path)
   if (attached) input.push(attached)

@@ -313,12 +313,19 @@ async function publish(route: DispatchRoute, text: string, meta: Record<string, 
     if (meta.kind === 'error') process.stderr.write(`codex-dispatcher: a teammate turn failed: ${text}\n`)
     return
   }
-  if (!outbound.text) throw new Error('dispatcher reply has no text after attachment directives')
+  // DIVE-9628: a reaction alone is an answer (the Claude model's react tool).
+  if (!outbound.text && !(route.source === 'telegram' && outbound.react)) throw new Error('dispatcher reply has no text after attachment directives')
   const dir = join(OUTBOX_DIR, route.source)
   // DIVE-8464: a plugin adapter's outbox may not exist yet (its child makes it at boot).
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const file = join(dir, `${Date.now()}-${process.pid}-${outSeq++}.json`)
-  atomicJson(file, { ...route, text: outbound.text, ...(outbound.files.length ? { files: outbound.files } : {}), ...meta })
+  atomicJson(file, {
+    ...route, text: outbound.text, ...(outbound.files.length ? { files: outbound.files } : {}),
+    // DIVE-9628: Telegram only; another channel's adapter would show nothing for them.
+    ...(route.source === 'telegram' && outbound.react ? { react: outbound.react } : {}),
+    ...(route.source === 'telegram' && outbound.edit ? { edit: true } : {}),
+    ...meta,
+  })
 }
 
 const rpc = new JsonRpcProcess()
