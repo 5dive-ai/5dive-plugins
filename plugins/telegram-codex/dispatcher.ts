@@ -16,6 +16,7 @@ import { rolloutSizer } from './rollout.ts'
 import { takeAttachReceipts } from './outbox-send.ts'
 import { allowedSources, resolvePluginAdapters } from './plugin-adapters.ts'
 import { parseTrustList, trustWiredHooks } from './hook-trust.ts'
+import { modelChoices, RESUME_NOW_MARKER } from './limit-hold.ts'
 import { approvalAsk, approvalResult, askOnTelegram, isApprovalMethod, verdictLine } from './approvals.ts'
 import {
   HEALTH_HEARTBEAT_MS, HEALTH_SCHEMA, writeHealth,
@@ -157,6 +158,8 @@ function publishHealth(): void {
     // DIVE-9316: the newest failed turn, until a later one completes.
     health.lastTurnError = snap.lastTurnError
     health.rateLimits = dispatcher.rateLimits()
+    const hold = dispatcher.limitHoldUntil()
+    health.limitHold = hold ? { until: new Date(hold.until).toISOString(), count: hold.count } : undefined
     health.active = snap.active
       ? { turnId: snap.active.turnId, source: snap.active.route.source, startedAt: health.active?.turnId === snap.active.turnId ? health.active.startedAt : new Date().toISOString() }
       : undefined
@@ -361,7 +364,18 @@ function pairedOwnerRoute(): DispatchRoute | undefined {
   return chat ? { source: 'telegram', chat_id: chat } : undefined
 }
 
-const dispatcher = new ChannelDispatcher(rpc, stateStore(), { publish, ownerRoute: pairedOwnerRoute, usage: recordUsageSample, transcript: chatTranscript, receipts: attachReceipts }, WORKDIR, configuredModel, rolloutSize)
+// DIVE-9629: a «Switch to <account>» tap at the usage limit leaves this marker
+// before the account switch restarts the seat; the NEXT start takes it and runs
+// the held messages at once, on the new account.
+function takeResumeNowMarker(): boolean {
+  const marker = join(STATE_DIR, RESUME_NOW_MARKER)
+  try {
+    const at = statSync(marker).mtimeMs
+    unlinkSync(marker)
+    return Date.now() - at < 30 * 60_000
+  } catch { return false }
+}
+const dispatcher = new ChannelDispatcher(rpc, stateStore(), { publish, ownerRoute: pairedOwnerRoute, usage: recordUsageSample, transcript: chatTranscript, receipts: attachReceipts }, WORKDIR, configuredModel, rolloutSize, undefined, takeResumeNowMarker)
 
 // ── approvals (DIVE-5504) ───────────────────────────────────────────────────
 //
@@ -422,6 +436,13 @@ async function initialize(): Promise<void> {
     process.stderr.write(`codex-dispatcher: could not trust the hooks 5dive wired: ${err}\n`)
   }
   await dispatcher.initialize()
+  // DIVE-9629: the account's own model list, for Telegram's /model picker.
+  // Read once per start (a plan change restarts the seat); never fatal.
+  try {
+    health.models = modelChoices(await rpc.request('model/list', {}))
+  } catch (err) {
+    process.stderr.write(`codex-dispatcher: model/list failed, /model shows no picker: ${err}\n`)
+  }
   // BOUND means a live Codex thread, not "the process started". Everything
   // above can succeed and still leave the bridge unable to run a turn.
   health.bound = Boolean(dispatcher.snapshot().threadId)
@@ -455,8 +476,9 @@ function ingest(name: string): void {
     return
   }
   // DIVE-9622: `model` rides `set-model` only, and only as a plain model id.
-  if ((msg?.model !== undefined && msg?.control !== 'set-model')
-    || (msg?.control === 'set-model' && !isModelId(msg?.model))) {
+  // DIVE-9629: and `pick-model`, the owner's /model pick.
+  const modelVerb = msg?.control === 'set-model' || msg?.control === 'pick-model'
+  if ((msg?.model !== undefined && !modelVerb) || (modelVerb && !isModelId(msg?.model))) {
     process.stderr.write(`codex-dispatcher: invalid model in ${name}\n`)
     try { unlinkSync(full) } catch {}
     return

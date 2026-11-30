@@ -159,9 +159,11 @@ describe('DIVE-8462: a ChatGPT plan that refuses the seat model', () => {
     const h = harness({ configured: { model: 'gpt-6.1-sol' }, models: PLUS_PLAN })
     await h.dispatcher.initialize()
     await h.dispatcher.submit(telegram('tg-1'))
-    await h.fail('turn-1', "You've hit your usage limit. Upgrade to Pro")
+    // DIVE-9629: a usage limit is no longer "any other failure" (it is held for
+    // the reset, dive9629-codex-telegram-controls.test.ts); a context overflow is.
+    await h.fail('turn-1', 'context window exceeded')
     expect(h.requests.some(r => r.method === 'model/list' || r.method === 'config/value/write')).toBe(false)
-    expect(h.published.at(-1)).toMatchObject({ text: "Codex could not complete this turn: You've hit your usage limit. Upgrade to Pro" })
+    expect(h.published.at(-1)).toMatchObject({ text: 'Codex could not complete this turn: context window exceeded' })
   })
 
   test('a config that cannot be written still answers, and says the switch lasts until a restart', async () => {
