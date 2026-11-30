@@ -38,8 +38,11 @@ describe('stripMarkdown', () => {
 
 describe('server.ts wiring', () => {
   const src = readFileSync(join(import.meta.dir, '..', 'plugins', 'telegram-codex', 'server.ts'), 'utf8')
-  test('dispatcher outbox answers are stripped before send', () => {
+  // DIVE-9628: dispatcher answers now go out as Telegram HTML (tg-html.ts); the
+  // stripped text is the fallback when Telegram refuses the markup, and the log's copy.
+  test('dispatcher outbox answers fall back to stripped text', () => {
     expect(src).toContain('const body = stripMarkdown(String(obj.text))')
+    expect(src).toContain('const plain = stripMarkdown(md)')
   })
   test('reply and edit_message strip only when no parse_mode', () => {
     expect(src).toContain('const ynBody = parseMode ? ynRaw : stripMarkdown(ynRaw)')

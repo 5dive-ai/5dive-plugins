@@ -50,6 +50,15 @@ import { attachReceiptLine, deliverOutboxReply, recordAttachReceipt, sendOneFile
 import { attachedNames, autoAttachFooter, planAutoAttach } from './autoattach.ts'
 import { ProgressAcks } from './progress.ts'
 import { stripMarkdown } from './plain-text.ts'
+import { markdownToTelegramHtml, isParseError } from './tg-html.ts'
+import { replyContextMeta, sanitizeMetaValue } from './replyctx.ts'
+import { appendGroupLine, foldEdits, groupLogFile, readGroupLog, sinceLastCall, withGroupContext } from './grouplog.ts'
+import { admitOnJoin, groupJoinLines, groupsOpenToMembers } from './groupjoin.ts'
+import { fenceUntrusted } from './untrusted.ts'
+import {
+  dmBotDrops, groupAccessFields, groupVerdict, isMentioned as groupMentioned, quoteTarget, seedOwners, senderHeader, senderRole,
+  type GroupAccess, type SenderRole,
+} from './groupgate.ts'
 import { dispatcherTurnText, execTranscriber, photoRetryTurn, type AttachmentMeta } from './inbound-media.ts'
 import { fetchPhoto, type PhotoFetched } from './photofetch.ts'
 import { UNHANDLED_TAP_TOAST, approvalTargets, claimApprovalAnswer, forwardableTap, unknownTapInbound } from './taps.ts'
@@ -254,6 +263,8 @@ process.on('uncaughtException', err => {
 type GroupPolicy = {
   requireMention: boolean
   allowFrom: string[]
+  // DIVE-9628: a group entry bound to one forum topic answers only there (the Claude plugin's DIVE-159).
+  message_thread_id?: number
 }
 
 // A stranger's in-flight pairing attempt. Keyed by a short code in
@@ -295,9 +306,14 @@ const DEFAULT_ACCESS: AccessJson = { allowFrom: [], groups: {}, pending: {} }
 // lives in access-core so every channel plugin answers a failed read the same
 // way; the old `catch { return DEFAULT_ACCESS }` here silently denied EVERY chat
 // whenever access.json was momentarily unreadable (DIVE-3962).
-function normalizeAccess(raw: unknown): AccessJson {
+// DIVE-9628: plus the group keys the CLI and the Claude plugin write (groupgate.ts).
+// Dropping them here meant the plugin's next save (a pairing code) erased the
+// app's "In groups, answer" and "Also answers to" settings.
+type FullAccess = AccessJson & GroupAccess
+function normalizeAccess(raw: unknown): FullAccess {
   const parsed = (raw ?? {}) as Partial<AccessJson>
   return {
+    ...groupAccessFields(raw),
     allowFrom: parsed.allowFrom ?? [],
     groups: parsed.groups ?? {},
     ackReaction: typeof parsed.ackReaction === 'string' ? parsed.ackReaction : undefined,
@@ -311,7 +327,7 @@ function normalizeAccess(raw: unknown): AccessJson {
   }
 }
 
-function loadAccess(): AccessJson {
+function loadAccess(): FullAccess {
   return readAccessFileCore({
     accessFile: ACCESS_FILE,
     label: 'telegram-codex',
@@ -323,7 +339,7 @@ function loadAccess(): AccessJson {
 // Persist access.json atomically. Used by the pairing flow to record/clear
 // `pending` codes. Unknown top-level keys the CLI/dashboard may add are
 // preserved because we round-trip the full loaded object.
-function saveAccess(a: AccessJson): void {
+function saveAccess(a: FullAccess): void {
   try {
     mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 })
     const tmp = ACCESS_FILE + '.tmp'
@@ -367,8 +383,8 @@ function assertInStateDir(path: string) {
 // allow DMs if from.id ∈ allowFrom, and groups if the group id is keyed
 // in `groups` and the per-group policy admits the sender + mention rule.
 type GateResult =
-  | { allowed: true; access: AccessJson }
-  | { allowed: false }
+  | { allowed: true; access: FullAccess }
+  | { allowed: false; listen?: true }
   | { allowed: false; pair: { code: string; chatId: string; isResend: boolean } }
 
 function gate(ctx: Context): GateResult {
@@ -379,8 +395,20 @@ function gate(ctx: Context): GateResult {
 
   const chatId = String(chat.id)
   const senderId = String(from.id)
+  // DIVE-9628: the first paired user is the owner (groupjoin.ts nextOwners), so
+  // sender_role and "owner only" mean what they mean on a Claude seat.
+  const ownersNote = seedOwners(access)
+  if (ownersNote) {
+    saveAccess(access)
+    process.stderr.write(`telegram-codex: ${ownersNote}\n`)
+  }
 
   if (chat.type === 'private') {
+    // DIVE-9628 (DIVE-162): a bot never pairs, and two auto-replying bots never ping-pong.
+    if (from.is_bot) {
+      return dmBotDrops(access, senderId, from.username ?? senderId, ctx.message?.text ?? ctx.message?.caption ?? '')
+        ? { allowed: false } : { allowed: true, access }
+    }
     if (access.allowFrom.includes(senderId)) return { allowed: true, access }
 
     // Pairing mode: mint/replay a code so the 5dive CLI's `pair --code` can
@@ -416,31 +444,51 @@ function gate(ctx: Context): GateResult {
     return { allowed: false }
   }
 
-  const policy = access.groups[chatId]
-  if (!policy) return { allowed: false }
-
-  const senderOk = policy.allowFrom.length === 0
-    ? access.allowFrom.includes(senderId)
-    : policy.allowFrom.includes(senderId)
-  if (!senderOk) return { allowed: false }
-
-  if (policy.requireMention) {
-    const mentioned = isMentioned(ctx)
-    if (!mentioned) return { allowed: false }
-  }
-
-  return { allowed: true, access }
+  if (chat.type !== 'group' && chat.type !== 'supergroup') return { allowed: false }
+  // DIVE-9628: the Claude plugin's group gate (groupgate.ts): the bot-loop guard,
+  // owner only, and a message that does not call the agent kept for the next
+  // one that does (`listen`) instead of thrown away.
+  const verdict = groupVerdict(
+    access, access.groups[chatId],
+    { id: senderId, isBot: from.is_bot === true, key: from.username ?? senderId },
+    chatId, ctx.message?.message_thread_id, ctx.message?.text ?? ctx.message?.caption ?? '',
+    () => isMentioned(ctx, access),
+  )
+  if (verdict === 'listen') return { allowed: false, listen: true }
+  return verdict === 'deliver' ? { allowed: true, access } : { allowed: false }
 }
 
-function isMentioned(ctx: Context): boolean {
+// DIVE-9628: an @mention, a reply to the bot, its name ("Olivia, …", the app's
+// "Also answers to") or an owner's extra pattern, as on a Claude seat. Before,
+// only the literal @username called a Codex agent.
+function isMentioned(ctx: Context, access: FullAccess): boolean {
   const msg = ctx.message
   if (!msg) return false
-  const text = msg.text ?? msg.caption ?? ''
-  if (!botUsername) return false
-  if (text.includes(`@${botUsername}`)) return true
-  const reply = msg.reply_to_message
-  if (reply && reply.from?.id === ctx.me?.id) return true
-  return false
+  return groupMentioned({
+    text: msg.text ?? msg.caption ?? '',
+    entities: msg.entities ?? msg.caption_entities,
+    replyToUsername: msg.reply_to_message?.from?.username,
+    botUsername,
+    botFirstName,
+  }, access)
+}
+
+const GROUPLOG_DIR = join(STATE_DIR, 'grouplog')
+const fullName = (u: { first_name?: string; last_name?: string; username?: string; id: number }) =>
+  [u.first_name, u.last_name].filter(Boolean).join(' ') || u.username || String(u.id)
+
+// DIVE-9628: a group message as a line of the group's log (the Claude plugin's DIVE-6673).
+function groupLineFor(ctx: Context, text: string, called: boolean) {
+  const from = ctx.from!
+  const date = ctx.message?.date
+  return {
+    ts: date ? new Date(date * 1000).toISOString() : new Date().toISOString(),
+    kind: 'msg' as const,
+    ...(ctx.message?.message_id != null ? { message_id: String(ctx.message.message_id) } : {}),
+    user: fullName(from),
+    text,
+    called,
+  }
 }
 
 function assertAllowedChat(chatId: string) {
@@ -470,6 +518,10 @@ type InboundMsg = {
   attachment_error?: string
   dispatch_id?: string
   dispatch_source?: 'telegram' | 'agent'
+  /** DIVE-9628: the `<telegram …>` line (groupgate.ts senderHeader) the model reads first. */
+  context?: string
+  /** DIVE-9628: forwarded-from, replied-to, quoted (replyctx.ts) and sender_role, for the pane's tag. */
+  meta?: Record<string, string>
 }
 
 const inboxQueue: InboundMsg[] = []
@@ -496,10 +548,14 @@ function enqueueInbound(msg: InboundMsg) {
     writeFileSync(tmp, JSON.stringify({
       id,
       text: msg.text,
+      ...(msg.context ? { context: msg.context } : {}),
       route: {
         source: msg.dispatch_source ?? 'telegram',
         chat_id: msg.chat_id,
         ...(msg.message_thread_id ? { message_thread_id: msg.message_thread_id } : {}),
+        // DIVE-9628: the answer quotes it, and [[react:…]] reacts to it.
+        ...((msg.dispatch_source ?? 'telegram') === 'telegram' && msg.message_id && msg.message_id !== '0'
+          ? { message_id: msg.message_id } : {}),
         // DIVE-6579: echoed on the answer's outbox file, which is then voiced.
         ...(msg.attachment?.kind === 'voice' ? { voice: true } : {}),
       },
@@ -825,12 +881,60 @@ const progressAcks = new ProgressAcks({
   now: () => Date.now(),
   later: (fn, ms) => { setTimeout(fn, ms).unref?.() },
 })
+// DIVE-9628: per chat, the newest inbound message id (an answer to an older one
+// quotes it, so the chat can tell which question it answers) and the agent's
+// last answer (what an [[edit]] answer replaces). In memory: a restart costs one
+// unquoted answer or one edit sent as a new message, never a wrong target.
+const latestInbound = new Map<string, number>()
+const lastAnswer = new Map<string, number>()
+const quotedTurns = new Set<string>()
+function noteInbound(chat: string, id: number | undefined): void {
+  if (id != null) latestInbound.set(chat, id)
+}
+
+/**
+ * Send (or, for [[edit]], replace) one answer as Telegram formatting
+ * (tg-html.ts). A refused markup falls back to the stripped plain text, so a
+ * converter miss costs the formatting, never the answer.
+ */
+async function sendAnswerText(chat: string, md: string, options: Record<string, unknown> | undefined, o: { quote?: number; edit?: boolean }): Promise<void> {
+  const plain = stripMarkdown(md)
+  const html = markdownToTelegramHtml(md)
+  const useHtml = html.length <= TG_HARD_MESSAGE_LIMIT
+  const editId = o.edit ? lastAnswer.get(chat) : undefined
+  if (editId != null) {
+    for (const [t, mode] of useHtml ? [[html, 'HTML'], [plain, undefined]] as const : [[plain, undefined]] as const) {
+      try {
+        await bot.api.editMessageText(chat, editId, t, mode ? { parse_mode: mode } : undefined)
+        return
+      } catch (err) {
+        if (mode && isParseError(err)) continue
+        // The same words again: already shown, so nothing to send.
+        if (/message is not modified/i.test(String((err as Error)?.message ?? err))) return
+        process.stderr.write(`telegram-codex: [[edit]] of ${editId} failed, sending a new message: ${(err as Error)?.message ?? err}\n`)
+        break
+      }
+    }
+  }
+  const quote = o.quote ? { reply_parameters: { message_id: o.quote, allow_sending_without_reply: true } } : {}
+  let sent: { message_id: number }
+  try {
+    sent = await bot.api.sendMessage(chat, useHtml ? html : plain, { ...(options ?? {}), ...quote, ...(useHtml ? { parse_mode: 'HTML' as const } : {}) })
+  } catch (err) {
+    if (!useHtml || !isParseError(err)) throw err
+    sent = await bot.api.sendMessage(chat, plain, { ...(options ?? {}), ...quote })
+  }
+  lastAnswer.set(chat, sent.message_id)
+}
+
 function ingestDispatcherOutbox(name: string): void {
   if (!name.endsWith('.json') || dispatcherOutboxBusy.has(name)) return
   const full = join(DISPATCHER_OUTBOX_DIR, name)
   let obj: any
   try { obj = JSON.parse(readFileSync(full, 'utf8')) } catch { return }
-  if (obj?.source !== 'telegram' || !obj?.chat_id || !String(obj?.text ?? '').trim()) {
+  // DIVE-9628: a reaction alone ([[react:…]] with no words) is an answer too.
+  const reactOnly = typeof obj?.react === 'string' && obj.react && !String(obj?.text ?? '').trim()
+  if (obj?.source !== 'telegram' || !obj?.chat_id || (!String(obj?.text ?? '').trim() && !reactOnly)) {
     process.stderr.write(`telegram-codex: invalid dispatcher outbox file ${name}\n`)
     try { unlinkSync(full) } catch {}
     return
@@ -853,6 +957,24 @@ function ingestDispatcherOutbox(name: string): void {
     return
   }
   dispatcherOutboxBusy.add(name)
+  // DIVE-9628: [[react:👍]] on the message being answered. Best-effort: Telegram
+  // refuses an emoji off its list, and that costs the reaction, never the text.
+  if (typeof obj.react === 'string' && obj.react && Number(obj.message_id) > 0) {
+    void bot.api.setMessageReaction(String(obj.chat_id), Number(obj.message_id), [
+      { type: 'emoji', emoji: obj.react as ReactionTypeEmoji['emoji'] },
+    ]).catch((err: any) => process.stderr.write(`telegram-codex: [[react:${obj.react}]] failed: ${err?.message ?? err}\n`))
+  }
+  if (reactOnly) {
+    try { unlinkSync(full) } catch {}
+    dispatcherOutboxBusy.delete(name)
+    if (obj.notify !== false) {
+      stopTypingLoop(String(obj.chat_id))
+      try { writeFileSync(DISPATCH_REPLY_FILE, String(Date.now())) } catch {}
+    }
+    logMessage(String(obj.chat_id), 'out', agentName(), `[reacted ${obj.react}]`,
+      obj.message_thread_id ? { thread_id: String(obj.message_thread_id) } : {})
+    return
+  }
   // Only a turn's last answer notifies; commentary and earlier messages arrive
   // silently (the dispatcher sets `notify: false` on those).
   const silent = obj.notify === false ? { disable_notification: true } : {}
@@ -868,9 +990,15 @@ function ingestDispatcherOutbox(name: string): void {
     outboxAttachPlans.set(name, plan)
   }
   const files = plan.send
-  // Sent with no parse_mode, so Codex's Markdown would show literally.
+  // DIVE-9628: the answer goes out formatted (sendAnswerText); the plain copy is
+  // for the log and the spoken reply.
   const body = stripMarkdown(String(obj.text))
   const text = plan.footer ? `${body}\n\n${plan.footer}` : body
+  const md = plan.footer ? `${String(obj.text)}\n\n${plan.footer}` : String(obj.text)
+  const chatKey = String(obj.chat_id)
+  const turnKey = `${chatKey}:${obj.turnId ?? name}`
+  const quote = quotedTurns.has(turnKey) ? undefined : quoteTarget(chatKey, obj.message_id, latestInbound.get(chatKey))
+  let answerSent = false
   void (async () => {
     // The answer is in (DIVE-5508): stop "typing…" as it lands, so the
     // indicator never outlives the reply. Silent commentary keeps it going.
@@ -885,7 +1013,14 @@ function ingestDispatcherOutbox(name: string): void {
     const limitKb = obj.kind === 'limit' ? await limitSwitchKeyboard() : undefined
     if (limitKb) options = { ...(options ?? {}), reply_markup: limitKb }
     const result = await deliverOutboxReply(text, files, {
-      sendText: t => bot.api.sendMessage(String(obj.chat_id), t, options),
+      // The first call is the answer; any later one is the plain "couldn't send" line.
+      sendText: async t => {
+        if (answerSent) return bot.api.sendMessage(chatKey, t, options)
+        await sendAnswerText(chatKey, md, options, { ...(quote ? { quote } : {}), ...(obj.edit === true ? { edit: true } : {}) })
+        answerSent = true
+        if (quotedTurns.size > 256) quotedTurns.clear()
+        quotedTurns.add(turnKey)
+      },
       textSent: () => {
         try { unlinkSync(full) } catch {}
         outboxAttachPlans.delete(name)
@@ -975,6 +1110,7 @@ function formatInbound(msg: InboundMsg): string {
     msg.message_thread_id ? `message_thread_id=${msg.message_thread_id}` : null,
     `user=${msg.user}`,
     `user_id=${msg.user_id}`,
+    ...Object.entries(msg.meta ?? {}).map(([k, v]) => `${k}="${v}"`),
     `ts=${msg.ts}`,
     msg.image_path ? `image_path=${msg.image_path}` : null,
     msg.attachment ? `attachment_kind=${msg.attachment.kind}` : null,
@@ -1028,6 +1164,7 @@ bot.api.config.use((prev, method, payload, signal) => {
   return prev(method, payload, signal)
 })
 let botUsername = ''
+let botFirstName = ''
 let shuttingDown = false
 
 /**
@@ -2288,6 +2425,12 @@ async function ingest(
 ): Promise<void> {
   const verdict = gate(ctx)
   if (!verdict.allowed) {
+    // DIVE-9628: kept for the next message that calls the agent. No turn, no
+    // typing, no reaction, no download.
+    if ('listen' in verdict && verdict.listen) {
+      try { appendGroupLine(GROUPLOG_DIR, String(ctx.chat!.id), groupLineFor(ctx, text, false)) } catch {}
+      return
+    }
     // Pairing mode: tell the stranger their code so they can relay it to the
     // operator. Sent directly (not via the allowlist-gated reply tool) since
     // the sender isn't allowed yet. The code is already persisted in pending.
@@ -2371,13 +2514,50 @@ async function ingest(
     ...(msgId != null ? { message_id: String(msgId) } : {}),
     ...(threadId != null ? { thread_id: String(threadId) } : {}),
   })
+  noteInbound(String(chat.id), msgId)
+
+  // DIVE-9628: who is speaking and what they point at, as the Claude plugin
+  // tells its model (sender_role, DIVE-7972; replyctx.ts, DIVE-7429). In a
+  // group, a non-owner's words are fenced as untrusted, and the untagged lines
+  // since the agent was last called ride in front of the call (DIVE-6673).
+  const role: SenderRole = senderRole(verdict.access, String(from.id))
+  const isGroup = chat.type === 'group' || chat.type === 'supergroup'
+  let content = turn.text
+  let chatter = 0
+  if (isGroup) {
+    const chat_id = String(chat.id)
+    content = role === 'owner' ? turn.text : fenceUntrusted(turn.text, from.username ?? String(from.id), role)
+    try {
+      const ctxd = withGroupContext(sinceLastCall(foldEdits(readGroupLog(GROUPLOG_DIR, chat_id))), content, groupLogFile(GROUPLOG_DIR, chat_id), chat_id)
+      content = ctxd.content
+      chatter = ctxd.shown
+    } catch {}
+    try { appendGroupLine(GROUPLOG_DIR, chat_id, groupLineFor(ctx, text, true)) } catch {}
+  }
+  const meta: Record<string, string> = {
+    sender_role: role,
+    ...(isGroup ? { chat_type: chat.type } : {}),
+    ...(isGroup && sanitizeMetaValue((chat as { title?: string }).title, 64) ? { chat_title: sanitizeMetaValue((chat as { title?: string }).title, 64)! } : {}),
+    ...(chatter ? { group_context: String(chatter) } : {}),
+    ...replyContextMeta(ctx.message, ctx.me?.id),
+  }
   enqueueInbound({
     chat_id: String(chat.id),
     message_id: msgId != null ? String(msgId) : '0',
     ...(threadId != null ? { message_thread_id: String(threadId) } : {}),
     user: from.username ?? String(from.id),
     user_id: String(from.id),
-    text: turn.text,
+    text: content,
+    meta,
+    context: senderHeader({
+      chat_id: String(chat.id),
+      ...(msgId != null ? { message_id: String(msgId) } : {}),
+      ...(threadId != null ? { message_thread_id: String(threadId) } : {}),
+      user: from.username ?? String(from.id),
+      user_id: String(from.id),
+      name: fullName(from),
+      ...meta,
+    } as Parameters<typeof senderHeader>[0]),
     ts: new Date((ctx.message?.date ?? 0) * 1000).toISOString(),
     ...(imagePath ? { image_path: imagePath } : {}),
     ...(paneAttachment ? { attachment: paneAttachment } : {}),
@@ -2671,6 +2851,92 @@ bot.hears(/^\/task_(\d+)\b/, async ctx => {
   if (!m) return
   const detail = await buildTaskDetail(Number(m[1]))
   await ctx.reply(detail.text, detail.keyboard ? { reply_markup: detail.keyboard } : undefined)
+})
+
+// DIVE-9628 (the Claude plugin's DIVE-6673): an edit in an allowed group is
+// logged next to the original, so a total the agent works out uses the edited
+// number. It never starts a turn.
+bot.on('edited_message', ctx => {
+  const m = ctx.editedMessage
+  if (!m || (m.chat.type !== 'group' && m.chat.type !== 'supergroup') || !m.from || m.from.is_bot) return
+  const access = loadAccess()
+  const chatId = String(m.chat.id)
+  const verdict = groupVerdict(access, access.groups[chatId], { id: String(m.from.id), isBot: false, key: m.from.username ?? String(m.from.id) },
+    chatId, m.message_thread_id, '', () => false)
+  if (verdict === 'drop') return
+  try {
+    const prior = foldEdits(readGroupLog(GROUPLOG_DIR, chatId)).find(r => r.message_id === String(m.message_id))
+    appendGroupLine(GROUPLOG_DIR, chatId, {
+      ts: new Date((m.edit_date ?? m.date) * 1000).toISOString(),
+      kind: 'edit',
+      message_id: String(m.message_id),
+      user: fullName(m.from),
+      text: m.text ?? m.caption ?? '',
+      ...(prior ? { was: prior.text } : {}),
+    })
+  } catch {}
+})
+
+// DIVE-9628 (the Claude plugin's DIVE-5368/DIVE-6675/DIVE-7972): the owner adds
+// the agent to a group from the app and it is let in at once, owners only unless
+// groups were opened, answering as "In groups, answer" says, and says hello. A
+// group anyone else adds waits in `discovered` for the owner, said once.
+const JOINED_STATUSES = new Set(['member', 'administrator', 'creator', 'restricted'])
+bot.on('my_chat_member', async ctx => {
+  const chat = ctx.chat
+  if (chat.type !== 'group' && chat.type !== 'supergroup') return
+  const wasIn = JOINED_STATUSES.has(ctx.myChatMember.old_chat_member.status)
+  const isIn = JOINED_STATUSES.has(ctx.myChatMember.new_chat_member.status)
+  if (wasIn === isIn) return
+  const chatId = String(chat.id)
+  const access = loadAccess()
+  seedOwners(access)
+  const discovered = (access.discovered ??= {})
+  if (!isIn) {
+    const gone = discovered[chatId]
+    if (gone) { gone.removedAt = Date.now(); saveAccess(access) }
+    return
+  }
+  const entry = (discovered[chatId] ??= {
+    title: chat.title ?? chatId, type: chat.type,
+    addedBy: ctx.from ? String(ctx.from.id) : undefined, firstSeenAt: Date.now(),
+  })
+  entry.title = chat.title ?? entry.title
+  delete entry.removedAt
+  const approved = admitOnJoin(access, chatId, ctx.from)
+  const announce = !approved && !(chatId in access.groups) && entry.announcedAt === undefined
+  saveAccess(access)
+  let privacyOn = false
+  if (ctx.myChatMember.new_chat_member.status !== 'administrator') {
+    try { privacyOn = !(await bot.api.getMe()).can_read_all_group_messages } catch {}
+  }
+  const lines = groupJoinLines({
+    lite: false,
+    lang: 'en',
+    code: ctx.from?.language_code,
+    name: ctx.me?.first_name || botUsername,
+    username: botUsername,
+    title: entry.title,
+    chatId,
+    approved,
+    announce,
+    privacyOn,
+    everyMessage: access.groups[chatId]?.requireMention === false,
+    ownerOnly: access.groupsOwnerOnly === true || (approved && !groupsOpenToMembers(access)),
+    fivedive: !!(await read5diveInfo().catch(() => null)),
+  })
+  if (lines.length === 0) return
+  try {
+    // The group may not be allowed yet: this is the one message that makes allowing it possible.
+    await bot.api.sendMessage(chat.id, lines.join('\n\n'))
+    if (announce) {
+      const fresh = loadAccess()
+      const d = (fresh.discovered ??= {})
+      if (d[chatId]) { d[chatId]!.announcedAt = Date.now(); saveAccess(fresh) }
+    }
+  } catch (err) {
+    process.stderr.write(`telegram-codex: group hello in ${chatId} failed: ${(err as Error)?.message ?? err}\n`)
+  }
 })
 
 // DIVE-9627: the I/O the owner taps need (owner-taps.ts holds the logic).
@@ -4588,6 +4854,7 @@ if (SEND_ONLY) {
         onStart: info => {
           attempt = 0
           botUsername = info.username
+          botFirstName = info.first_name ?? ''
           process.stderr.write(`telegram-codex: polling as @${info.username}\n`)
           // Register the bot command menu so the TG app surfaces /<cmd>
           // suggestions. Failures are non-fatal — polling continues.
