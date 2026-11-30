@@ -189,7 +189,8 @@ describe('server.ts wiring', () => {
   test('ingest builds the dispatcher text from the attachment, and only off the pane path', () => {
     expect(ingest).toContain('attachment && !PANE_IS_THE_MODEL')
     expect(ingest).toContain('dispatcherTurnText(text, attachment, { download: downloadToInbox, transcribe: transcribeFile })')
-    expect(ingest).toMatch(/enqueueInbound\(\{[\s\S]*text: turn\.text,/)
+    // DIVE-9628: the turn text is wrapped (untrusted fence, group context) as `content`.
+    expect(ingest).toMatch(/let content = turn\.text[\s\S]*enqueueInbound\(\{[\s\S]*text: content,/)
   })
 
   test('the transcriber defaults to the box binary', () => {
@@ -224,7 +225,7 @@ describe('dispatcher-path activity stamps', () => {
 
   test('the outbox stamps dispatch-reply after a sent answer, not after silent commentary', () => {
     const body = fn('ingestDispatcherOutbox')
-    const sent = body.indexOf('sendText: t => bot.api.sendMessage(')
+    const sent = body.indexOf('sendText: async t => {') // DIVE-9628: formatted send (sendAnswerText)
     const stamp = body.indexOf("if (obj.notify !== false) try { writeFileSync(DISPATCH_REPLY_FILE, String(Date.now())) } catch {}")
     expect(sent).toBeGreaterThan(0)
     expect(stamp).toBeGreaterThan(sent)
