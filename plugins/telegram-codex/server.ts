@@ -16,6 +16,7 @@
  * protocol, so inbound delivery is poll-based instead of push.
  */
 
+import { noteLiteLang } from './lite-lang.ts'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import {
@@ -2476,6 +2477,8 @@ async function ingest(
   const from = ctx.from!
   const chat = ctx.chat!
   const msgId = ctx.message?.message_id
+  // DIVE-9646: before any voice note is downloaded and heard, so its language hint is this sender's.
+  noteLiteLang(STATE_DIR, from.language_code)
   // Forum-supergroup topic. Telegram sets message_thread_id on every message
   // posted inside a non-General topic; absent for DMs, regular groups, and
   // posts in a supergroup's General channel. Surfaced in inbound meta so the

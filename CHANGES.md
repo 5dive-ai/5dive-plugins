@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Added — dashboard 0.5.47, telegram-codex 0.5.63: the web chat shows the step on a Codex agent, and its voice notes are heard in the owner's language (DIVE-9646)
+
+- dashboard: the manifest declares `fivedive.codex_hooks` (PreToolUse `hooks/status-label.ts`, Stop `hooks/codex-turn-end.ts`), which the 5dive CLI wires into a Codex seat's config.toml. `status-label.ts` reads Codex tool names (`exec`, `exec_command`, `shell`, `unified_exec`, `apply_patch`, `request_user_input` …) as the Claude tool they are (`hooks/codex-tools.ts`); only the name is mapped, never the command text. On the Codex dispatcher's adapter the server now polls the status files and opens "working" for a web-chat message, but only once the seat's Stop hook has stamped a turn there, so a seat whose 5dive does not wire the hooks yet never shows "working" for 30 minutes.
+- telegram-codex: every allowed inbound records the sender's Telegram language in `<state>/lite-lang` (`lite-lang.ts`, the Claude bridge's rule: Russian, else English), the file `5dive-transcribe` reads for a note in `<state>/inbox/`. Before, a Codex seat's voice notes were heard with no language hint.
+- Not changed, measured: the usage-limit notice and auto-resume already reach the web chat on Codex (the dispatcher, DIVE-9629); question taps are not wired (the dispatcher has no handler for Codex's `request_user_input`, and it is off outside plan mode); persona voice already works (a Codex seat carries `~/.claude/persona.yaml`, where `voice-backend.sh` reads it).
+- Harness: `test/dive9646-codex-chat-status-voice.test.ts`, 10 arms, including an end-to-end run of the adapter.
+
 ### Added — telegram-codex 0.5.62: a Codex agent sees who said what, and answers formatted, quoted, with a reaction or an edit (DIVE-9628)
 
 - **Who said what.** Every chat message reaches the dispatcher's model with a `<telegram …>` line (its own input item, never mixed into the words): `user`, `name`, `user_id`, `message_id`, `sender_role` (owner, guest or member), and the forwarded-from, replied-to and quoted keys of the Claude plugin (`replyctx.ts`, byte copy). Values are flattened, so a crafted display name cannot forge an attribute. The pane path's `<telegram>` tag gets the same keys.
@@ -23,6 +30,13 @@
 - A typed «DIVE-N <answer>» in the owner's DM answers that gate with the message as evidence (DIVE-2818); ordinary chat that names a ticket still goes to the agent. The CLI shows Codex the reply line in the same change (5dive `codex-gate-reply-to-clear`).
 - `access_request` MCP tool plus the «pick a person» reply, and `access` / `configure` skills written for `~/.codex/channels/telegram`. In dispatcher mode the model has no MCP tools, so `access_request` is for the MCP-server mode only.
 - owner-ask.ts, knocktap.ts, browser-connect.ts, gatereply.ts, council.ts and taskcard.ts are byte copies of the Claude plugin's (a test pins it); accessreq.ts differs by one type import. Harness: `test/dive9627-codex-owner-taps.test.ts`, 24 arms; parity golden adds `access_request` to codex's extra tools.
+
+### Added — mod 0.6.6: the tool-call guard runs on Codex seats too (DIVE-9646)
+
+- New `hooks/codex-guard.ts`, a Codex PreToolUse command hook over the same `guard.ts` and `policy/guard.json`. It reads Codex shell calls as Bash, `apply_patch` as one Write per file (the content is the lines the patch adds), and code-mode `exec` scripts as the commands and patches they name. A deny is exit 2 with the policy's reason. Settings come from the hook's environment. It fails open, and load failures go to `~/.5dive/mod-guard-codex.log`.
+- The manifest declares it as `fivedive.codex_hooks`, so on a box that seats mod (box.json `mod_seat: on`) 5dive-agent-start writes it into each Codex seat's config.toml from the store's marketplace clone.
+- Telemetry is not ported: nothing reads the sink, and Codex seats already report busy/idle through the dispatcher's health.json. See docs/mod-guard.md.
+- Harness: `test/dive9646-codex-mod-guard.test.ts`.
 
 ### Added — telegram-codex 0.5.58: /stop interrupts the turn, /model and /account pickers, usage-limit hold and resume (DIVE-9629)
 
