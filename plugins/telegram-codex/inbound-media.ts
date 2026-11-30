@@ -12,6 +12,7 @@
 // so the harness drives it with stubs (test/codex-voice-attachments.test.ts).
 
 import { execFile } from 'child_process'
+import { photoErrorText } from './photofetch.ts'
 
 export type AttachmentMeta = {
   kind: string
@@ -102,4 +103,25 @@ export async function dispatcherTurnText(
   }
   const note = failed ? ` (${failed})` : ''
   return { text: `${text}\n[${attachmentMetaLine(attachment, path)}]${note}` }
+}
+
+/**
+ * DIVE-9623 (port of DIVE-8489): the turn text for a photo whose download
+ * failed, on the dispatcher path. That model has no MCP tools, so it cannot
+ * call download_attachment itself: the bridge retries once here. A retry that
+ * works hands the photo over as an image; one that fails tells the agent why,
+ * with the file id, instead of a bare "(photo)". Never throws.
+ */
+export async function photoRetryTurn(
+  text: string,
+  failed: { error: string; attachment: AttachmentMeta },
+  retry: (fileId: string) => Promise<string>,
+  token?: string,
+): Promise<{ text: string; image_path?: string }> {
+  try {
+    return { text, image_path: await retry(failed.attachment.file_id) }
+  } catch (err) {
+    const again = photoErrorText(err, token).replace(/^photo download failed: /, '')
+    return { text: `${text}\n[${attachmentMetaLine(failed.attachment)}] (${failed.error}; a retry failed too: ${again})` }
+  }
 }

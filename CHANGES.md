@@ -1,6 +1,6 @@
 ## Unreleased
 
-### Added — telegram-codex 0.5.60: a Codex agent sees who said what, and answers formatted, quoted, with a reaction or an edit (DIVE-9628)
+### Added — telegram-codex 0.5.62: a Codex agent sees who said what, and answers formatted, quoted, with a reaction or an edit (DIVE-9628)
 
 - **Who said what.** Every chat message reaches the dispatcher's model with a `<telegram …>` line (its own input item, never mixed into the words): `user`, `name`, `user_id`, `message_id`, `sender_role` (owner, guest or member), and the forwarded-from, replied-to and quoted keys of the Claude plugin (`replyctx.ts`, byte copy). Values are flattened, so a crafted display name cannot forge an attribute. The pane path's `<telegram>` tag gets the same keys.
 - **Groups, as on Claude.** Called by @mention, a reply, its name, the app's "Also answers to" names or `mentionPatterns` (was: the literal @username only). A message that does not call it goes to a group log, and the untagged lines since the last call ride in front of the next one; an edit is logged beside its original. A non-owner's words are fenced as untrusted (`untrusted.ts`). "Owner only" (`groupsOwnerOnly`) drops everyone else before the log, a forum-topic-bound group answers only in its topic, and bots are dropped unless `botToBot` allows them (loop + rate guard, `botguard.ts`). The owner adding the agent from the app lets the group in at once and it says hello; anyone else's add waits in `discovered` (`groupjoin.ts`). Byte copies of the Claude plugin's `grouplog.ts`, `botguard.ts`, `untrusted.ts`, `groupjoin.ts` (one type import differs), pinned by the harness.
@@ -8,6 +8,21 @@
 - **Answers.** Markdown goes out as Telegram formatting (`tg-html.ts`, HTML mode; plain text if Telegram refuses the markup) instead of being stripped. A turn's first answer quotes the message it answers in a group, and in a DM once the owner has written again. The model can add a `[[react:👍]]` line (a reaction alone sends no text) or start with `[[edit]]` to replace its last message in that chat.
 - Residuals: a group with an empty `allowFrom` still admits only paired users (Claude opens it to members); a thread resumed from before this release learns the new directives at its next new session; the boot greeting and the first-job reply are a separate row.
 - Harness: `test/dive9628-codex-chat-context.test.ts`. Three structural pins in older codex tests follow the new outbox send and the wrapped turn text.
+
+### Fixed — telegram-codex 0.5.60: button taps, round videos, failed photos and permission prompts work as on Claude Code (DIVE-9623)
+- A tap on a button the bridge does not own (a keyboard the agent sent itself) was dropped and the tapper's spinner kept running. It now reaches the agent the way a typed message does, as `[callback_query data=…]` (the Claude Code wording, DIVE-279), and the tap is answered. A tap on one of 5dive's own buttons (gate answers, connect requests, access requests and the rest) is never forwarded, since those can carry a human nonce; it gets a short toast (`taps.ts`).
+- A round video note had no handler and was ignored. It is handled like a video.
+- A photo whose download failed reached the agent as a bare "(photo)". `photofetch.ts` (DIVE-8489) is now shared byte-exact; on the dispatcher path the bridge retries once and either hands the photo over or names both reasons and the file id; on the MCP path the inbound carries `attachment_error` and the file id.
+- A permission prompt went to the first allowlisted DM only. It goes to every one (a request that names its chat is still asked there, DIVE-5504); the answer file is created exclusively, so the first answer wins, and every copy is edited. The prompt copy stays English (the Claude Code strings need its per-chat language tracking); `/login` stays off the fork menu by design (unverified self-poll sign-in path).
+- Harness: `test/dive9623-codex-parity.test.ts` (16 arms; the 4 wiring arms go red on the pre-fix server.ts).
+
+### Added — telegram-codex 0.5.59: the owner's buttons and gates work on Codex (DIVE-9627)
+
+- lodar 2026-11-30: «we need to support codex as much as we support claude». On a Codex seat these taps reached the bridge and fell off its router: browser Approve/Decline (`bap:`/`bdn:`), «Connect <site>» (`bconn:`/`bdone:`), knock Allow/Admin/No (`kn:`), access Allow/No (`acc:`), council veto and ballot (`veto:`/`cvote:`), the card's `gans:`/`gresend:`/`twake:` and the digest's `gclearall`. New `owner-taps.ts` answers each one first in the callback router, before any tap that reaches the agent; root-only verbs run `sudo -n 5dive` per tap and a seat without the line is told so instead of spinning.
+- The /task card now carries the gate's answer buttons (tier<2), «🔐 Answer this gate» (the CLI re-sends the sealed alert) and «⏰ Wake now» on a parked row, as on Claude.
+- A typed «DIVE-N <answer>» in the owner's DM answers that gate with the message as evidence (DIVE-2818); ordinary chat that names a ticket still goes to the agent. The CLI shows Codex the reply line in the same change (5dive `codex-gate-reply-to-clear`).
+- `access_request` MCP tool plus the «pick a person» reply, and `access` / `configure` skills written for `~/.codex/channels/telegram`. In dispatcher mode the model has no MCP tools, so `access_request` is for the MCP-server mode only.
+- owner-ask.ts, knocktap.ts, browser-connect.ts, gatereply.ts, council.ts and taskcard.ts are byte copies of the Claude plugin's (a test pins it); accessreq.ts differs by one type import. Harness: `test/dive9627-codex-owner-taps.test.ts`, 24 arms; parity golden adds `access_request` to codex's extra tools.
 
 ### Added — telegram-codex 0.5.58: /stop interrupts the turn, /model and /account pickers, usage-limit hold and resume (DIVE-9629)
 
@@ -2821,7 +2836,7 @@ verbatim pane captures for the same reason.
 Restart stays where a live command cannot reach: `/restart`, `/resume`,
 `/update`, and `/account` + `/login`, whose new credentials are only read at boot.
 
-### Fixed — the usage-limit notice now stops the "typing…" indicator, telegram 0.5.56
+### Fixed — the usage-limit notice now stops the "typing…" indicator, telegram 0.5.57
 
 Message a seat whose account is usage-walled and the bot answers at once —
 `Usage limit hit — resumes in 7h 7m…` — and then the chat kept showing "typing…"
