@@ -14,6 +14,13 @@
 - `access_request` MCP tool plus the «pick a person» reply, and `access` / `configure` skills written for `~/.codex/channels/telegram`. In dispatcher mode the model has no MCP tools, so `access_request` is for the MCP-server mode only.
 - owner-ask.ts, knocktap.ts, browser-connect.ts, gatereply.ts, council.ts and taskcard.ts are byte copies of the Claude plugin's (a test pins it); accessreq.ts differs by one type import. Harness: `test/dive9627-codex-owner-taps.test.ts`, 24 arms; parity golden adds `access_request` to codex's extra tools.
 
+### Added — mod 0.6.6: the tool-call guard runs on Codex seats too (DIVE-9646)
+
+- New `hooks/codex-guard.ts`, a Codex PreToolUse command hook over the same `guard.ts` and `policy/guard.json`. It reads Codex shell calls as Bash, `apply_patch` as one Write per file (the content is the lines the patch adds), and code-mode `exec` scripts as the commands and patches they name. A deny is exit 2 with the policy's reason. Settings come from the hook's environment. It fails open, and load failures go to `~/.5dive/mod-guard-codex.log`.
+- The manifest declares it as `fivedive.codex_hooks`, so on a box that seats mod (box.json `mod_seat: on`) 5dive-agent-start writes it into each Codex seat's config.toml from the store's marketplace clone.
+- Telemetry is not ported: nothing reads the sink, and Codex seats already report busy/idle through the dispatcher's health.json. See docs/mod-guard.md.
+- Harness: `test/dive9646-codex-mod-guard.test.ts`.
+
 ### Added — telegram-codex 0.5.58: /stop interrupts the turn, /model and /account pickers, usage-limit hold and resume (DIVE-9629)
 
 - /stop on a dispatcher seat posts a new `interrupt` control: the dispatcher calls app-server `turn/interrupt` on the running turn, and the turn's own completion says "✋ Stopped" (no error notice, never re-run). Before, /stop sent tmux C-c to the pane, which on a dispatcher seat is the bridge. Queued messages stay queued. A pane seat keeps C-c.
