@@ -40,6 +40,9 @@ import { summarizeNeeds, reconcileBanner, armNeedsBanner, retireBannerStore, typ
 import { installLifecycle } from './lifecycle.ts'
 import { HEALTH_SCHEMA, modelStatusLines, readHealth, staleAfterMs } from './health.ts'
 import { EFFORT_LEVELS, fmtTokens, type ControlOp } from './dispatcher-core.ts'
+import {
+  ACCOUNT_NAME_RE, RESUME_NOW_MARKER, pickSwitchAccount, pickedModel, scopeAccounts, type ModelChoice,
+} from './limit-hold.ts'
 import { protectTelegramViewerLinks } from './viewer-link.ts'
 import { createPollGuard, touchLastPoll } from './pollguard.ts'
 import { TurnAttachMemo, planOutboxAttachments, type OutboxAttachPlan } from './outbox-attach.ts'
@@ -596,15 +599,17 @@ let dispatcherInboxSeq = 0
 // dispatcher runs them at once, even mid-turn, and answers through the outbox.
 const CONTROL_TEXT: Record<ControlOp, string> = {
   'compact': '/context compact', 'new-session': '/clear', 'set-effort': '/effort', 'set-model': '/model', 'usage': '/usage', 'account': '/account',
+  'interrupt': '/stop', 'pick-model': '/model',
 }
-function postDispatcherControl(op: ControlOp, chat_id: string, message_thread_id?: string, effort?: string): void {
+function postDispatcherControl(op: ControlOp, chat_id: string, message_thread_id?: string, effort?: string, model?: string): void {
   const seq = `${Date.now()}-${process.pid}-${dispatcherInboxSeq++}`
   const tmp = join(DISPATCHER_INBOX_DIR, `.${seq}.tmp`)
   writeFileSync(tmp, JSON.stringify({
     id: `telegram-control:${op}:${seq}`,
-    text: op === 'set-effort' ? `/effort ${effort}` : CONTROL_TEXT[op],
+    text: op === 'set-effort' ? `/effort ${effort}` : op === 'pick-model' ? `/model ${model}` : CONTROL_TEXT[op],
     control: op,
     ...(op === 'set-effort' ? { effort } : {}),
+    ...(op === 'pick-model' ? { model } : {}),
     route: { source: 'telegram', chat_id, ...(message_thread_id ? { message_thread_id } : {}) },
     received_at: new Date().toISOString(),
   }) + '\n', { mode: 0o600 })
@@ -656,29 +661,73 @@ const EFFORT_KEYBOARD = (current: string | null) => {
   return kb
 }
 
-// /account, the 5dive half: which 5dive account this agent is bound to, and
-// the accounts that hold Codex credentials. Read-only: switching restarts the
-// agent through a sudo verb this bridge does not port yet, so it says where to
-// switch instead of offering buttons a standard seat would have refused.
-async function accountBindingText(): Promise<string> {
+// /account, the 5dive half (DIVE-9629): which 5dive account this agent is
+// bound to, and a button per account that holds a sign-in for this AI. A tap
+// runs `5dive agent set-account <me> <name>`, which repoints the login and
+// restarts the seat itself (a standard seat crosses its own `_self_account`
+// line; a seat with neither gets the CLI's refusal, said plainly).
+async function accountMenu(): Promise<{ text: string; keyboard?: InlineKeyboard }> {
   let info: any = null
   let list: any = null
   try { info = await run5dive(['agent', 'info', agentName(), '--json']) } catch {}
   try { list = await run5dive(['account', 'list', '--json']) } catch {}
   const current = info?.data?.authProfile || 'default'
   const type = String(info?.data?.type || 'codex')
-  const lines = [`🔐 5dive account: ${current}`]
-  const accounts = list?.ok && Array.isArray(list.data) ? list.data as Array<{ name: string; types?: string[] }> : null
-  if (!accounts) {
-    lines.push("Couldn't list this box's accounts.")
-  } else {
-    const scoped = accounts.filter(a => a?.name && (a.name === current || !Array.isArray(a.types) || a.types.includes(type)))
-    lines.push(scoped.length
-      ? `${type} accounts: ${scoped.map(a => a.name === current ? `${a.name} ✓` : a.name).join(', ')}`
-      : `No accounts on this box hold ${type} credentials.`)
+  const head = `🔐 5dive account: ${current}`
+  if (!list?.ok || !Array.isArray(list.data)) return { text: `${head}\nCouldn't list this box's accounts.` }
+  const names = scopeAccounts(list.data, type, current)
+  if (names.length < 2) {
+    return { text: `${head}\n${names.length ? `No other account on this box holds a ${type} sign-in.` : `No accounts on this box hold ${type} credentials.`}` }
   }
-  lines.push('Switch accounts from the 5dive dashboard.')
-  return lines.join('\n')
+  const kb = new InlineKeyboard()
+  for (const n of names) kb.text(`${n === current ? '✓ ' : ''}${n}`, `acct:${n}`).row()
+  return { text: `${head}\nTap one to switch. The agent restarts on it (~10s).`, keyboard: kb }
+}
+
+// DIVE-9629: one account switch at a time; a double tap would restart twice.
+let accountSwitching = false
+async function switchAccount(name: string, opts: { resumeHeld?: boolean } = {}): Promise<string> {
+  const me = agentName()
+  if (me === 'unknown') return "Can't tell which agent this is, so nothing was switched."
+  if (!ACCOUNT_NAME_RE.test(name)) return 'Invalid account name.'
+  if (accountSwitching) return 'A switch is already running.'
+  accountSwitching = true
+  const marker = join(DISPATCHER_STATE_DIR, RESUME_NOW_MARKER)
+  // Armed BEFORE the switch: its restart can come before set-account returns.
+  if (opts.resumeHeld) try { writeFileSync(marker, String(Date.now()), { mode: 0o600 }) } catch {}
+  try {
+    const j = await run5dive(['agent', 'set-account', me, name, '--json'], 120_000)
+    if (!j?.ok) throw new Error(j?.error?.message || 'the 5dive CLI refused the switch')
+    return `✅ Switched to ${name}. Restarting on it now.`
+  } catch (err) {
+    if (opts.resumeHeld) try { unlinkSync(marker) } catch {}
+    const why = String((err as any)?.message ?? err).split('\n')[0]!.slice(0, 160)
+    return /password is required|not allowed|sudo/i.test(why)
+      ? `❌ Not switched: this agent can't change its own account. Switch it from the 5dive dashboard.`
+      : `❌ Not switched to ${name}: ${why}`
+  } finally {
+    accountSwitching = false
+  }
+}
+
+// DIVE-9629: the usage-limit notice's «Switch to <account>» (the Claude seat's
+// DIVE-9477 rule): only when another account of this AI has room left.
+async function limitSwitchKeyboard(): Promise<InlineKeyboard | undefined> {
+  try {
+    const [info, list, usage] = await Promise.all([
+      run5dive(['agent', 'info', agentName(), '--json']).catch(() => null),
+      run5dive(['account', 'list', '--json']).catch(() => null),
+      run5dive(['account', 'usage', '--json'], 15_000).catch(() => null),
+    ])
+    const pick = pickSwitchAccount({
+      active: info?.data?.authProfile || 'default',
+      type: String(info?.data?.type || 'codex'),
+      accounts: list?.ok && Array.isArray(list.data) ? list.data : null,
+      usage: usage?.ok && Array.isArray(usage.data) ? usage.data : null,
+      nowSec: Math.floor(Date.now() / 1000),
+    })
+    return pick ? new InlineKeyboard().text(`Switch to ${pick}`, `lsw:${pick}`) : undefined
+  } catch { return undefined }
 }
 
 function contextText(): string {
@@ -923,7 +972,7 @@ function ingestDispatcherOutbox(name: string): void {
   // Only a turn's last answer notifies; commentary and earlier messages arrive
   // silently (the dispatcher sets `notify: false` on those).
   const silent = obj.notify === false ? { disable_notification: true } : {}
-  const options = obj.message_thread_id
+  let options: Record<string, unknown> | undefined = obj.message_thread_id
     ? { message_thread_id: Number(obj.message_thread_id), ...silent }
     : (obj.notify === false ? silent : undefined)
   const explicit = Array.isArray(obj.files)
@@ -951,6 +1000,12 @@ function ingestDispatcherOutbox(name: string): void {
     // DIVE-8328: only a failed TEXT throws (and is retried: nothing reached the
     // chat). Once it is out the outbox file goes, so a file that fails can never
     // re-send the text; it costs one "couldn't send" line instead.
+    // DIVE-9629: the usage-limit notice carries «Switch to <account>» when
+    // another account of this AI has room (never on the "couldn't send" line).
+    // The notice is a dispatcher control line: it carries no files, so the
+    // keyboard rides its one text message.
+    const limitKb = obj.kind === 'limit' ? await limitSwitchKeyboard() : undefined
+    if (limitKb) options = { ...(options ?? {}), reply_markup: limitKb }
     const result = await deliverOutboxReply(text, files, {
       // The first call is the answer; any later one is the plain "couldn't send" line.
       sendText: async t => {
@@ -1205,7 +1260,9 @@ const BOT_COMMANDS: Array<{ command: string; description: string; menuHidden?: b
   { command: 'model',   description: 'Pick model' },
   { command: 'effort',  description: 'Reasoning effort' },
   { command: 'usage',   description: 'Plan limits and session tokens' },
-  { command: 'account', description: 'Signed-in account' },
+  { command: 'account', description: 'Pick account' },
+  { command: 'heartbeat', description: 'Heartbeat schedule' },
+  { command: 'digest',  description: 'Daily standup digest on/off/at' },
   { command: 'ping',    description: 'Liveness check' },
   { command: 'start',   description: 'Pair this chat' },
 ]
@@ -1854,6 +1911,71 @@ async function handleModelCommand(arg: string): Promise<{ text: string; switchTo
   return { text: `🔁 model → \`${name}\`\nrestarting ${CLI_LABEL} (~2s) to apply…` }
 }
 
+// DIVE-9629: the /model picker on a dispatcher seat. The choices are the
+// account's own `model/list`, read by the dispatcher at its start (health).
+function modelPicker(): { text: string; keyboard?: InlineKeyboard } {
+  const h = readHealth(DISPATCHER_STATE_DIR)
+  const current = h?.modelOverride ?? h?.configuredModel ?? h?.threadModel
+  const choices: ModelChoice[] = Array.isArray(h?.models) ? h!.models! : []
+  const head = `🧠 Model: ${current ?? 'Codex default'}`
+  if (!choices.length) return { text: `${head}\n\nSwitch with /model <id>. It applies from the next turn, no restart.` }
+  const kb = new InlineKeyboard()
+  for (const c of choices) kb.text(`${c.id === current ? '✓ ' : ''}${c.label}`, `mdl:${c.id}`).row()
+  return { text: `${head}\n\nTap to switch. It applies from the next turn, no restart.`, keyboard: kb }
+}
+
+// DIVE-9629: /heartbeat, the Claude seat's read-only schedule view.
+async function heartbeatList(): Promise<string> {
+  let j: any
+  try { j = await run5dive(['heartbeat', 'ls', '--json']) } catch (err) {
+    return `Couldn't list heartbeats: ${err instanceof Error ? err.message : String(err)}`
+  }
+  const agents = j?.ok && Array.isArray(j.data?.agents) ? j.data.agents : null
+  if (!agents) return "Couldn't list heartbeats."
+  if (!agents.length) return 'No agents with a heartbeat schedule.'
+  const lines = agents.slice(0, 40).map((a: any) => {
+    const dot = !a.enabled ? '⚪' : a.running === 'active' ? '🟢' : '🟡'
+    const next = !a.enabled ? 'off' : a.nextInSec > 0 ? `${Math.round(a.nextInSec / 60)}m` : 'due now'
+    return `${dot} ${a.name} — every ${a.everyMin}m · ${a.todo} queued · next ${next}`
+  })
+  return ['Heartbeat schedule:', '', ...lines].join('\n')
+}
+
+// DIVE-9629: /digest, the Claude seat's wrapper over `5dive digest`.
+function parseDigestHour(raw: string): number | null {
+  const m = raw.trim().toLowerCase().replace(/\s+/g, '').match(/^(\d{1,2})(?::([0-5]\d))?(am|pm)?$/)
+  if (!m) return null
+  let h = parseInt(m[1]!, 10)
+  if (m[3]) {
+    if (h < 1 || h > 12) return null
+    h = m[3] === 'am' ? (h === 12 ? 0 : h) : (h === 12 ? 12 : h + 12)
+  }
+  return h >= 0 && h <= 23 ? h : null
+}
+async function digestCommand(arg: string): Promise<string> {
+  const lower = arg.trim().toLowerCase()
+  let mutate: string[] | null = null
+  if (['on', 'enable', 'yes', 'start'].includes(lower)) mutate = ['on']
+  else if (['off', 'disable', 'no', 'stop'].includes(lower)) mutate = ['off']
+  else if (lower) {
+    const hour = parseDigestHour(lower.replace(/^at\b/, ''))
+    if (hour === null) return 'Usage: /digest · /digest on · /digest at 8am · /digest off'
+    mutate = ['on', `--at=${hour}`]
+  }
+  try {
+    if (mutate) await run5dive(['digest', ...mutate, '--json'])
+    const j = await run5dive(['digest', 'status', '--json'])
+    const st = j && typeof j.enabled !== 'undefined' ? j : j?.data
+    if (!st || typeof st.enabled === 'undefined') throw new Error('no state')
+    const at = typeof st.hour === 'number' ? `${String(st.hour).padStart(2, '0')}:00` : '07:00'
+    return st.enabled
+      ? `🔔 Daily standup digest is ON, ~${at} box time. /digest off turns it off.`
+      : `🔕 Daily standup digest is OFF. /digest on turns it on.`
+  } catch {
+    return "Couldn't read the digest setting from 5dive. Try again in a moment."
+  }
+}
+
 // ── /login (DIVE-380): self-serve coding-CLI auth (self-poll types) ──────────
 // Wraps the on-box device-code flow (`5dive agent auth start|poll|cancel`). The
 // CLI type is resolved at RUNTIME via `agent info` — never hardcoded — so this
@@ -1968,6 +2090,13 @@ async function handleSlashCommand(ctx: Context, text: string): Promise<boolean> 
         })
         return true
       case 'stop': {
+        // DIVE-9629: a dispatcher seat interrupts the TURN through the
+        // app-server and answers itself; a Ctrl-C into the pane killed the
+        // bridge there. The pane path keeps its Ctrl-C.
+        if (!PANE_IS_THE_MODEL && readHealth(DISPATCHER_STATE_DIR)?.controls?.includes('interrupt')) {
+          postDispatcherControl('interrupt', chat_id, topicThread(ctx))
+          return true
+        }
         const result = await interruptCodex()
         await bot.api.sendMessage(chat_id, result, {
           ...(reply_to ? { reply_parameters: { message_id: reply_to } } : {}),
@@ -2036,7 +2165,9 @@ async function handleSlashCommand(ctx: Context, text: string): Promise<boolean> 
         return true
       }
       case 'account': {
-        await bot.api.sendMessage(chat_id, await accountBindingText(), {
+        const menu = await accountMenu()
+        await bot.api.sendMessage(chat_id, menu.text, {
+          ...(menu.keyboard ? { reply_markup: menu.keyboard } : {}),
           ...(reply_to ? { reply_parameters: { message_id: reply_to } } : {}),
         })
         // The sign-in line comes from Codex itself, through the dispatcher.
@@ -2044,9 +2175,40 @@ async function handleSlashCommand(ctx: Context, text: string): Promise<boolean> 
         return true
       }
       case 'model': {
+        // DIVE-9629: a dispatcher seat picks live, no restart: buttons from the
+        // account's own model list, or `/model <id>` straight to the bridge.
+        if (!dispatcherControlRefusal('pick-model', '/model')) {
+          const want = cmdArg.trim()
+          if (want) {
+            if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/.test(want)) {
+              await md(`⚠️ \`${want}\` doesn't look like a model id.`)
+              return true
+            }
+            postDispatcherControl('pick-model', chat_id, topicThread(ctx), undefined, want)
+            return true
+          }
+          const picker = modelPicker()
+          await bot.api.sendMessage(chat_id, picker.text, {
+            ...(picker.keyboard ? { reply_markup: picker.keyboard } : {}),
+            ...(reply_to ? { reply_parameters: { message_id: reply_to } } : {}),
+          })
+          return true
+        }
         const r = await handleModelCommand(cmdArg)
         await md(r.text)
         if (r.switchTo) await restartAgent(agentName(), updateId)
+        return true
+      }
+      case 'heartbeat': {
+        await bot.api.sendMessage(chat_id, await heartbeatList(), {
+          ...(reply_to ? { reply_parameters: { message_id: reply_to } } : {}),
+        })
+        return true
+      }
+      case 'digest': {
+        await bot.api.sendMessage(chat_id, await digestCommand(cmdArg), {
+          ...(reply_to ? { reply_parameters: { message_id: reply_to } } : {}),
+        })
         return true
       }
       case 'login': {
@@ -3030,6 +3192,42 @@ bot.on('callback_query:data', async ctx => {
     await ctx.answerCallbackQuery({
       text: (ctxM[1] === 'compact' ? '🗜 Compacting' : '🆕 Starting a fresh session') + (busy ? ' after the current turn' : '…'),
     }).catch(() => {})
+    return
+  }
+
+  // DIVE-9629: the /model picker, the /account picker and the usage limit's
+  // «Switch to». Same re-gate as every other tap.
+  if (/^(?:mdl|acct|lsw):/.test(data)) {
+    if (!loadAccess().allowFrom.includes(String(ctx.from.id))) {
+      await ctx.answerCallbackQuery({ text: 'Not authorized.' }).catch(() => {})
+      return
+    }
+    const msg = ctx.callbackQuery.message
+    const chat = String(msg?.chat.id ?? ctx.from.id)
+    const thread = msg && 'is_topic_message' in msg && msg.is_topic_message && msg.message_thread_id != null
+      ? String(msg.message_thread_id) : undefined
+    if (data.startsWith('mdl:')) {
+      const refusal = dispatcherControlRefusal('pick-model', '/model')
+      const model = refusal ? null : pickedModel(data, readHealth(DISPATCHER_STATE_DIR)?.models)
+      if (!model) {
+        await ctx.answerCallbackQuery({ text: (refusal ?? 'That model is no longer offered. Send /model again.').slice(0, 190), show_alert: true }).catch(() => {})
+        return
+      }
+      postDispatcherControl('pick-model', chat, thread, undefined, model)
+      await ctx.editMessageReplyMarkup().catch(() => {})
+      await ctx.answerCallbackQuery({ text: `🧠 Model → ${model}` }).catch(() => {})
+      return
+    }
+    const name = data.slice(data.indexOf(':') + 1)
+    if (!ACCOUNT_NAME_RE.test(name)) {
+      await ctx.answerCallbackQuery({ text: 'Invalid account.' }).catch(() => {})
+      return
+    }
+    await ctx.answerCallbackQuery({ text: `Switching to ${name}…` }).catch(() => {})
+    await ctx.editMessageReplyMarkup().catch(() => {})
+    // A limit tap runs the held message on the new account right after the restart.
+    const text = await switchAccount(name, { resumeHeld: data.startsWith('lsw:') })
+    await bot.api.sendMessage(chat, text, thread ? { message_thread_id: Number(thread) } : {}).catch(() => {})
     return
   }
 
