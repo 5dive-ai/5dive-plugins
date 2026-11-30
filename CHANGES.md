@@ -1,11 +1,21 @@
 ## Unreleased
 
-### Fixed — telegram-codex 0.5.57: button taps, round videos, failed photos and permission prompts work as on Claude Code (DIVE-9623)
+### Fixed — telegram-codex 0.5.59: button taps, round videos, failed photos and permission prompts work as on Claude Code (DIVE-9623)
 - A tap on a button the bridge does not own (a keyboard the agent sent itself) was dropped and the tapper's spinner kept running. It now reaches the agent the way a typed message does, as `[callback_query data=…]` (the Claude Code wording, DIVE-279), and the tap is answered. A tap on one of 5dive's own buttons (gate answers, connect requests, access requests and the rest) is never forwarded, since those can carry a human nonce; it gets a short toast (`taps.ts`).
 - A round video note had no handler and was ignored. It is handled like a video.
 - A photo whose download failed reached the agent as a bare "(photo)". `photofetch.ts` (DIVE-8489) is now shared byte-exact; on the dispatcher path the bridge retries once and either hands the photo over or names both reasons and the file id; on the MCP path the inbound carries `attachment_error` and the file id.
 - A permission prompt went to the first allowlisted DM only. It goes to every one (a request that names its chat is still asked there, DIVE-5504); the answer file is created exclusively, so the first answer wins, and every copy is edited. The prompt copy stays English (the Claude Code strings need its per-chat language tracking); `/login` stays off the fork menu by design (unverified self-poll sign-in path).
 - Harness: `test/dive9623-codex-parity.test.ts` (16 arms; the 4 wiring arms go red on the pre-fix server.ts).
+
+### Added — telegram-codex 0.5.58: /stop interrupts the turn, /model and /account pickers, usage-limit hold and resume (DIVE-9629)
+
+- /stop on a dispatcher seat posts a new `interrupt` control: the dispatcher calls app-server `turn/interrupt` on the running turn, and the turn's own completion says "✋ Stopped" (no error notice, never re-run). Before, /stop sent tmux C-c to the pane, which on a dispatcher seat is the bridge. Queued messages stay queued. A pane seat keeps C-c.
+- /model on a dispatcher seat: one button per model from the account's `model/list` (read once at start into health.json `models`, never fatal). A tap, or `/model <id>`, posts `pick-model`: written to config.toml via `config/value/write` (so a restart keeps it), applied from the next turn, no restart, and it clears any Auto model override and the model's plan-refusal mark.
+- /account: one button per account holding a sign-in for this agent's AI; a tap runs `5dive agent set-account <me> <name>` (the CLI repoints and restarts). A refusal is said plainly.
+- Usage limit (`codexErrorInfo: usageLimitExceeded`, or the text): the dispatcher reads `account/rateLimits/read`, holds the chat message (`limitHold` in state and health.json, at most 5), tells the owner when the plan resets, and runs it a minute after. A chat message sent meanwhile joins the hold without a refused turn. /stop drops the hold. The hold survives a restart. No reset time reported: one plain notice, nothing held. A teammate turn is never held.
+- The limit notice gets «Switch to <account>» when another account of this AI has a fresh reading under 90% on both windows (the Claude seat's DIVE-9477 rule, `limit-hold.ts`). The tap leaves a marker the NEXT dispatcher start takes, so the held message runs at once on the new account.
+- New /heartbeat and /digest, ported from the Claude seat.
+- Harness: `test/dive9629-codex-telegram-controls.test.ts`. `dive8462` now uses a context overflow as its "any other failure" (a usage limit is held now); `codex-phone-controls` lists the two new verbs.
 
 ### Added — telegram-codex 0.5.56: `set-model`, a session model override for Auto model on Codex (DIVE-9622)
 

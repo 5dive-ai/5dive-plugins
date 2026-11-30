@@ -1,4 +1,5 @@
 import { migrateState } from './compat.ts'
+import { isUsageLimit, limitResetAt, MAX_HELD, RESUME_PAD_MS } from './limit-hold.ts'
 import { cutItPrompt, replyTooLong, REPLY_CUT_TRIES } from './replycap.ts'
 
 // DIVE-8464: or a channel plugin's adapter name (plugin-adapters.ts), e.g. 'teams'.
@@ -34,6 +35,7 @@ export type DispatchMessage = {
   /**
    * DIVE-9622: the model a `set-model` control asks for; refused on any other
    * verb. `default` (or the seat's own configured model) clears the override.
+   * DIVE-9629: also the model a `pick-model` control asks for.
    */
   model?: string
   /**
@@ -72,10 +74,16 @@ export type DispatchMessage = {
  * override: every later `turn/start` passes it, config.toml is never written,
  * so the seat's own model stays the owner's pick and comes back on a restart
  * or on `set-model default`.
+ *
+ * DIVE-9629: `interrupt` is Telegram's /stop: `turn/interrupt` on the running
+ * turn, never a Ctrl-C into the pane (that killed the whole bridge on a
+ * dispatcher seat). It also drops a message held for a usage-limit reset.
+ * `pick-model` is the owner's /model pick: written to config.toml (a restart
+ * keeps it) and carried by the next `turn/start`, with no restart.
  */
-export type ControlOp = 'compact' | 'new-session' | 'set-effort' | 'set-model' | 'usage' | 'account'
-export const CONTROL_OPS: readonly ControlOp[] = ['compact', 'new-session', 'set-effort', 'set-model', 'usage', 'account']
-export const IMMEDIATE_CONTROLS: readonly ControlOp[] = ['set-effort', 'set-model', 'usage', 'account']
+export type ControlOp = 'compact' | 'new-session' | 'set-effort' | 'set-model' | 'usage' | 'account' | 'interrupt' | 'pick-model'
+export const CONTROL_OPS: readonly ControlOp[] = ['compact', 'new-session', 'set-effort', 'set-model', 'usage', 'account', 'interrupt', 'pick-model']
+export const IMMEDIATE_CONTROLS: readonly ControlOp[] = ['set-effort', 'set-model', 'usage', 'account', 'interrupt', 'pick-model']
 
 /**
  * DIVE-9622: a model id `set-model` accepts — a Codex slug (`gpt-5.6-luna`), or
@@ -212,6 +220,23 @@ export type DispatcherState = {
    * picks one of them again (kept across restarts).
    */
   refusedModels?: string[]
+  /**
+   * DIVE-9629: messages a usage limit refused, run again at `until` (ms, the
+   * provider's reset plus a minute). Kept across restarts; /stop drops it.
+   */
+  limitHold?: { until: number; messages: DispatchMessage[] }
+}
+
+/** DIVE-9629: when the dispatcher runs a held message. Injected so tests own time. */
+export type HoldClock = { now(): number; later(fn: () => void, ms: number): () => void }
+const REAL_CLOCK: HoldClock = {
+  now: () => Date.now(),
+  later: (fn, ms) => {
+    // setTimeout's ceiling is ~24.8 days; MAX_HOLD_MS is 8, so one timer does it.
+    const t = setTimeout(fn, Math.max(0, ms))
+    ;(t as { unref?: () => void }).unref?.()
+    return () => clearTimeout(t)
+  },
 }
 
 /**
@@ -315,7 +340,7 @@ export type PublishMeta = {
   turnId: string
   itemId?: string
   /** `progress`/`progress-done` drive the adapter's one silent ack (DIVE-5504). */
-  kind: 'message' | 'error' | 'control' | 'progress' | 'progress-done'
+  kind: 'message' | 'error' | 'control' | 'progress' | 'progress-done' | 'limit'
   /** false: deliver silently. Only a turn's last answer notifies (DIVE-5504). */
   notify?: boolean
   /** Tool steps so far, on progress events. */
@@ -572,6 +597,11 @@ function fmtSpan(ms: number): string {
 const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
+/** DIVE-9629: `14:05 UTC (in 2h 10m)`, for a reset in ms. */
+export function resetWhen(atMs: number, now: number): string {
+  return fmtReset(Math.round(atMs / 1000), now).replace(/^resets? (?:at )?/, '')
+}
+
 /** `resets 14:05 UTC (in 2h 10m)` today, `resets Tue 6 Oct 09:00 UTC (in 2d 3h)` later. */
 export function fmtReset(resetsAtSec: number, now: number): string {
   const at = new Date(resetsAtSec * 1000)
@@ -770,6 +800,10 @@ export class ChannelDispatcher {
   private cut?: { turnId: string; refusal: string; text: string; itemId: string }
   /** DIVE-9316: the turn that has sent a final answer with no ack to record it on. */
   private finalAnswered?: string
+  /** DIVE-9629: the turn /stop asked the app-server to interrupt. */
+  private stopping?: string
+  /** DIVE-9629: cancels the timer that runs `state.limitHold` at its reset. */
+  private holdTimer?: () => void
 
   constructor(
     private readonly rpc: RpcPort,
@@ -778,6 +812,9 @@ export class ChannelDispatcher {
     private readonly cwd: string,
     private readonly readConfigured?: ConfiguredModel,
     private readonly rolloutSize?: RolloutSize,
+    private readonly clock: HoldClock = REAL_CLOCK,
+    /** DIVE-9629: true once, when a «Switch to» tap asked this start to run the held messages now. */
+    private readonly resumeNow?: () => boolean,
   ) {
     const loaded = migrateState<DispatcherState>(store.load())
     this.state = loaded.state
@@ -882,6 +919,16 @@ export class ChannelDispatcher {
       if (interrupted && this.state.notice && interrupted.route.source !== 'agent') {
         await this.publishNotice(interrupted.route)
       }
+      // DIVE-9629: a usage-limit hold outlives the restart. A «Switch to» tap
+      // (another account now) or a reset already past runs it now; otherwise
+      // its timer is armed again.
+      const hold = this.state.limitHold
+      if (hold) {
+        let now = false
+        try { now = Boolean(this.resumeNow?.()) } catch {}
+        if (now || hold.until <= this.clock.now()) this.releaseHold()
+        else this.armHold()
+      }
       if (interrupted) {
         // Exactly once per interrupted turn: `active` is cleared and persisted
         // above, so a second restart before any new work says nothing at all.
@@ -903,11 +950,23 @@ export class ChannelDispatcher {
     return this.limits ? structuredClone(this.limits) : undefined
   }
 
-  async submit(message: DispatchMessage): Promise<'started' | 'steered' | 'queued' | 'duplicate' | 'ran'> {
+  async submit(message: DispatchMessage): Promise<'started' | 'steered' | 'queued' | 'duplicate' | 'ran' | 'held'> {
     if (message.control && IMMEDIATE_CONTROLS.includes(message.control)) return this.runImmediate(message)
     return this.enqueueSerial(async () => {
       if (this.state.seen.includes(message.id) || this.state.pending.some(m => m.id === message.id)
-        || this.state.active?.message.id === message.id) return 'duplicate'
+        || this.state.active?.message.id === message.id
+        || this.state.limitHold?.messages.some(m => m.id === message.id)) return 'duplicate'
+
+      // DIVE-9629: the plan is out until the reset. A chat message joins the
+      // hold instead of starting a turn that is refused the same way.
+      const hold = this.state.limitHold
+      if (hold && !message.control && message.route.source !== 'agent' && hold.until > this.clock.now()) {
+        this.holdMessage(message, hold.until)
+        await this.sink.publish(message.route,
+          `⏳ Still at the Codex usage limit. I'll answer this after the reset, ${resetWhen(hold.until - RESUME_PAD_MS, this.clock.now())}.`,
+          { turnId: '', kind: 'control' })
+        return 'held'
+      }
 
       this.expireCompaction()
       // Nothing holds the thread but work is still queued (a lost compaction just
@@ -969,7 +1028,11 @@ export class ChannelDispatcher {
     })
     if (dup) return 'duplicate'
     const route = message.route
-    if (message.control === 'set-effort') {
+    if (message.control === 'interrupt') {
+      await this.interrupt(route)
+    } else if (message.control === 'pick-model') {
+      await this.pickModel(message)
+    } else if (message.control === 'set-effort') {
       await this.setEffort(message)
     } else if (message.control === 'set-model') {
       await this.setModel(message)
@@ -1044,6 +1107,124 @@ export class ChannelDispatcher {
     await this.sink.publish(route, this.modelOverride
       ? `🧠 Model now ${now} for this session, from the next turn.`
       : `🧠 Model back to ${now}, from the next turn.`, { turnId: '', kind: 'control' })
+  }
+
+  /**
+   * DIVE-9629: /stop. Interrupts the running turn through the app-server; the
+   * turn's own `turn/completed` (status `interrupted`) then says it stopped.
+   * Drops a usage-limit hold too, so /stop is also how the owner cancels the
+   * auto-resume. Queued messages stay queued: they are newer asks.
+   */
+  private async interrupt(route: DispatchRoute): Promise<void> {
+    const r = await this.enqueueSerial(async () => {
+      const dropped = this.state.limitHold?.messages.length ?? 0
+      if (dropped) {
+        this.holdTimer?.()
+        this.holdTimer = undefined
+        this.state.limitHold = undefined
+        this.persist()
+      }
+      const active = this.state.active
+      if (!active) return { dropped, turn: false as const }
+      try {
+        await this.rpc.request('turn/interrupt', { threadId: this.requireThread(), turnId: active.turnId })
+      } catch (err) {
+        return { dropped, turn: false as const, error: errText(err) }
+      }
+      this.stopping = active.turnId
+      return { dropped, turn: true as const }
+    })
+    const held = r.dropped ? ` The message${r.dropped === 1 ? '' : 's'} waiting for the usage limit to reset won't run.` : ''
+    if (r.error) {
+      await this.sink.publish(route, `Could not stop the current turn: ${r.error}.${held}`, { turnId: '', kind: 'error' })
+    } else if (!r.turn) {
+      await this.sink.publish(route, r.dropped ? `✋ Stopped.${held}` : 'Nothing is running.', { turnId: '', kind: 'control' })
+    } else if (held) {
+      await this.sink.publish(route, `✋ Stopping.${held}`, { turnId: '', kind: 'control' })
+    }
+    // A running turn's stop is said by its turn/completed, once it has stopped.
+  }
+
+  /**
+   * DIVE-9629: the owner's /model pick. Unlike `set-model` (Auto model's session
+   * override) this is the seat's own model: written to config.toml so a restart
+   * keeps it, and it replaces any override. The running turn keeps its model.
+   */
+  private async pickModel(message: DispatchMessage): Promise<void> {
+    const route = message.route
+    const want = message.model
+    if (!isModelId(want) || want === 'default') {
+      await this.sink.publish(route, `Unknown model "${String(want ?? '')}".`, { turnId: '', kind: 'error' })
+      return
+    }
+    const before = this.turnModel() ?? this.state.threadModel?.model
+    let res: any
+    try {
+      res = await this.rpc.request('config/value/write', { keyPath: 'model', value: want, mergeStrategy: 'replace' })
+      if (res?.status !== 'ok' && res?.status !== 'okOverridden') throw new Error('Codex did not confirm the config write')
+    } catch (err) {
+      await this.sink.publish(route, `Could not change the model: ${errText(err)}. Still ${before ?? 'the default'}.`,
+        { turnId: '', kind: 'error' })
+      return
+    }
+    this.configured = { ...this.configured, model: want }
+    this.modelOverride = undefined
+    // A model the plan once refused is the owner's to retry.
+    if (this.state.refusedModels?.includes(want)) {
+      this.state.refusedModels = this.state.refusedModels.filter(m => m !== want)
+      this.persist()
+    }
+    const effective = res.status === 'okOverridden' ? res.overriddenMetadata?.effectiveValue : undefined
+    const override = typeof effective === 'string' && effective !== want
+      ? ` Another config layer sets ${effective}, so a restart goes back to it.` : ''
+    const running = Boolean(this.state.active && !this.state.active.message.control)
+    await this.sink.publish(route, running
+      ? `🧠 Model now ${want}. It applies from the next turn; the running turn finishes on ${before ?? 'its model'}.${override}`
+      : `🧠 Model now ${want}, from the next turn. No restart.${override}`, { turnId: '', kind: 'control' })
+  }
+
+  /** DIVE-9629: when the held messages run, if any are held. */
+  limitHoldUntil(): { until: number; count: number } | undefined {
+    const h = this.state.limitHold
+    return h ? { until: h.until, count: h.messages.length } : undefined
+  }
+
+  private holdMessage(message: DispatchMessage, until: number): void {
+    const { planRetry, dropRetry, ...clean } = message
+    void planRetry; void dropRetry
+    const prior = this.state.limitHold?.messages ?? []
+    this.state.limitHold = {
+      until: Math.max(until, this.state.limitHold?.until ?? 0),
+      messages: [...prior.filter(m => m.id !== message.id), clean].slice(-MAX_HELD),
+    }
+    this.markSeen(message.id)
+    this.persist()
+    this.armHold()
+  }
+
+  private armHold(): void {
+    this.holdTimer?.()
+    const hold = this.state.limitHold
+    if (!hold) { this.holdTimer = undefined; return }
+    this.holdTimer = this.clock.later(() => {
+      void this.enqueueSerial(async () => {
+        if (!this.state.limitHold) return
+        this.releaseHold()
+        await this.startNext()
+      }).catch(() => {})
+    }, hold.until - this.clock.now())
+  }
+
+  /** The held messages go to the front of the queue, in the order they came. */
+  private releaseHold(): void {
+    this.holdTimer?.()
+    this.holdTimer = undefined
+    const hold = this.state.limitHold
+    if (!hold) return
+    this.state.limitHold = undefined
+    const queued = new Set(this.state.pending.map(m => m.id))
+    this.state.pending.unshift(...hold.messages.filter(m => !queued.has(m.id)))
+    this.persist()
   }
 
   /** Control verbs this dispatcher executes; advertised in health. */
@@ -1330,7 +1511,18 @@ export class ChannelDispatcher {
         const transient = Boolean(failedDetail) && transientTurnError(params?.turn?.error)
         const requeue = !fallback && transient && !answered && !completed.message.control
           && dropRetry < MAX_DROP_RETRIES
-        if (failedDetail && !fallback) {
+        // DIVE-9629: /stop asked for this. Not an error, and never re-run.
+        const stopped = params?.turn?.status === 'interrupted' && this.stopping === turnId
+        if (this.stopping === turnId) this.stopping = undefined
+        // DIVE-9629: the plan's usage limit. Hold the message and run it again
+        // when the window resets, rather than drop it. A teammate turn is not
+        // held: its heartbeat brings the work back.
+        let holdUntil: number | null = null
+        if (failedDetail && !fallback && !requeue && !stopped && !answered && !completed.message.control
+          && completed.route.source !== 'agent' && isUsageLimit(params?.turn?.error ?? { message: failedDetail })) {
+          holdUntil = await this.freshLimitReset()
+        }
+        if (failedDetail && !fallback && !stopped) {
           this.state.lastTurnError = {
             at: new Date().toISOString(),
             detail: failedDetail.replace(/\s+/g, ' ').trim().slice(0, 240),
@@ -1359,6 +1551,8 @@ export class ChannelDispatcher {
           const steps = progress.steps ? ` · ${progress.steps} step${progress.steps === 1 ? '' : 's'}` : ''
           await this.publishProgress(completed.route, params?.turn?.status === 'completed'
             ? `✅ Done in ${took}${steps}`
+            : stopped ? `✋ Stopped after ${took}${steps}`
+            : holdUntil ? `⏳ Usage limit after ${took}${steps}`
             : fallback ? `🔁 Switching to ${fallback.model}`
               : requeue ? `🔁 Connection dropped after ${took}${steps}, retrying` : `⚠️ Stopped after ${took}${steps}`,
           { turnId, kind: 'progress-done', steps: progress.steps })
@@ -1394,6 +1588,19 @@ export class ChannelDispatcher {
           // Ahead of the queue, like the plan retry: it is the same message.
           // No error notice: the retry is the answer; the ack above says it.
           this.state.pending.unshift({ ...completed.message, dropRetry: dropRetry + 1 })
+        } else if (stopped) {
+          await this.sink.publish(completed.route, '✋ Stopped.', { turnId, kind: 'control' })
+        } else if (holdUntil) {
+          this.holdMessage(completed.message, holdUntil)
+          await this.sink.publish(completed.route,
+            `⏳ Codex usage limit reached. I'll answer your message after the reset, ${resetWhen(holdUntil - RESUME_PAD_MS, this.clock.now())}. /stop cancels that.`,
+            { turnId, kind: 'limit' })
+        } else if (failedDetail && completed.route.source !== 'agent' && !completed.message.control
+          && isUsageLimit(params?.turn?.error ?? { message: failedDetail })) {
+          // The limit, with no reset time to hold for: say so plainly.
+          await this.sink.publish(completed.route,
+            `⏳ Codex usage limit reached, and Codex did not say when it resets. Send your message again later; /usage shows the plan's limits.`,
+            { turnId, kind: 'limit' })
         } else if (params?.turn?.status !== 'completed') {
           const detail = failedDetail
           await this.sink.publish(completed.route, compaction
@@ -1415,6 +1622,21 @@ export class ChannelDispatcher {
         await this.startNext()
       }
     })
+  }
+
+  /**
+   * DIVE-9629: when the limit that just refused a turn resets, in ms (plus a
+   * minute), or null. Asks the provider once, since the pushed report can be a
+   * window behind; falls back to the last report if the read fails.
+   */
+  private async freshLimitReset(): Promise<number | null> {
+    try {
+      const read = await this.rpc.request('account/rateLimits/read', {})
+      const buckets = rateLimitBuckets(read)
+      if (buckets) this.limits = { buckets, at: new Date().toISOString(), from: 'read' }
+    } catch {}
+    const at = limitResetAt(this.limits?.buckets, this.clock.now())
+    return at == null ? null : at + RESUME_PAD_MS
   }
 
   private async startMessage(message: DispatchMessage): Promise<void> {
