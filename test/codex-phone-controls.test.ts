@@ -341,7 +341,7 @@ lines.on('line', line => {
       // Both refused files are gone, not retried.
       expect(existsSync(join(inbox, '1-bad-level.json'))).toBe(false)
       expect(existsSync(join(inbox, '2-stray-effort.json'))).toBe(false)
-      expect(health.controls).toEqual(['compact', 'new-session', 'set-effort', 'usage', 'account'])
+      expect(health.controls).toEqual(['compact', 'new-session', 'set-effort', 'set-model', 'usage', 'account'])
       expect(health.rateLimits).toMatchObject({ from: 'read', buckets: [{ limitId: 'codex' }] })
       const texts = readdirSync(outbox).map(f => JSON.parse(readFileSync(join(outbox, f), 'utf8')).text as string)
       expect(texts).toContain('🧠 Effort now high, from the next turn.')
