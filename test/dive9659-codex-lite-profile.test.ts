@@ -14,7 +14,8 @@ import {
 } from '../plugins/telegram-codex/lite.ts'
 import {
   LITE_ASK_OWNER, LITE_DISPATCHER_RULES, LITE_MCP_INSTRUCTIONS, codexAllowanceEnv, liteDeveloperInstructions,
-  liteOutbound, liteSessionFromHealth, makeLiteGreetClaims, runLiteCommand, type LiteCommandDeps,
+  liteOutbound, liteSessionFromHealth, makeLiteGreetClaims, runLiteCommand, typedRecs, type LiteCommandDeps,
+  type TypedRecsDeps,
 } from '../plugins/telegram-codex/lite-door.ts'
 import {
   ChannelDispatcher, DEVELOPER_INSTRUCTIONS, type DispatcherState, type RpcPort,
@@ -259,5 +260,67 @@ describe('DIVE-9659: server.ts and dispatcher.ts wiring', () => {
     expect(server).toContain('} else for (const scope of [undefined, { type: \'all_private_chats\' as const }]) {')
     expect(server).toContain('const lite = liteOutbound(obj, readLiteLang(LITE_ENV))')
     expect(server).toContain('...(LITE ? { instructions: LITE_MCP_INSTRUCTIONS } : {})')
+  })
+})
+
+// quinn, iteration 1: the typed gate answers ("approve all", "approve 5") are a
+// bot.hears registered ahead of the message bridge, so on a lite bot a paired
+// client who typed them ran `task clear-recs` and got the operator's reply.
+describe('DIVE-9659: typed gate answers are off on a lite bot', () => {
+  function recs(lite: boolean, text: string, over: Partial<TypedRecsDeps> = {}) {
+    const ran: string[][] = []
+    const replies: string[] = []
+    let handedOn = 0
+    const d: TypedRecsDeps = {
+      lite,
+      chatType: 'private',
+      senderId: '42',
+      text,
+      allowed: id => id === '42', // the client is paired: allowFrom holds them
+      run5dive: async args => { ran.push(args); return { ok: true, data: { cleared: 2, gates: ['DIVE-1', 'DIVE-2'] } } },
+      reply: async t => { replies.push(t) },
+      next: async () => { handedOn++ },
+      ...over,
+    }
+    return { d, ran, replies, handedOn: () => handedOn }
+  }
+
+  for (const text of ['approve all', 'approve 5', 'Approve DIVE-5', 'clear all gates', 'go with recs']) {
+    test(`lite: "${text}" runs no clear-recs, answers nothing, and goes on to the model`, async () => {
+      const r = recs(true, text)
+      await typedRecs(r.d)
+      expect(r.ran).toEqual([])
+      expect(r.replies).toEqual([])
+      expect(r.handedOn()).toBe(1)
+      // Handed on, the text reaches ingest; it is not a lite command, so the
+      // lite door lets it through to the model as an ordinary message.
+      expect(liteRoute(text)).toBeNull()
+    })
+  }
+
+  test('default bot: the paired owner still clears gates by typing', async () => {
+    const all = recs(false, 'approve all')
+    await typedRecs(all.d)
+    expect(all.ran).toEqual([['task', 'clear-recs', '--channel-proof=42', '--json']])
+    expect(all.replies[0]).toContain('Applied your recommendations to 2 gates: DIVE-1, DIVE-2')
+    expect(all.handedOn()).toBe(0)
+    const one = recs(false, 'approve 5')
+    await typedRecs(one.d)
+    expect(one.ran).toEqual([['task', 'clear-recs', '--channel-proof=42', '--json', '--only=5']])
+    const group = recs(false, 'approve all', { chatType: 'group' })
+    await typedRecs(group.d)
+    expect(group.ran).toEqual([])
+    const stranger = recs(false, 'approve all', { senderId: '7' })
+    await typedRecs(stranger.d)
+    expect(stranger.ran).toEqual([])
+  })
+
+  test('server.ts routes the typed answers through typedRecs with the LITE flag and next', () => {
+    const server = src('telegram-codex/server.ts')
+    expect(server).toContain('bot.hears([BULK_RECS_RE, APPROVE_ONE_RE], (ctx, next) => typedRecs({\n  lite: LITE,')
+    const hears = server.slice(server.indexOf('bot.hears([BULK_RECS_RE, APPROVE_ONE_RE]'))
+    expect(hears.slice(0, hears.indexOf('}))'))).toContain('  next,\n')
+    expect(server.indexOf('bot.hears([BULK_RECS_RE, APPROVE_ONE_RE]')).toBeLessThan(server.indexOf("bot.on('message:text'"))
+    expect(server).not.toContain('const BULK_RECS_RE')
   })
 })

@@ -64,7 +64,7 @@ import {
 // DIVE-9659: the Telegram lite profile (the partner-client bot). lite.ts and
 // local-only.ts are byte copies of the Claude plugin's; lite-door.ts is Codex's.
 import { resolveProfile, liteLang, liteRoute, liteMenu, liteAccountUrl, readAllowance, writeLiteLang, readLiteLang, recordOpsDetail, startGreeting, LITE_STRINGS, type Lang, type LiteCommand } from './lite.ts'
-import { runLiteCommand, liteOutbound, liteSessionFromHealth, codexAllowanceEnv, makeLiteGreetClaims, LITE_ASK_OWNER, LITE_MCP_INSTRUCTIONS } from './lite-door.ts'
+import { runLiteCommand, liteOutbound, liteSessionFromHealth, codexAllowanceEnv, makeLiteGreetClaims, typedRecs, BULK_RECS_RE, APPROVE_ONE_RE, LITE_ASK_OWNER, LITE_MCP_INSTRUCTIONS } from './lite-door.ts'
 
 const PLUGIN_VERSION = (() => {
   try {
@@ -2731,45 +2731,18 @@ async function handleInboxRequest(senderId: string): Promise<string | null> {
 // BEFORE the message bridge so it isn't forwarded to the agent as a normal
 // message. Anchored patterns (^…$) so we never hijack a sentence that merely
 // contains "approve". run5dive reject (no 5dive on host / OSS) → stay silent.
-const BULK_RECS_RE = /^\s*(?:go with (?:the |your )?recs(?:ommendations)?|approve all|clear all(?: gates)?)\s*[.!]?\s*$/i
-const APPROVE_ONE_RE = /^\s*approve\s+(DIVE-\d+|\d+)\s*[.!]?\s*$/i
-bot.hears([BULK_RECS_RE, APPROVE_ONE_RE], async ctx => {
-  if (ctx.chat?.type !== 'private') return // "your own channel" = a DM, never a group
-  const senderId = String(ctx.from?.id ?? '')
-  if (!loadAccess().allowFrom.includes(senderId)) return
-  const text = ctx.message?.text ?? ''
-  const one = APPROVE_ONE_RE.exec(text)
-  const args = ['task', 'clear-recs', `--channel-proof=${senderId}`, '--json']
-  if (one) args.push(`--only=${one[1]}`)
-  let j: { ok: boolean; data?: any; error?: { message?: string } }
-  try {
-    j = await run5dive(args, 8000)
-  } catch {
-    return // no 5dive on this host (OSS/standalone) — stay silent
-  }
-  if (!j?.ok) {
-    await ctx.reply(
-      one
-        ? `Couldn't clear ${one[1]} — it may be a hard gate (money/destructive/secret/brand) that still needs a button tap, or already answered. Open it: /task_${String(one[1]).replace(/^DIVE-/, '')}`
-        : `Couldn't apply recommendations right now. ${String(j?.error?.message ?? '').slice(0, 160)}`.trim(),
-    )
-    return
-  }
-  const cleared = Number(j.data?.cleared ?? 0)
-  const gates: string[] = Array.isArray(j.data?.gates) ? j.data.gates : []
-  if (cleared === 0) {
-    await ctx.reply(
-      one
-        ? `Nothing to clear on ${one[1]} — it's either already answered or a hard gate that keeps its per-gate tap.`
-        : `No agent-clearable gates pending. (Hard money/destructive/secret/brand gates keep their per-gate tap — open /tasks to act on those.)`,
-    )
-    return
-  }
-  await ctx.reply(
-    `✅ Applied your recommendations to ${cleared} gate${cleared === 1 ? '' : 's'}: ${gates.join(', ')}.` +
-      `\n\nHard gates (money/destructive/secret/brand), if any, still need a per-gate tap — see /tasks.`,
-  )
-})
+// DIVE-9659: the handler lives in lite-door.ts (typedRecs) so the test can drive
+// it; on a lite bot it hands the text straight on to the message bridge.
+bot.hears([BULK_RECS_RE, APPROVE_ONE_RE], (ctx, next) => typedRecs({
+  lite: LITE,
+  chatType: ctx.chat?.type,
+  senderId: String(ctx.from?.id ?? ''),
+  text: ctx.message?.text ?? '',
+  allowed: id => loadAccess().allowFrom.includes(id),
+  run5dive,
+  reply: text => ctx.reply(text),
+  next,
+}))
 
 // /task_<id> — tappable deep link from the /tasks list. Opens the single-task
 // detail. Registered BEFORE the message bridge so the tap is handled here and

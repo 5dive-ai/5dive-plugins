@@ -228,3 +228,65 @@ export function makeLiteGreetClaims(now: () => number, windowMs = 10 * 60_000): 
     return true
   }
 }
+
+// ── typed gate answers ("approve all", "approve 123") ────────────────────────
+// The default bot lets its paired owner clear gates by typing: the text runs
+// `5dive task clear-recs --channel-proof=<sender>`. On a lite bot the paired
+// person is the partner's client, so the same words are an ordinary message
+// for the model: `typedRecs` hands them on (`next`) before anything else runs.
+// Claude lite never reaches its version, because its lite front door is a
+// bot.use ahead of every hears (telegram/server.ts).
+
+export const BULK_RECS_RE = /^\s*(?:go with (?:the |your )?recs(?:ommendations)?|approve all|clear all(?: gates)?)\s*[.!]?\s*$/i
+export const APPROVE_ONE_RE = /^\s*approve\s+(DIVE-\d+|\d+)\s*[.!]?\s*$/i
+
+type FiveDiveResult = { ok: boolean; data?: any; error?: { message?: string } }
+
+export interface TypedRecsDeps {
+  lite: boolean
+  chatType: string | undefined
+  senderId: string
+  text: string
+  allowed: (senderId: string) => boolean
+  run5dive: (args: string[], timeoutMs: number) => Promise<FiveDiveResult>
+  reply: (text: string) => Promise<unknown>
+  /** Hand the update on to the next handler (the message bridge, then the model). */
+  next: () => Promise<void>
+}
+
+export async function typedRecs(d: TypedRecsDeps): Promise<void> {
+  if (d.lite) return d.next()
+  if (d.chatType !== 'private') return // "your own channel" = a DM, never a group
+  if (!d.allowed(d.senderId)) return
+  const one = APPROVE_ONE_RE.exec(d.text)
+  const args = ['task', 'clear-recs', `--channel-proof=${d.senderId}`, '--json']
+  if (one) args.push(`--only=${one[1]}`)
+  let j: FiveDiveResult
+  try {
+    j = await d.run5dive(args, 8000)
+  } catch {
+    return // no 5dive on this host (OSS/standalone) — stay silent
+  }
+  if (!j?.ok) {
+    await d.reply(
+      one
+        ? `Couldn't clear ${one[1]} — it may be a hard gate (money/destructive/secret/brand) that still needs a button tap, or already answered. Open it: /task_${String(one[1]).replace(/^DIVE-/, '')}`
+        : `Couldn't apply recommendations right now. ${String(j?.error?.message ?? '').slice(0, 160)}`.trim(),
+    )
+    return
+  }
+  const cleared = Number(j.data?.cleared ?? 0)
+  const gates: string[] = Array.isArray(j.data?.gates) ? j.data.gates : []
+  if (cleared === 0) {
+    await d.reply(
+      one
+        ? `Nothing to clear on ${one[1]} — it's either already answered or a hard gate that keeps its per-gate tap.`
+        : `No agent-clearable gates pending. (Hard money/destructive/secret/brand gates keep their per-gate tap — open /tasks to act on those.)`,
+    )
+    return
+  }
+  await d.reply(
+    `✅ Applied your recommendations to ${cleared} gate${cleared === 1 ? '' : 's'}: ${gates.join(', ')}.` +
+      `\n\nHard gates (money/destructive/secret/brand), if any, still need a per-gate tap — see /tasks.`,
+  )
+}
