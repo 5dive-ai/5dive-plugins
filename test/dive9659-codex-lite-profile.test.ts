@@ -62,7 +62,7 @@ describe('DIVE-9659: the lite profile is selected on a Codex seat', () => {
 
   test('TELEGRAM_PROFILE=lite in the Codex channel .env selects lite; anything else is the default bot', () => {
     expect(resolveProfile(codexSeat('TELEGRAM_PROFILE=lite'))).toBe('lite')
-    for (const v of ['', 'TELEGRAM_PROFILE=', 'TELEGRAM_PROFILE=default', 'TELEGRAM_PROFILE=lyte', 'TELEGRAM_PROFILE=oinoa']) {
+    for (const v of ['', 'TELEGRAM_PROFILE=', 'TELEGRAM_PROFILE=default', 'TELEGRAM_PROFILE=lyte', 'TELEGRAM_PROFILE=partner']) {
       expect(resolveProfile(codexSeat(v))).toBe('default')
     }
   })
