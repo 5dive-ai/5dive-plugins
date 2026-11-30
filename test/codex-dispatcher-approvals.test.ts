@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import {
   APPROVAL_METHODS, approvalAsk, approvalResult, askOnTelegram, isApprovalMethod, verdictLine,
 } from '../plugins/telegram-codex/approvals.ts'
+import { approvalTargets } from '../plugins/telegram-codex/taps.ts'
 
 const dirs: string[] = []
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }) })
@@ -123,7 +124,20 @@ describe('wiring', () => {
   test('server.ts refuses a tap on an expired request and asks in the turn\'s chat', () => {
     const s = src('server.ts')
     expect(s).toContain("This request expired; Codex was already told no.")
-    expect(s).toMatch(/assertAllowedChat\(req\.chat_id\)/)
+    // DIVE-9623: the turn's chat is still gated by the allowlist, now as the
+    // mayWrite filter handed to approvalTargets rather than an inline call.
+    expect(s).toMatch(/approvalTargets\(access\.allowFrom, req, chat => \{\s*try \{ assertAllowedChat\(chat\); return true \} catch \{ return false \}/)
     expect(s).toContain('⌛ No answer in time, so Codex was told no.')
+  })
+
+  test('a dispatcher request naming a chat off the allowlist is never prompted there', () => {
+    // Plays server.ts's mayWrite: assertAllowedChat against access.json.
+    const access = { allowFrom: ['111'], groups: { '-100': {} } as Record<string, unknown> }
+    const mayWrite = (chat: string) => access.allowFrom.includes(chat) || chat in access.groups
+    const stranger = approvalTargets(access.allowFrom, { chat_id: '-666', message_thread_id: '3' }, mayWrite)
+    expect(stranger.map(t => t.chat_id)).not.toContain('-666')
+    expect(stranger).toEqual([{ chat_id: '111' }])
+    expect(approvalTargets(access.allowFrom, { chat_id: '-100', message_thread_id: '3' }, mayWrite))
+      .toEqual([{ chat_id: '-100', message_thread_id: 3 }])
   })
 })
