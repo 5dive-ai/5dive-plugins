@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Added — telegram-codex 0.5.61: the partner-client bot (the Telegram lite profile) on Codex (DIVE-9659)
+
+- lodar 2026-11-30: «support codex as much as we support claude». `TELEGRAM_PROFILE=lite` did nothing on a Codex seat, so the CLI and the API refused it for Codex. Now the same flag gives the client's bot: the lite commands only, English and Russian (every other command, `/task_N` included, answers /help); a stranger is told to ask the owner, never given a pairing code; no typed gate answers, no needs-you banner.
+- The dispatcher's own lines (sticky progress ack, «🆕 Fresh session», model notices, failure detail) become the typing indicator or one plain lite line; the detail goes to `ops-failures.jsonl`. The thread starts or resumes with the client rules appended to its developer instructions, and a seat switched back to the default bot resumes once with the default text.
+- `lite.ts` and `local-only.ts` are byte copies of the Claude plugin's; the Codex-only part is `lite-door.ts`. Harness: `test/dive9659-codex-lite-profile.test.ts` (18 arms; the 4 dispatcher and wiring arms go red on the pre-change code).
+
 ### Fixed — telegram-codex 0.5.60: button taps, round videos, failed photos and permission prompts work as on Claude Code (DIVE-9623)
 - A tap on a button the bridge does not own (a keyboard the agent sent itself) was dropped and the tapper's spinner kept running. It now reaches the agent the way a typed message does, as `[callback_query data=…]` (the Claude Code wording, DIVE-279), and the tap is answered. A tap on one of 5dive's own buttons (gate answers, connect requests, access requests and the rest) is never forwarded, since those can carry a human nonce; it gets a short toast (`taps.ts`).
 - A round video note had no handler and was ignored. It is handled like a video.
