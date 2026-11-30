@@ -213,10 +213,11 @@ _buzz_enable() {
   jq -e --arg n "$name" '.agents[$n] != null' <<<"$reg" >/dev/null \
     || fail "$E_NOT_FOUND" "no agent named '$name'"
   type=$(jq -r --arg n "$name" '.agents[$n].type' <<<"$reg")
-  # Same claude-only rule install_channel_for_agent enforces. Checked here too so
-  # the refusal lands at the keystroke rather than after we have minted a key.
-  [[ "$type" == "claude" ]] \
-    || fail "$E_VALIDATION" "channels=buzz is claude-only (agent '$name' is type $type)"
+  # Same rule install_channel_for_agent enforces. Checked here too so the refusal
+  # lands at the keystroke rather than after we have minted a key. DIVE-9647: a
+  # Codex agent runs the plugin as a dispatcher adapter (codex-adapter.ts).
+  [[ "$type" == "claude" || "$type" == "codex" ]] \
+    || fail "$E_VALIDATION" "channels=buzz runs on claude and codex agents only (agent '$name' is type $type)"
 
   local user="agent-${name}"
   id -u "$user" &>/dev/null || fail "$E_GENERIC" "agent user missing: $user"
@@ -345,8 +346,14 @@ _buzz_status() {
   state_dir=$(_buzz_state_dir "$name")
   cfg="${state_dir}/config.json"
   channel_in_list buzz "$(jq -r --arg n "$name" '.agents[$n].channels // ""' <<<"$reg")" && chan_decl="yes"
-  grep -q . < <(find "/home/${user}/.claude/plugins/cache" -maxdepth 3 -type d -name buzz -print -quit 2>/dev/null) \
-    && plugin="yes"
+  if [[ "$(jq -r --arg n "$name" '.agents[$n].type // ""' <<<"$reg")" == "codex" ]]; then
+    # DIVE-9647: a Codex seat runs the box's plugin copy (the one running this
+    # verb) as a dispatcher adapter; there is no Claude plugin cache to look in.
+    [[ -f "$(_buzz_plugin_dir)/codex-adapter.ts" ]] && plugin="yes"
+  else
+    grep -q . < <(find "/home/${user}/.claude/plugins/cache" -maxdepth 3 -type d -name buzz -print -quit 2>/dev/null) \
+      && plugin="yes"
+  fi
   jq -e '.relay_url and .private_key' "$cfg" >/dev/null 2>&1 && conf="yes"
   if bin_path=$(_buzz_resolve_binary "$user"); then bin="yes"; fi
   printf 'agent:            %s\n' "$name"

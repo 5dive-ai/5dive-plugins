@@ -162,6 +162,11 @@ _buzz_publish_profile_script() { # <agent user>
   found=$(find "/home/${user}/.claude/plugins/cache" -maxdepth 4 -type f \
               -name publish-profile.sh -printf '%T@ %p\n' 2>/dev/null \
           | sort -rn | head -1 | cut -d' ' -f2-)
+  # DIVE-9647: a Codex seat has no Claude plugin cache; the box's own plugin
+  # copy (the one running this verb) carries the same script.
+  if [[ -z "$found" ]] && declare -F _buzz_plugin_dir >/dev/null && [[ -f "$(_buzz_plugin_dir)/publish-profile.sh" ]]; then
+    found="$(_buzz_plugin_dir)/publish-profile.sh"
+  fi
   printf '%s' "$found"
 }
 

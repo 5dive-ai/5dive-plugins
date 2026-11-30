@@ -27,12 +27,22 @@ import { schnorr } from '@noble/curves/secp256k1'
 import { npubEncode, encoderIsSane, shouldDeliver, parseDmList, type BuzzEvent } from './mention.ts'
 import { makeGuardedTick, mergeTargets, type PollTarget } from './poller.ts'
 import { readVerdict, hostAlreadyDelivered, trustLabel, type Verdict } from './bridge.ts'
-import { installLifecycle } from './lifecycle.ts'
+import { installLifecycle, recordLifecycle } from './lifecycle.ts'
+import { writeDispatchInbox, startOutbox } from './dispatch.ts'
 
 const exec = promisify(execFile)
 const STATE_DIR = join(homedir(), '.claude', 'channels', 'buzz')
 const CONFIG_PATH = join(STATE_DIR, 'config.json')
 const STATE_PATH = join(STATE_DIR, 'state.json')
+
+// DIVE-9647: on a Codex seat (the dispatcher sets CODEX_DISPATCHER_ADAPTER) this
+// server runs as a child of the telegram-codex dispatcher instead of as Claude
+// Code's MCP server: a delivered mention goes to the dispatcher's inbox, and the
+// model's answer comes back through its outbox and is posted with the same
+// `buzz messages send` buzz_post runs (dispatch.ts). The poller, the mention
+// gate and the host's trust classification below are the same on both paths.
+const DISPATCHER_ADAPTER = process.env.CODEX_DISPATCHER_ADAPTER === 'buzz'
+const DISPATCHER_STATE_DIR = process.env.CODEX_DISPATCHER_STATE_DIR || join(homedir(), '.codex', 'channels', 'dispatcher')
 
 type Config = {
   relay_url: string
@@ -302,23 +312,27 @@ async function classifyInbound(ev: BuzzEvent, channel: string): Promise<Verdict>
 
 // --- inbound poller -------------------------------------------------------
 function deliver(ev: BuzzEvent, channel: string, trust: 'owner' | 'unknown') {
+  const meta = {
+    channel_id: channel,
+    message_id: String(ev.id),
+    user: ev.pubkey.slice(0, 8) + '…',
+    user_id: String(ev.pubkey),
+    ts: new Date((ev.created_at || 0) * 1000).toISOString(),
+    // DIVE-3573. ADDED, never substituted: a session that has never heard
+    // of this attribute reads exactly the message it read before.
+    trust,
+  }
+  if (DISPATCHER_ADAPTER) {
+    try {
+      const m = writeDispatchInbox(DISPATCHER_STATE_DIR, String(ev.content ?? ''), meta)
+      process.stderr.write(`buzz: queued ${m.id} for the Codex dispatcher\n`)
+    } catch (e) {
+      process.stderr.write(`buzz deliver to the Codex dispatcher failed: ${e}\n`)
+    }
+    return
+  }
   mcp
-    .notification({
-      method: 'notifications/claude/channel',
-      params: {
-        content: String(ev.content ?? ''),
-        meta: {
-          channel_id: channel,
-          message_id: String(ev.id),
-          user: ev.pubkey.slice(0, 8) + '…',
-          user_id: String(ev.pubkey),
-          ts: new Date((ev.created_at || 0) * 1000).toISOString(),
-          // DIVE-3573. ADDED, never substituted: a session that has never heard
-          // of this attribute reads exactly the message it read before.
-          trust,
-        },
-      },
-    })
+    .notification({ method: 'notifications/claude/channel', params: { content: String(ev.content ?? ''), meta } })
     .catch((e: unknown) => process.stderr.write(`buzz deliver failed: ${e}\n`))
 }
 
@@ -427,7 +441,23 @@ function startPoller() {
 // leaked one live poller per restart — 22 of them on one seat over six days.
 // It must be installed BEFORE the poller starts: the window between the first
 // `fire()` and the watchdog arming is a window in which an orphan is created.
-installLifecycle({ channel: 'buzz', stateDir: STATE_DIR })
-
-startPoller()
-await mcp.connect(new StdioServerTransport())
+if (DISPATCHER_ADAPTER) {
+  // No MCP parent and no stdin: the dispatcher supervises this child and stops
+  // it with SIGTERM, so the stdin-EOF/orphan watchdog would only kill it at boot
+  // (the teams adapter's rule, DIVE-8464).
+  process.stderr.write(`buzz: Codex dispatcher adapter active, spool ${DISPATCHER_STATE_DIR}\n`)
+  recordLifecycle(STATE_DIR, 'start', 'buzz', `codex dispatcher adapter, spool ${DISPATCHER_STATE_DIR}`)
+  if (!cfg || !OUR_PUBKEY_HEX) process.stderr.write('buzz: not configured (no ~/.claude/channels/buzz/config.json with a key) — nothing to poll. Run: sudo 5dive agent buzz enable <agent>\n')
+  startPoller()
+  startOutbox({
+    dir: join(DISPATCHER_STATE_DIR, 'outbox', 'buzz'),
+    // The same call buzz_post makes, straight in the channel (no reply_to).
+    send: async (channel, text) => { await buzz(['messages', 'send', '--channel', channel, '--content', text]) },
+    log: line => process.stderr.write(line + '\n'),
+  })
+  process.on('SIGTERM', () => process.exit(0))
+} else {
+  installLifecycle({ channel: 'buzz', stateDir: STATE_DIR })
+  startPoller()
+  await mcp.connect(new StdioServerTransport())
+}
