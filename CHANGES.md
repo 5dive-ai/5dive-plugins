@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Fixed — telegram 0.5.149: a paired seat no longer goes deaf inside one long foreground wait loop (DIVE-9613)
+- lodar 2026-11-30: «agent marketing is stuck». marketing ran one foreground `for i in $(seq 1 38); do …; sleep 15; done` waiting for a grade; three of lodar's messages sat undelivered for 6+ min, because inbound reaches the model only between tool calls and no hook runs during one. Claude Code refuses a bare `sleep N`, not a loop.
+- New PreToolUse hook `hooks/wait-loop-guard.ts` (matcher `Bash`): on a seat whose access.json pairs it to someone, a FOREGROUND call that is a wait longer than 60 s is refused with «a foreground wait makes you deaf to your owner; run it with run_in_background, or end your turn». A wait is a sleep inside a loop (iterations × sleep, unbounded for while/until), a bare sleep, or `gh run watch` / `gh pr checks --watch`; a leading `timeout N` or the Bash tool timeout bounds it. `run_in_background: true`, an unpaired seat, a short wait and a long command that is not a wait (a test run, a build) all pass; any hook error allows the call. Detection in `hooks/lib/wait-loop.ts`.
+- Chosen over interrupting the pane on inbound: an Esc kills legitimate long builds and test runs, while the refusal costs a waiting call nothing but a re-issue in the background.
+- Harness: `test/dive9613-wait-loop-guard.test.ts`, 12 arms (the exact marketing command refused; same with run_in_background, a ≤60 s loop, an unpaired seat and a 90 s test run all pass; the wiring; the classifier's bounds). `test/dive5121-lite-profile.test.ts` re-pins the hooks.json sha.
+
 ### Fixed — browser 1.100.1: sign-in groups show again in the app; `group ls` answers the CLI's forwarded --json (DIVE-9530)
 - Mirror of 5dive-ai/5dive-browser `dive-9530-group-ls-json-mode` (901c7fa), which also brings 1.99.0 (#191, DIVE-9506:
   the finish check before a turn that drove a page stops) and 1.100.0 (#192, DIVE-9513: a second job on a busy site

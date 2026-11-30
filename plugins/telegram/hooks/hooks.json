@@ -1,5 +1,5 @@
 {
-  "description": "5dive telegram plugin lifecycle hooks — bridge native pickers (AskUserQuestion/ExitPlanMode) to Telegram inline keyboards in telegram-paired sessions, nudge the agent once when it has not acknowledged a Telegram message, label each step so the bridge can show a live status on the ack, catch 'agent talked to the transcript instead of replying' misses, nudge a context carry-over (with one-tap button) as the window fills, and DM-on-StopFailure with auto-resume after usage-limit hits.",
+  "description": "5dive telegram plugin lifecycle hooks — bridge native pickers (AskUserQuestion/ExitPlanMode) to Telegram inline keyboards in telegram-paired sessions, nudge the agent once when it has not acknowledged a Telegram message, label each step so the bridge can show a live status on the ack, refuse a foreground wait loop that would make a paired seat deaf to its owner, catch 'agent talked to the transcript instead of replying' misses, nudge a context carry-over (with one-tap button) as the window fills, and DM-on-StopFailure with auto-resume after usage-limit hits.",
   "hooks": {
     "PreToolUse": [
       {
@@ -9,6 +9,16 @@
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/pretool-question.ts",
             "timeout": 600
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/wait-loop-guard.ts",
+            "timeout": 3
           }
         ]
       },

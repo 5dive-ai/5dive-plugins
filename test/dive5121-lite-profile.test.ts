@@ -138,11 +138,14 @@ describe('no profile set = the plugin as it is today', () => {
     expect(lines.slice(end + 1, end + 5).join('\n')).toContain('...(LITE ? { instructions: LITE_INSTRUCTIONS } : {}),')
   })
 
-  test('the hook registrations are byte-identical to the 0.5.64 release plus the DIVE-5419 status hook (all six hooks still wired)', () => {
+  test('the hook registrations are byte-identical to the 0.5.64 release plus the DIVE-5419 status hook and the DIVE-9613 wait-loop guard', () => {
     // DIVE-5419 (0.5.86) added one PreToolUse entry (hooks/status-label.ts) and
     // reworded the watchdog in the description. 0.5.64 → 0.5.85 was
     // a1e2b5be3c402b822d9c6ac0b58dab97435bad0c2418f283a45f09075db9ea15.
-    expect(sha(readFileSync(join(TG, 'hooks', 'hooks.json'), 'utf8'))).toBe('6793abd08b2733cd7a2210d137de5994ef9cd195baeb80d79427d56ecbd1c992')
+    // DIVE-9613 (0.5.149) added the Bash-matched hooks/wait-loop-guard.ts entry
+    // and one description clause. 0.5.86 → 0.5.148 was
+    // 6793abd08b2733cd7a2210d137de5994ef9cd195baeb80d79427d56ecbd1c992.
+    expect(sha(readFileSync(join(TG, 'hooks', 'hooks.json'), 'utf8'))).toBe('0ebb454430a9869ba1e3e18ffd69d4f2ef540825a621c43332de000c474c0e8b')
   })
 
   test('every read of the profile in server.ts is a guard of a known shape', () => {
