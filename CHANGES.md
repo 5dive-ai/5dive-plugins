@@ -8,6 +8,16 @@
 - `access_request` MCP tool plus the «pick a person» reply, and `access` / `configure` skills written for `~/.codex/channels/telegram`. In dispatcher mode the model has no MCP tools, so `access_request` is for the MCP-server mode only.
 - owner-ask.ts, knocktap.ts, browser-connect.ts, gatereply.ts, council.ts and taskcard.ts are byte copies of the Claude plugin's (a test pins it); accessreq.ts differs by one type import. Harness: `test/dive9627-codex-owner-taps.test.ts`, 24 arms; parity golden adds `access_request` to codex's extra tools.
 
+### Added — telegram-codex 0.5.58: /stop interrupts the turn, /model and /account pickers, usage-limit hold and resume (DIVE-9629)
+
+- /stop on a dispatcher seat posts a new `interrupt` control: the dispatcher calls app-server `turn/interrupt` on the running turn, and the turn's own completion says "✋ Stopped" (no error notice, never re-run). Before, /stop sent tmux C-c to the pane, which on a dispatcher seat is the bridge. Queued messages stay queued. A pane seat keeps C-c.
+- /model on a dispatcher seat: one button per model from the account's `model/list` (read once at start into health.json `models`, never fatal). A tap, or `/model <id>`, posts `pick-model`: written to config.toml via `config/value/write` (so a restart keeps it), applied from the next turn, no restart, and it clears any Auto model override and the model's plan-refusal mark.
+- /account: one button per account holding a sign-in for this agent's AI; a tap runs `5dive agent set-account <me> <name>` (the CLI repoints and restarts). A refusal is said plainly.
+- Usage limit (`codexErrorInfo: usageLimitExceeded`, or the text): the dispatcher reads `account/rateLimits/read`, holds the chat message (`limitHold` in state and health.json, at most 5), tells the owner when the plan resets, and runs it a minute after. A chat message sent meanwhile joins the hold without a refused turn. /stop drops the hold. The hold survives a restart. No reset time reported: one plain notice, nothing held. A teammate turn is never held.
+- The limit notice gets «Switch to <account>» when another account of this AI has a fresh reading under 90% on both windows (the Claude seat's DIVE-9477 rule, `limit-hold.ts`). The tap leaves a marker the NEXT dispatcher start takes, so the held message runs at once on the new account.
+- New /heartbeat and /digest, ported from the Claude seat.
+- Harness: `test/dive9629-codex-telegram-controls.test.ts`. `dive8462` now uses a context overflow as its "any other failure" (a usage limit is held now); `codex-phone-controls` lists the two new verbs.
+
 ### Added — telegram-codex 0.5.56: `set-model`, a session model override for Auto model on Codex (DIVE-9622)
 
 - A new dispatcher control, `set-model` (`{control:"set-model", model:"<id>"}` in the inbox), runs at once like `set-effort`. Every later `turn/start` passes that model; config.toml is never written, so the seat's own model stays the owner's pick. `model: "default"` (or the seat's own model) drops the override, and so does a restart.

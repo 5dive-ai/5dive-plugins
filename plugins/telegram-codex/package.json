@@ -26,6 +26,7 @@
     "server.ts",
     "dispatcher.ts",
     "dispatcher-core.ts",
+    "limit-hold.ts",
     "replycap.ts",
     "pollguard.ts",
     "approvals.ts",
