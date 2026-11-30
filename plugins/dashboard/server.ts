@@ -53,7 +53,7 @@ import {
   savePendingRetryState,
  pendingDeliveryMeta } from './pending-redelivery.ts'
 import { deliveredLive, liveKey, loadLiveDeliveries, recordLiveDelivery, saveLiveDeliveries } from './livedelivery.ts'
-import { makeWorkStatus } from './workstatus.ts'
+import { codexStatusOn, makeWorkStatus } from './workstatus.ts'
 import { askRelayOp, numberedText, parseQuestion } from './question.ts'
 import { replyTooLong } from './replycap.ts'
 import { CHAT_ONLY_AGENT_INSTRUCTIONS, chatOnlyAgentArgs, chatOnlyAgentMode, chatOnlyAgentReplyTool } from './chatonlyagent.ts'
@@ -661,6 +661,15 @@ const workStatus = makeWorkStatus({
 })
 const STATUS_LABEL_FILE = statusLabelPath()
 const TURN_ENDED_FILE = turnEndedPath()
+// DIVE-9646: a Codex seat. The dispatcher runs the turn and this server is its
+// web-chat adapter, so the poll below never ran and the chat showed no step at
+// all. The same two files are now written there by Codex hooks the manifest
+// declares (fivedive.codex_hooks: status-label.ts on PreToolUse, codex-turn-end.ts
+// on Stop), so the adapter polls them too. It shows "working" for a message only
+// once the Stop hook has stamped a turn on this seat at least once: a seat whose
+// 5dive does not wire the hooks yet would otherwise show "working" after every
+// message until the 30-minute ceiling.
+const CODEX_CHAT_STATUS = process.env.CODEX_DISPATCHER_ADAPTER === 'dashboard'
 const statusSeen = { label: 0, ended: 0 }
 function pollWorkStatus(): void {
   try {
@@ -704,6 +713,7 @@ async function deliverInbound(id: string, text: string, meta: Record<string, unk
       : typeof meta.audio_path === 'string' ? { image_path: meta.audio_path } : {}),
     received_at: meta.ts,
   })
+  if (codexStatusOn(CODEX_CHAT_STATUS, existsSync(TURN_ENDED_FILE))) workStatus.inbound(String(meta.chat_id ?? 'dashboard'))
 }
 
 // --- Inbound: agent-inbox drop-dir -> notifications/claude/channel ---------
@@ -1892,6 +1902,8 @@ if (!DISPATCHER_ADAPTER) {
 setTimeout(() => {
   if (!DISPATCHER_ADAPTER) {
     watchOutbox(NOTICE_OUTBOX_DIR, 'notice')
+    setInterval(pollWorkStatus, 1_000).unref?.()
+  } else if (CODEX_CHAT_STATUS) {
     setInterval(pollWorkStatus, 1_000).unref?.()
   }
   startAgentInbox()
