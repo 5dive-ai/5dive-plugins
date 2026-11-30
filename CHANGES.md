@@ -1,5 +1,13 @@
 ## Unreleased
 
+### Added — telegram-codex 0.5.59: the owner's buttons and gates work on Codex (DIVE-9627)
+
+- lodar 2026-11-30: «we need to support codex as much as we support claude». On a Codex seat these taps reached the bridge and fell off its router: browser Approve/Decline (`bap:`/`bdn:`), «Connect <site>» (`bconn:`/`bdone:`), knock Allow/Admin/No (`kn:`), access Allow/No (`acc:`), council veto and ballot (`veto:`/`cvote:`), the card's `gans:`/`gresend:`/`twake:` and the digest's `gclearall`. New `owner-taps.ts` answers each one first in the callback router, before any tap that reaches the agent; root-only verbs run `sudo -n 5dive` per tap and a seat without the line is told so instead of spinning.
+- The /task card now carries the gate's answer buttons (tier<2), «🔐 Answer this gate» (the CLI re-sends the sealed alert) and «⏰ Wake now» on a parked row, as on Claude.
+- A typed «DIVE-N <answer>» in the owner's DM answers that gate with the message as evidence (DIVE-2818); ordinary chat that names a ticket still goes to the agent. The CLI shows Codex the reply line in the same change (5dive `codex-gate-reply-to-clear`).
+- `access_request` MCP tool plus the «pick a person» reply, and `access` / `configure` skills written for `~/.codex/channels/telegram`. In dispatcher mode the model has no MCP tools, so `access_request` is for the MCP-server mode only.
+- owner-ask.ts, knocktap.ts, browser-connect.ts, gatereply.ts, council.ts and taskcard.ts are byte copies of the Claude plugin's (a test pins it); accessreq.ts differs by one type import. Harness: `test/dive9627-codex-owner-taps.test.ts`, 24 arms; parity golden adds `access_request` to codex's extra tools.
+
 ### Added — telegram-codex 0.5.58: /stop interrupts the turn, /model and /account pickers, usage-limit hold and resume (DIVE-9629)
 
 - /stop on a dispatcher seat posts a new `interrupt` control: the dispatcher calls app-server `turn/interrupt` on the running turn, and the turn's own completion says "✋ Stopped" (no error notice, never re-run). Before, /stop sent tmux C-c to the pane, which on a dispatcher seat is the bridge. Queued messages stay queued. A pane seat keeps C-c.
