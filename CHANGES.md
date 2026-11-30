@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Added — dashboard 0.5.47, telegram-codex 0.5.60: the web chat shows the step on a Codex agent, and its voice notes are heard in the owner's language (DIVE-9646)
+
+- dashboard: the manifest declares `fivedive.codex_hooks` (PreToolUse `hooks/status-label.ts`, Stop `hooks/codex-turn-end.ts`), which the 5dive CLI wires into a Codex seat's config.toml. `status-label.ts` reads Codex tool names (`exec`, `exec_command`, `shell`, `unified_exec`, `apply_patch`, `request_user_input` …) as the Claude tool they are (`hooks/codex-tools.ts`); only the name is mapped, never the command text. On the Codex dispatcher's adapter the server now polls the status files and opens "working" for a web-chat message, but only once the seat's Stop hook has stamped a turn there, so a seat whose 5dive does not wire the hooks yet never shows "working" for 30 minutes.
+- telegram-codex: every allowed inbound records the sender's Telegram language in `<state>/lite-lang` (`lite-lang.ts`, the Claude bridge's rule: Russian, else English), the file `5dive-transcribe` reads for a note in `<state>/inbox/`. Before, a Codex seat's voice notes were heard with no language hint.
+- Not changed, measured: the usage-limit notice and auto-resume already reach the web chat on Codex (the dispatcher, DIVE-9629); question taps are not wired (the dispatcher has no handler for Codex's `request_user_input`, and it is off outside plan mode); persona voice already works (a Codex seat carries `~/.claude/persona.yaml`, where `voice-backend.sh` reads it).
+- Harness: `test/dive9646-codex-chat-status-voice.test.ts`, 10 arms, including an end-to-end run of the adapter.
 ### Added — telegram-codex 0.5.59: the owner's buttons and gates work on Codex (DIVE-9627)
 
 - lodar 2026-11-30: «we need to support codex as much as we support claude». On a Codex seat these taps reached the bridge and fell off its router: browser Approve/Decline (`bap:`/`bdn:`), «Connect <site>» (`bconn:`/`bdone:`), knock Allow/Admin/No (`kn:`), access Allow/No (`acc:`), council veto and ballot (`veto:`/`cvote:`), the card's `gans:`/`gresend:`/`twake:` and the digest's `gclearall`. New `owner-taps.ts` answers each one first in the callback router, before any tap that reaches the agent; root-only verbs run `sudo -n 5dive` per tap and a seat without the line is told so instead of spinning.

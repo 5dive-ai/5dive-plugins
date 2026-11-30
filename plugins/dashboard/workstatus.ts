@@ -84,3 +84,13 @@ export function makeWorkStatus(o: WorkStatusOptions) {
     },
   }
 }
+
+/**
+ * DIVE-9646: whether a web-chat message on a Codex seat opens "working: <step>".
+ * Only on the Codex dispatcher's adapter, and only once the seat's Stop hook has
+ * stamped a turn (`turnEnded`, the turn-ended file exists): without that hook
+ * nothing would ever close the status but the 30-minute ceiling.
+ */
+export function codexStatusOn(codexAdapter: boolean, turnEndedSeen: boolean): boolean {
+  return codexAdapter && turnEndedSeen
+}

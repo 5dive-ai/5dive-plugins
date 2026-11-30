@@ -12,11 +12,14 @@ import { dirname } from 'path'
 import { readPayload } from './lib/payload'
 import { labelFor } from './lib/status-label'
 import { statusLabelPath } from './lib/dashboard-chat'
+import { asClaudeTool } from './codex-tools'
 
 const DASHBOARD_TOOL_PREFIX = 'mcp__plugin_dashboard_dashboard__'
 
 const payload = await readPayload<{ tool_name?: string; tool_input?: unknown }>()
-const label = labelFor(payload.tool_name, payload.tool_input, DASHBOARD_TOOL_PREFIX)
+// DIVE-9646: the same hook runs on a Codex seat (fivedive.codex_hooks in the
+// manifest); its tool names are read as the Claude tool they are.
+const label = labelFor(asClaudeTool(payload.tool_name), payload.tool_input, DASHBOARD_TOOL_PREFIX)
 if (label) {
   try {
     const file = statusLabelPath()
