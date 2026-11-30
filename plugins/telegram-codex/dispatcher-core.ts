@@ -32,6 +32,11 @@ export type DispatchMessage = {
   /** The level a `set-effort` control asks for; refused on any other verb. */
   effort?: string
   /**
+   * DIVE-9622: the model a `set-model` control asks for; refused on any other
+   * verb. `default` (or the seat's own configured model) clears the override.
+   */
+  model?: string
+  /**
    * DIVE-7811: this turn is the model rewriting a reply that was over the word
    * cap; the number is which rewrite it is (1, 2). Set by the dispatcher only.
    */
@@ -59,13 +64,27 @@ export type DispatchMessage = {
  * turn). `new-session` saves a receipt for the current thread and starts a
  * bounded new one, carrying a one-paragraph handoff into its first turn.
  *
- * `set-effort`, `usage` and `account` never touch the thread, so they run the
- * moment they arrive, even mid-turn: never queued behind the active turn, never
- * steered into it (IMMEDIATE_CONTROLS).
+ * `set-effort`, `set-model`, `usage` and `account` never touch the thread, so
+ * they run the moment they arrive, even mid-turn: never queued behind the
+ * active turn, never steered into it (IMMEDIATE_CONTROLS).
+ *
+ * `set-model` (DIVE-9622, 5dive's Auto model on a Codex seat) is a SESSION
+ * override: every later `turn/start` passes it, config.toml is never written,
+ * so the seat's own model stays the owner's pick and comes back on a restart
+ * or on `set-model default`.
  */
-export type ControlOp = 'compact' | 'new-session' | 'set-effort' | 'usage' | 'account'
-export const CONTROL_OPS: readonly ControlOp[] = ['compact', 'new-session', 'set-effort', 'usage', 'account']
-export const IMMEDIATE_CONTROLS: readonly ControlOp[] = ['set-effort', 'usage', 'account']
+export type ControlOp = 'compact' | 'new-session' | 'set-effort' | 'set-model' | 'usage' | 'account'
+export const CONTROL_OPS: readonly ControlOp[] = ['compact', 'new-session', 'set-effort', 'set-model', 'usage', 'account']
+export const IMMEDIATE_CONTROLS: readonly ControlOp[] = ['set-effort', 'set-model', 'usage', 'account']
+
+/**
+ * DIVE-9622: a model id `set-model` accepts — a Codex slug (`gpt-5.6-luna`), or
+ * `default` to drop the override. Shape only: whether the plan runs it is the
+ * app-server's answer, and a refusal drops the override (planFallback).
+ */
+export function isModelId(model: unknown): model is string {
+  return typeof model === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/.test(model)
+}
 
 /** Codex reasoning-effort levels `set-effort` accepts (codex 0.153.3). */
 export const EFFORT_LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh'] as const
@@ -730,6 +749,8 @@ export class ChannelDispatcher {
   /** The seat config's choice, read once per start: a model switch is a config
    *  write plus a restart, so a restart is exactly when it can change. */
   private configured: ModelSelection = {}
+  /** DIVE-9622: the `set-model` session override; never in config.toml. */
+  private modelOverride?: string
   /** The last provider rate-limit report (in memory; a restart re-reads). */
   private limits?: RateLimitRecord
   /**
@@ -776,6 +797,16 @@ export class ChannelDispatcher {
   /** What the seat config asked for at the last start (empty when unreadable). */
   configuredModel(): ModelSelection {
     return { ...this.configured }
+  }
+
+  /** DIVE-9622: the `set-model` override every turn runs on, if any. */
+  modelOverrideNow(): string | undefined {
+    return this.modelOverride
+  }
+
+  /** The model the next turn asks for: the override, else the seat's own. */
+  private turnModel(): string | undefined {
+    return this.modelOverride ?? this.configured.model
   }
 
   snapshot(): DispatcherState {
@@ -940,6 +971,8 @@ export class ChannelDispatcher {
     const route = message.route
     if (message.control === 'set-effort') {
       await this.setEffort(message)
+    } else if (message.control === 'set-model') {
+      await this.setModel(message)
     } else if (message.control === 'usage') {
       let read: any
       let error: string | undefined
@@ -989,6 +1022,28 @@ export class ChannelDispatcher {
     await this.sink.publish(route, running
       ? `🧠 Effort now ${level}. It applies from the next turn; the running turn keeps ${before ?? 'its effort'}.${override}`
       : `🧠 Effort now ${level}, from the next turn.${override}`, { turnId: '', kind: 'control' })
+  }
+
+  /**
+   * DIVE-9622: a session override for the model, for 5dive's Auto model (the
+   * heartbeat picks a lighter model for a simple task). Never written to
+   * config.toml: the seat's set model stays the owner's choice and is what
+   * `default`, a restart, or a plan refusal of the override goes back to. The
+   * running turn keeps its model; the next `turn/start` carries the new one.
+   */
+  private async setModel(message: DispatchMessage): Promise<void> {
+    const route = message.route
+    const want = message.model
+    if (!isModelId(want)) {
+      await this.sink.publish(route, `Unknown model "${String(want ?? '')}".`, { turnId: '', kind: 'error' })
+      return
+    }
+    const seat = this.configured.model
+    this.modelOverride = want === 'default' || want === seat ? undefined : want
+    const now = this.modelOverride ?? seat ?? 'its default model'
+    await this.sink.publish(route, this.modelOverride
+      ? `🧠 Model now ${now} for this session, from the next turn.`
+      : `🧠 Model back to ${now}, from the next turn.`, { turnId: '', kind: 'control' })
   }
 
   /** Control verbs this dispatcher executes; advertised in health. */
@@ -1388,7 +1443,7 @@ export class ChannelDispatcher {
       input: inputFor(message, recovery, handoff, transcript, receipts),
       // Every turn re-asserts the seat's choice. The resume override already
       // sets it; this makes the TURN the guarantee rather than one handshake.
-      ...(this.configured.model ? { model: this.configured.model } : {}),
+      ...(this.turnModel() ? { model: this.turnModel() } : {}),
       ...(this.configured.effort ? { effort: this.configured.effort } : {}),
     })
     const turnId = result?.turn?.id
@@ -1407,8 +1462,8 @@ export class ChannelDispatcher {
     // An accepted turn override IS the thread's model from here on (measured on
     // codex 0.153.3: the rollout's turn_context follows it even when the resume
     // reported the old one), and the app-server sends no settings event for it.
-    if (this.configured.model) {
-      this.recordModel('turn/start', this.configured.model, this.configured.effort ?? this.state.threadModel?.effort)
+    if (this.turnModel()) {
+      this.recordModel('turn/start', this.turnModel(), this.configured.effort ?? this.state.threadModel?.effort)
     } else if (this.configured.effort && this.state.threadModel?.model) {
       // An effort-only override (a /effort with no model pinned) is the
       // thread's effort from this turn on, the same way.
@@ -1558,6 +1613,15 @@ export class ChannelDispatcher {
    * it) and in every turn from now. Null when the list has nothing left.
    */
   private async planFallback(refused: string): Promise<{ model: string; persisted: boolean } | null> {
+    // DIVE-9622: the plan refused a `set-model` override, not the seat's own
+    // model. Drop the override and re-run on the seat's model: config.toml
+    // still names the owner's pick, and is never rewritten for an override.
+    if (this.modelOverride && refused === this.modelOverride) {
+      this.modelOverride = undefined
+      this.state.refusedModels = [...new Set([...(this.state.refusedModels ?? []), refused])].slice(-20)
+      this.persist()
+      return { model: this.configured.model ?? 'its default model', persisted: true }
+    }
     const ruled = [...new Set([...(this.state.refusedModels ?? []), refused])].slice(-20)
     this.state.refusedModels = ruled
     this.persist()

@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Added — telegram-codex 0.5.56: `set-model`, a session model override for Auto model on Codex (DIVE-9622)
+
+- A new dispatcher control, `set-model` (`{control:"set-model", model:"<id>"}` in the inbox), runs at once like `set-effort`. Every later `turn/start` passes that model; config.toml is never written, so the seat's own model stays the owner's pick. `model: "default"` (or the seat's own model) drops the override, and so does a restart.
+- 5dive's heartbeat sends it on a Codex seat with Auto model on: a simple task runs on a lighter model, a hard one on the seat's model. It reads `controls` in health.json first, so an older bridge is never sent it.
+- A plan that refuses the override model drops the override and re-runs the same message on the seat's model, with no `model/list` read and no config write (the DIVE-8462 fallback still handles a refused seat model).
+- health.json gets `modelOverride`. Harness: `test/dive9622-codex-set-model.test.ts`.
+
 ### Fixed — telegram 0.5.149: a paired seat no longer goes deaf inside one long foreground wait loop (DIVE-9613)
 - lodar 2026-11-30: «agent marketing is stuck». marketing ran one foreground `for i in $(seq 1 38); do …; sleep 15; done` waiting for a grade; three of lodar's messages sat undelivered for 6+ min, because inbound reaches the model only between tool calls and no hook runs during one. Claude Code refuses a bare `sleep N`, not a loop.
 - New PreToolUse hook `hooks/wait-loop-guard.ts` (matcher `Bash`): on a seat whose access.json pairs it to someone, a FOREGROUND call that is a wait longer than 60 s is refused with «a foreground wait makes you deaf to your owner; run it with run_in_background, or end your turn». A wait is a sleep inside a loop (iterations × sleep, unbounded for while/until), a bare sleep, or `gh run watch` / `gh pr checks --watch`; a leading `timeout N` or the Bash tool timeout bounds it. `run_in_background: true`, an unpaired seat, a short wait and a long command that is not a wait (a test run, a build) all pass; any hook error allows the call. Detection in `hooks/lib/wait-loop.ts`.

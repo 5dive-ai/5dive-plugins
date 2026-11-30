@@ -7,7 +7,7 @@ import {
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import {
-  CONTROL_OPS, ChannelDispatcher, isEffortLevel, ownerChatIds, parseOutboundMessage,
+  CONTROL_OPS, ChannelDispatcher, isEffortLevel, isModelId, ownerChatIds, parseOutboundMessage,
   type DispatchMessage, type DispatchRoute, type UsageSample,
 } from './dispatcher-core.ts'
 import { installLifecycle, recordLifecycle } from './lifecycle.ts'
@@ -145,6 +145,7 @@ function publishHealth(): void {
     health.threadModel = snap.threadModel?.model
     health.threadEffort = snap.threadModel?.effort
     health.configuredModel = dispatcher.configuredModel().model
+    health.modelOverride = dispatcher.modelOverrideNow()
     health.queueDepth = snap.pending.length
     health.controls = [...dispatcher.controls()]
     const ctx = snap.context?.threadId === snap.threadId ? snap.context : undefined
@@ -450,6 +451,13 @@ function ingest(name: string): void {
   if ((msg?.effort !== undefined && msg?.control !== 'set-effort')
     || (msg?.control === 'set-effort' && !isEffortLevel(msg?.effort))) {
     process.stderr.write(`codex-dispatcher: invalid effort in ${name}\n`)
+    try { unlinkSync(full) } catch {}
+    return
+  }
+  // DIVE-9622: `model` rides `set-model` only, and only as a plain model id.
+  if ((msg?.model !== undefined && msg?.control !== 'set-model')
+    || (msg?.control === 'set-model' && !isModelId(msg?.model))) {
+    process.stderr.write(`codex-dispatcher: invalid model in ${name}\n`)
     try { unlinkSync(full) } catch {}
     return
   }
