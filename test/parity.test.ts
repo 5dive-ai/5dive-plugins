@@ -106,8 +106,9 @@ const withoutExtras = (plugin: string, cmds: string[]) =>
   cmds.filter(c => !(FORK_EXTRA_COMMANDS[plugin] ?? []).includes(c))
 // DIVE-5504: codex ports the baseline's recent_messages (DIVE-1028), the
 // follow-up the note on GOLDEN_BASELINE_MCP_TOOLS names. grok/agy still lack it.
+// DIVE-9627: codex also ports access_request (DIVE-6930), the owner's Allow / No.
 const FORK_EXTRA_TOOLS: Record<string, string[]> = {
-  'telegram-codex': ['recent_messages'],
+  'telegram-codex': ['recent_messages', 'access_request'],
 }
 const withoutExtraTools = (plugin: string, tools: string[]) =>
   tools.filter(t => !(FORK_EXTRA_TOOLS[plugin] ?? []).includes(t))
