@@ -543,7 +543,7 @@ let dispatcherInboxSeq = 0
 // set-effort, usage and account (0.5.25) never touch the thread: the
 // dispatcher runs them at once, even mid-turn, and answers through the outbox.
 const CONTROL_TEXT: Record<ControlOp, string> = {
-  'compact': '/context compact', 'new-session': '/clear', 'set-effort': '/effort', 'usage': '/usage', 'account': '/account',
+  'compact': '/context compact', 'new-session': '/clear', 'set-effort': '/effort', 'set-model': '/model', 'usage': '/usage', 'account': '/account',
 }
 function postDispatcherControl(op: ControlOp, chat_id: string, message_thread_id?: string, effort?: string): void {
   const seq = `${Date.now()}-${process.pid}-${dispatcherInboxSeq++}`

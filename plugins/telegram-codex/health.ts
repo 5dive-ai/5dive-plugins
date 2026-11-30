@@ -77,6 +77,8 @@ export type ChannelHealth = {
   threadEffort?: string
   /** The model the seat config named when this bridge started. */
   configuredModel?: string
+  /** DIVE-9622: the `set-model` session override the turns run on, if any. */
+  modelOverride?: string
   lastInboundAt?: string
   lastOutboundAt?: string
   /** Messages accepted and not yet started. */
