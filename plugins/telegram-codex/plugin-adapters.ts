@@ -19,6 +19,9 @@ export const BUILTIN_SOURCES = ['telegram', 'dashboard', 'agent'] as const
 const NAME = /^[a-z][a-z0-9-]{1,23}$/
 // Sibling plugins of this checkout that can run as an adapter, and their entry.
 export const SIBLING_ADAPTERS: Record<string, string> = { teams: 'codex-adapter.ts' }
+// DIVE-9658: adapters that ship inside this plugin, so every box that has the
+// dispatcher has them (Discord: no plugin of ours on Claude, the official one there).
+export const BUNDLED_ADAPTERS: Record<string, string> = { discord: 'discord/adapter.ts' }
 
 export function resolvePluginAdapters(opts: {
   raw: string | undefined
@@ -49,6 +52,12 @@ export function resolvePluginAdapters(opts: {
       continue
     }
     if (opts.channels.has(name)) adapters[name] = path
+  }
+  for (const [name, entry] of Object.entries(BUNDLED_ADAPTERS)) {
+    if (!opts.channels.has(name) || adapters[name]) continue
+    const p = join(opts.pluginDir, entry)
+    if (exists(p)) adapters[name] = p
+    else warnings.push(`channel ${name} is on but ${p} does not exist; not started`)
   }
   for (const [name, entry] of Object.entries(SIBLING_ADAPTERS)) {
     if (!opts.channels.has(name) || adapters[name]) continue
