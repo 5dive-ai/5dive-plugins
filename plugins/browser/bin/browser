@@ -8999,9 +8999,13 @@ cmd_snapshot() {
   trap - EXIT
 
   if (( json )); then
-    jq -nc --argjson p "$payload" --arg o "$out" --argjson x "$extra" --argjson d "${_DELTA:-null}" \
-      '$p + $x + {artifacts:$o} + (if $d == null then {} else {delta:$d} end)
-       | if ($d != null and $d.applied) then del(.nodes) else . end'
+    # PAGE-SIZED JSON NEVER RIDES ARGV (DIVE-9666): Linux caps ONE argument at
+    # 128 KB (MAX_ARG_STRLEN), so a page tree passed as --argjson killed this
+    # branch with E2BIG before jq ran — and connect-request read that as "the
+    # page could not open". The tree comes in on stdin, the delta by file.
+    jq -c --arg o "$out" --argjson x "$extra" --slurpfile d <(printf '%s\n' "${_DELTA:-null}") \
+      '$d[0] as $d | . + $x + {artifacts:$o} + (if $d == null then {} else {delta:$d} end)
+       | if ($d != null and $d.applied) then del(.nodes) else . end' <<<"$payload"
     return "$rrc"
   fi
   printf '%s\n' "$title"
@@ -10126,8 +10130,8 @@ cmd_act() {
     jq -nc --arg v "$verdict" --arg u "$final" --arg t "$title" --arg o "$out" --argjson d "$drc" --argjson x "$extra" \
       --argjson fs "$([[ "$verdict" == step_failed && -n "$fstep" ]] && echo "$fstep" || echo null)" \
       --argjson dl "$dls" \
-      --argjson lk "$(jq -c '.look // null' "$stage/after.json" 2>/dev/null || echo null)" \
-      '{verdict:$v, url:$u, title:$t, executor_rc:$d, failed_step:$fs, artifacts:$o} + $x
+      --slurpfile lk <(jq -c '.look // null' "$stage/after.json" 2>/dev/null || echo null) \
+      '$lk[0] as $lk | {verdict:$v, url:$u, title:$t, executor_rc:$d, failed_step:$fs, artifacts:$o} + $x
        + (if ($dl|length) > 0 then {downloads:$dl} else {} end) + (if $lk == null then {} else {changed:$lk} end)'
     return "$rc"
   fi
@@ -10694,8 +10698,8 @@ cmd_replay() {
       rm -f -- "$errf"
       if (( json )); then
         jq -nc --arg n "$name" --arg s "$site" --argjson k "$k" --argjson a "$acts" --argjson rc "$rc" --argjson m "$models" \
-          --argjson h "$healed" --argjson st "$nsteps" --argjson ms "$(( $(_now_ms) - t0 ))" --argjson r "${res:-null}" \
-          '{routine:$n, site:$s, verdict:"stopped", stopped_at:$k, acts:$a, exit:$rc, steps:$st, model_calls:$m, repicked:$h, wall_ms:$ms, act:$r}' 2>/dev/null
+          --argjson h "$healed" --argjson st "$nsteps" --argjson ms "$(( $(_now_ms) - t0 ))" --slurpfile r <(printf '%s\n' "${res:-null}") \
+          '$r[0] as $r | {routine:$n, site:$s, verdict:"stopped", stopped_at:$k, acts:$a, exit:$rc, steps:$st, model_calls:$m, repicked:$h, wall_ms:$ms, act:$r}' 2>/dev/null
       fi
       return "$rc"
     fi
@@ -10706,8 +10710,8 @@ cmd_replay() {
   local ms=$(( $(_now_ms) - t0 ))
   if (( json )); then
     jq -nc --arg n "$name" --arg s "$site" --argjson a "$acts" --argjson f "$from" --argjson m "$models" --argjson h "$healed" \
-      --argjson st "$nsteps" --argjson ms "$ms" --argjson r "${res:-null}" \
-      '{routine:$n, site:$s, verdict:"replayed", acts:($a - $f + 1), steps:$st, model_calls:$m, repicked:$h, wall_ms:$ms, last:$r}'
+      --argjson st "$nsteps" --argjson ms "$ms" --slurpfile r <(printf '%s\n' "${res:-null}") \
+      '$r[0] as $r | {routine:$n, site:$s, verdict:"replayed", acts:($a - $f + 1), steps:$st, model_calls:$m, repicked:$h, wall_ms:$ms, last:$r}'
     return 0
   fi
   printf 'replayed %s on %s: %s act(s), %s step(s) in %s ms, %s model call(s)%s\n' "$name" "$site" "$((acts - from + 1))" "$nsteps" "$ms" "$models" \
@@ -10915,14 +10919,14 @@ _tool_run() {
   fi
   local lasturl; lasturl=$(jq -r '.url // .final_url // ""' <<<"$res" 2>/dev/null)
   grep -v '^  step [0-9]* (eval) = ' "$errf" >"$errf.x" 2>/dev/null; rm -f -- "$errf"
-  local outputs; outputs=$(jq -c --argjson v "${vals:-[]}" '[.reads | to_entries[] | {key:.value.name, value:($v[.key] // null)}] | from_entries' <<<"$t")
+  local outputs; outputs=$(jq -c --slurpfile v <(printf '%s\n' "${vals:-[]}") '$v[0] as $v | [.reads | to_entries[] | {key:.value.name, value:($v[.key] // null)}] | from_entries' <<<"$t")
   local ms=$(( $(_now_ms) - t0 ))
   why="$(_tool_check_outputs "$t" "$outputs")"
   if [[ -n "$why" ]]; then
     cat -- "$errf.x" >&2; rm -f -- "$errf.x"
     printf '%s: tool %s ran, and its answer does not match: %s. The page has changed, or the read is wrong for it.\n' "$PROG" "$name" "$why" >&2
-    (( json )) && jq -nc --arg n "$name" --arg s "$site" --arg a "$access" --arg w "$why" --argjson o "$outputs" --argjson m "$models" --argjson ms "$ms" \
-      '{tool:$n, site:$s, access:$a, verdict:"output_mismatch", why:$w, outputs:$o, model_calls:$m, wall_ms:$ms}'
+    (( json )) && jq -nc --arg n "$name" --arg s "$site" --arg a "$access" --arg w "$why" --slurpfile o <(printf '%s\n' "$outputs") --argjson m "$models" --argjson ms "$ms" \
+      '$o[0] as $o | {tool:$n, site:$s, access:$a, verdict:"output_mismatch", why:$w, outputs:$o, model_calls:$m, wall_ms:$ms}'
     return 1
   fi
   rm -f -- "$errf.x"
@@ -10931,9 +10935,9 @@ _tool_run() {
       && chmod --reference="$file" "$tmp" && mv -f -- "$tmp" "$file"
   fi
   if (( json )); then
-    jq -nc --arg n "$name" --arg s "$site" --arg a "$access" --argjson o "$outputs" --argjson m "$models" --argjson h "$healed" \
+    jq -nc --arg n "$name" --arg s "$site" --arg a "$access" --slurpfile o <(printf '%s\n' "$outputs") --argjson m "$models" --argjson h "$healed" \
       --argjson ms "$ms" --arg u "$lasturl" --argjson acts "$acts" \
-      '{tool:$n, site:$s, access:$a, verdict:"ok", outputs:$o, acts:$acts, model_calls:$m, repicked:$h, wall_ms:$ms, url:$u}'
+      '$o[0] as $o | {tool:$n, site:$s, access:$a, verdict:"ok", outputs:$o, acts:$acts, model_calls:$m, repicked:$h, wall_ms:$ms, url:$u}'
     return 0
   fi
   jq -r 'to_entries[] | "\(.key): \(.value | if type == "string" then . else tojson end)"' <<<"$outputs"
@@ -11120,8 +11124,8 @@ cmd_mint() {
   mv -f -- "$tmp" "$dest" || { rm -f -- "$tmp"; die "$E_UNAVAILABLE" "cannot save $dest"; }
   local call; call="5dive browser replay $site $name --input='$(jq -c '.inputs.properties | with_entries(.value = "…")' <<<"$tool")'"
   if (( json )); then
-    jq -nc --argjson t "$tool" --arg f "$dest" --argjson sh "$shelf" --arg c "$call" --argjson tr "${trial_out:-null}" \
-      '{minted:true, tool:$t.name, site:$t.site, access:$t.access, shared:($sh == 1), file:$f, call:$c,
+    jq -nc --argjson t "$tool" --arg f "$dest" --argjson sh "$shelf" --arg c "$call" --slurpfile tr <(printf '%s\n' "${trial_out:-null}") \
+      '$tr[0] as $tr | {minted:true, tool:$t.name, site:$t.site, access:$t.access, shared:($sh == 1), file:$f, call:$c,
         inputs:$t.inputs, outputs:$t.outputs, trial:$tr}'
     return 0
   fi

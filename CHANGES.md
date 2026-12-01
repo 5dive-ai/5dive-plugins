@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Fixed — browser 1.103.4 mirror: the robot-check ask no longer fails on large pages (DIVE-9732)
+
+- `plugins/browser` re-synced byte for byte (`tests/browser_mirror.sh sync`) from 5dive-ai/5dive-browser main @aadea6f (1.103.4, DIVE-9666). `snapshot --json` put the page tree and delta on jq's argv, which Linux caps at 128 KB per string, so on a big page it printed nothing and the owner never got the robot-check button. The JSON now goes by stdin and `--slurpfile`; the same move covers act's look, replay's result and a tool's values, outputs and trial.
+- parity: the upstream snapshot_argv harness runs on this copy in the harness step.
+
 ### Fixed — browser 1.103.3 mirror: a read's files are deleted after 7 days, so a box's disk no longer fills (DIVE-9730)
 
 - `plugins/browser` re-synced byte for byte (`tests/browser_mirror.sh sync`) from 5dive-ai/5dive-browser main @78348e6 (1.103.3, DIVE-9706). Boxes that install `browser@5dive-plugins` were still on 1.100.1.
