@@ -955,6 +955,11 @@ function _labelIn(arg) {
   };
   if (arg.op !== 'press') return txt(el);
   const form = el.form || (el.closest && el.closest('form'));
+  // DIVE-9520: ENTER ON A BUTTON OR LINK PRESSES IT, form or none. With no form
+  // this read '', so Enter on a lone Pay button (by CSS selector) went through.
+  const tag = String(el.tagName || '').toLowerCase();
+  const role = String((el.getAttribute && el.getAttribute('role')) || '').toLowerCase();
+  if (tag === 'button' || (tag === 'a' && el.hasAttribute && el.hasAttribute('href')) || btnValue(el) || role === 'button' || role === 'link' || role === 'menuitem') return txt(el);
   if (!form) return '';
   const sub = form.querySelector('button[type=submit],input[type=submit],button:not([type])');
   return txt(sub) || String(form.getAttribute('action') || '');
@@ -1088,6 +1093,9 @@ async function stepRisk(page, step, sel) {
   let cls = null, label = '';
   let at = page, inSel = sel;   // a control inside a frame is read in its frame (DIVE-6966)
   try { ({ at, sel: inSel } = await frameFor(page, sel)); } catch (e) { at = page; inSel = sel; }
+  // DIVE-9520: SPACE PRESSES A FOCUSED BUTTON, as a click does, so it is read as
+  // one: the element's own label, the field rule included (Space in a text box types).
+  if (step.op === 'press' && /^(Space| )$/i.test(String(step.key || ''))) step = { ...step, op: 'click' };
   if (step.op === 'press') {
     const key = String(step.key || '');
     if (!/(^|\+)Enter$/i.test(key)) return null;
@@ -1115,7 +1123,11 @@ async function stepRisk(page, step, sel) {
     // the description _labelIn left out, and the name goes. A ref that names
     // something else (a picked element under another name) is still read whole.
     const norm = (x) => String(x || '').replace(/\s+/g, ' ').trim().toLowerCase();
-    const refSays = (refName && live && norm(refName).startsWith(norm(live) + ' ')) ? '' : refName;
+    // DIVE-9520: a ref whose name IS the live label (the usual button: name and
+    // text both "Pay now") was joined to itself, and the owner's ask read
+    // 'button "Pay now | Pay now"'. Read once.
+    const refSays = (refName && live && norm(refName) === norm(live)) ? ''
+      : (refName && live && norm(refName).startsWith(norm(live) + ' ')) ? '' : refName;
     label = cutUnits([refSays, live].filter(Boolean).join(' | '), 200);
     cls = classifyLabel(label);
   }
@@ -1123,6 +1135,29 @@ async function stepRisk(page, step, sel) {
   let payload = {};
   try { payload = await at.evaluate(_payloadIn, { sel: inSel, op: step.op, cls, payloadOf: true }); } catch (e) { payload = {}; }
   return { cls, label: cleanText(label), payload: cleanPayload(payload) };
+}
+
+// ---- AN OWNER'S YES IS TO AN AMOUNT (DIVE-9520) ---------------------------
+// A grant was bound to the site and the steps only, so a total that changed after
+// the yes (a fee added, a quantity bumped, another payee) was paid on the old yes,
+// and an approved act skips every risk check. The grant now carries what the owner
+// was shown (`bind`: the step, its amount and payee, read by _payloadIn at the
+// ask), and the approved step is read again the same way right before it runs.
+// Anything the owner saw that now reads differently, or no longer reads at all,
+// is not what they said yes to: the step does not run and a new ask is made.
+// No bind (a grant from before this, or an ask that showed no amount and no
+// payee) checks nothing, as before: there is nothing the owner saw to compare.
+function approvalHolds(bind, risk) {
+  if (!bind || typeof bind !== 'object') return null;
+  const now = (risk && risk.payload) || {};
+  const norm = (x) => cleanText(x).toLowerCase();
+  const changed = [];
+  for (const k of ['amount', 'payee']) {
+    if (bind[k] && norm(now[k]) !== norm(bind[k])) changed.push(`${k} was "${cleanText(bind[k])}", now ${now[k] ? `"${cleanText(now[k])}"` : 'unreadable'}`);
+  }
+  if (!changed.length) return null;
+  return { cls: (risk && risk.cls) || bind.cls || 'pay', label: (risk && risk.label) || cleanText(bind.label || ''),
+    payload: risk ? risk.payload : {}, changed: changed.join('; ') };
 }
 
 // ---- A TARGET THAT IS NOT THERE: ONE RETRY, ON ONE PICKED ELEMENT ------------
@@ -1855,7 +1890,7 @@ module.exports = { movedSince, INTERACTIVE, pageWalk, walk, snapshot, resolveRef
   isRef, render, REF_PREFIX,
   splitRef, frameList, frameFor, FRAME_PREFIX, ENTER_FRAME,
   typeDelay, typeRefusal, typeKeys, TYPE_DELAY_DEFAULT, TYPE_DELAY_MAX,
-  classifyLabel, stepRisk, pageAfter, showExpect, _showIn, stepErrorText, NEEDS_OWNER_PREFIX, E_NEEDS_OWNER, OWNER_ALLOWED_PREFIX,
+  classifyLabel, stepRisk, approvalHolds, pageAfter, showExpect, _showIn, stepErrorText, NEEDS_OWNER_PREFIX, E_NEEDS_OWNER, OWNER_ALLOWED_PREFIX,
   STEP_FAILED_PREFIX, failedStep,
   redirectWhy, checkLanding, E_REDIRECTED,
   _payloadIn, _labelIn, cleanText, cleanPayload, cutUnits,

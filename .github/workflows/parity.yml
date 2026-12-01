@@ -129,6 +129,8 @@ jobs:
           browser_act_upload_unit.sh browser_act_show_expect_unit.sh browser_signin_form_unit.sh
           browser_read_lists_unit.sh browser_pay_checkout_unit.sh browser_fetch_nudge_unit.sh
           browser_finish_check_unit.sh browser_lease_wait_unit.sh
+          browser_approval_amount_unit.sh browser_input_gate_unit.sh browser_wait_seats_unit.sh
+          browser_watch_unit.sh browser_hung_daemon_restart_unit.sh browser_read_artifacts_prune_unit.sh
         env:
           BROWSER_UPSTREAM_DIR: ${{ runner.temp }}/5dive-browser
           BROWSER_MIRROR_BRANCH: ${{ github.head_ref || github.ref_name }}

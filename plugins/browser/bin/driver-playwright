@@ -56,7 +56,7 @@ const totp = require(path.join(__dirname, '..', 'lib', 'totp.cjs'));
 // DIVE-6844: never type a saved login on a page outside its own site.
 function savedHostCheck(page, s) {
   if (s.host && !totp.hostAllowed(page.url(), s.host)) {
-    throw new Error(`this saved login is for ${s.host}, and the page is not on it (${(() => { try { return new URL(page.url()).host; } catch { return 'unknown'; } })()}); nothing was typed`);
+    throw new Error(`this saved login is for ${s.host}, and the page is not on it (${(() => { try { const u = new URL(page.url()); return u.host || (u.protocol === 'file:' ? 'a file on this computer' : u.protocol.replace(/:$/, '') + ' page'); } catch { return 'unknown'; } })()}); nothing was typed`);
   }
 }
 const downloads = require(path.join(__dirname, '..', 'lib', 'downloads.cjs'));
@@ -719,7 +719,8 @@ async function main() {
     const spec = STEPS[s && s.op];
     // DIVE-8241: a click by position and a read-only page script are an act's
     // (guarded) steps, never a recipe's: `run` keeps the closed vocabulary.
-    if (!spec && plan.guard === true && s && point.ACT_ONLY.has(s.op)) {
+    // DIVE-9520: a recipe is guarded too now, so `literal` (act's mark) is what admits them.
+    if (!spec && plan.guard === true && plan.literal === true && s && point.ACT_ONLY.has(s.op)) {
       try { return point.validate(s, i + 1); } catch (e) { die(E_NOTHING_RAN, e.message); }
     }
     if (!spec) {
@@ -839,6 +840,11 @@ async function main() {
               process.stderr.write(aria.OWNER_ALLOWED_PREFIX + JSON.stringify({ ...risk, step: i + 1, op: s.op }) + '\n');
             } else if (risk) { needsOwner = { ...risk, step: i + 1, op: s.op }; break; }
           }
+          // DIVE-9520: an approved step pays only what the owner was shown.
+          if (plan.guard && plan.approved && plan.approved_bind && plan.approved_bind.step === i + 1) {
+            const no = aria.approvalHolds(plan.approved_bind, await point.pointRisk(page, s));
+            if (no) { needsOwner = { ...no, step: i + 1, op: s.op }; break; }
+          }
           stepsRun++;
           acted = true;
           process.stderr.write(`  ${where}: ${await point.runPoint(page, s, { timeoutMs: stepMs })}\n`);
@@ -852,8 +858,8 @@ async function main() {
       retry = r;
       // THE OWNER'S FOUR (DIVE-4943), checked on the live element BEFORE the
       // counter: a refused step was not entered, so a refusal on step one is
-      // still "nothing ran". Only `act` sets guard; an adapter recipe is a
-      // reviewed file and keeps its own contract.
+      // still "nothing ran". `act` always sets guard, and a recipe does unless
+      // its file says `guard: false` (DIVE-9520).
       if (plan.guard && !plan.approved) {
         const risk = await aria.stepRisk(page, s, sel);
         // THE OWNER'S POLICY (DIVE-4982): a kind they set to "allow" runs without
@@ -864,6 +870,11 @@ async function main() {
           needsOwner = { ...risk, step: i + 1, op: s.op };
           break;
         }
+      }
+      // DIVE-9520: an approved step pays only what the owner was shown (aria.approvalHolds).
+      if (plan.guard && plan.approved && plan.approved_bind && plan.approved_bind.step === i + 1) {
+        const no = aria.approvalHolds(plan.approved_bind, await aria.stepRisk(page, s, sel));
+        if (no) { needsOwner = { ...no, step: i + 1, op: s.op }; break; }
       }
       stepsRun++;  // entered, not completed — see stepsRun above
       if (s.op !== 'goto') acted = true;

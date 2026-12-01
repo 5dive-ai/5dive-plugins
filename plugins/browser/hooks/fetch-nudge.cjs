@@ -103,14 +103,55 @@ function shell(input) {
   return HINT(onLine || '<url>');
 }
 
+// DIVE-9646: the same hook on a Codex seat. Codex 0.153 sends the Claude-shaped
+// PostToolUse input, but has no WebFetch and no PostToolUseFailure (a failed curl
+// is in tool_response), and names its shell differently: a plain shell tool
+// (`command` as a string or an argv array, or `cmd`), or, in "code mode", one
+// custom tool `exec` whose input is a JS script such as
+// `text(await tools.exec_command({cmd:"curl -s https://x"}))`. Each is read as the
+// Bash command it runs; the result text then goes through the same rules.
+const CODEX_SHELL = new Set(['shell', 'local_shell', 'exec_command', 'unified_exec', 'container.exec']);
+
+// The commands a code-mode script runs: every `cmd:`/`command:` string literal
+// (the reading the teams/email Codex guards use, DIVE-8464). A computed command is
+// not read: a hint is advice, so a miss is silence, never a wrong hint.
+function scriptCommands(script) {
+  const out = [];
+  const lit = '"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'|`(?:[^`\\\\]|\\\\.)*`';
+  const unq = (q) => {
+    const body = q.slice(1, -1);
+    try { return q[0] === '"' ? JSON.parse(q) : body.replace(/\\(.)/g, '$1'); } catch { return body; }
+  };
+  const re = new RegExp(`\\b(?:cmd|command)\\s*:\\s*(${lit}|\\[(?:\\s*(?:${lit})\\s*,?)*\\])`, 'g');
+  for (const m of script.matchAll(re)) {
+    const v = m[1];
+    out.push(v.startsWith('[') ? [...v.matchAll(new RegExp(lit, 'g'))].map((x) => unq(x[0])).join(' ') : unq(v));
+  }
+  return out;
+}
+
+// A Codex shell call as the command string it runs, or '' when it is not one.
+function codexCommand(tool, ti) {
+  if (CODEX_SHELL.has(tool)) {
+    const i = ti && typeof ti === 'object' ? ti : {};
+    return Array.isArray(i.command) ? i.command.map(String).join(' ') : String(i.command ?? i.cmd ?? '');
+  }
+  const script = typeof ti === 'string' ? ti
+    : ti && typeof ti === 'object' ? [ti.input, ti.code, ti.script].find((v) => typeof v === 'string') : undefined;
+  if (typeof script === 'string' && (tool === 'exec' || typeof ti === 'string')) return scriptCommands(script).join('\n');
+  return '';
+}
+
 function nudge(input) {
   if (!input || typeof input !== 'object') return null;
   if (input.tool_name === 'WebFetch') return webfetch(input);
   if (input.tool_name === 'Bash') return shell(input);
+  const cmd = codexCommand(String(input.tool_name ?? ''), input.tool_input);
+  if (cmd) return shell({ ...input, tool_input: { command: cmd } });
   return null;
 }
 
-module.exports = { nudge, HINT };
+module.exports = { nudge, HINT, codexCommand, scriptCommands };
 
 if (require.main === module) {
   let buf = '';

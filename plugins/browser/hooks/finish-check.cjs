@@ -50,6 +50,51 @@ function pageVerbs(e) {
   return n;
 }
 
+// DIVE-9646: a Codex seat's transcript is its rollout JSONL (~/.codex/sessions), not
+// Claude's. Records are {type, payload}: `event_msg` task_started opens a turn, a
+// `response_item` message with role user carries the prompt (some are injected:
+// AGENTS.md, the environment block), and each tool call is a `custom_tool_call`
+// (code mode: input is a JS script, `tools.exec_command({cmd:"5dive browser …"})`),
+// a `function_call` (arguments is JSON) or a `local_shell_call` (action.command).
+// The command then sits in a string literal, hence `"` and `'` in the prefix.
+const CODEX_PAGE_VERB = /(^|[\s;&|(`"'])5dive\s+browser\s+(snapshot|act|read|links|shot|tree|download|replay)\b/g;
+const CODEX_INJECTED = /^(# AGENTS\.md instructions|<environment_context>|<user_instructions>|<permissions|<skill|<turn_aborted>|<user_shell_command>)/;
+
+function isCodex(e) {
+  return !!e && (e.type === 'response_item' || e.type === 'event_msg') && !!e.payload && typeof e.payload === 'object';
+}
+
+function codexText(content) {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content.filter((b) => b && typeof b.text === 'string' && (b.type === 'input_text' || b.type === 'text')).map((b) => b.text).join('\n');
+}
+
+function codexVerbs(p) {
+  let s = '';
+  if (p.type === 'custom_tool_call') s = typeof p.input === 'string' ? p.input : '';
+  else if (p.type === 'function_call') s = typeof p.arguments === 'string' ? p.arguments : JSON.stringify(p.arguments || '');
+  else if (p.type === 'local_shell_call') s = JSON.stringify((p.action && p.action.command) || '');
+  return s ? (s.match(CODEX_PAGE_VERB) || []).length : 0;
+}
+
+// One Codex record, walking backwards. Returns true at the turn's start.
+function codexStep(e, cx) {
+  const p = e.payload;
+  if (e.type === 'event_msg') {
+    if (p.type === 'task_started') return true;
+    if (p.type === 'user_message' && !cx.job && typeof p.message === 'string' && p.message.trim() && !CODEX_INJECTED.test(p.message.trim())) cx.job = p.message.trim();
+    return false;
+  }
+  if (p.type === 'message' && p.role === 'user') {
+    const t = codexText(p.content).trim();
+    if (t && !cx.job && !CODEX_INJECTED.test(t)) cx.job = t;
+    return false;
+  }
+  cx.verbs += codexVerbs(p);
+  return false;
+}
+
 // Walk the transcript from its end back to the turn's prompt. Returns
 // { verbs, job } — the page verbs run since the prompt, and the prompt's text.
 function scan(file) {
@@ -58,6 +103,7 @@ function scan(file) {
   try {
     const size = fs.fstatSync(fd).size;
     let pos = size, carry = '', read = 0, verbs = 0;
+    const cx = { verbs: 0, job: '' };
     while (pos > 0 && read < TAIL_CAP) {
       const len = Math.min(CHUNK, pos);
       pos -= len; read += len;
@@ -69,11 +115,12 @@ function scan(file) {
         if (!lines[i]) continue;
         let e; try { e = JSON.parse(lines[i]); } catch { continue; }
         if (isPrompt(e)) return { verbs, job: text(e.message.content).trim() };
+        if (isCodex(e)) { if (codexStep(e, cx)) return { verbs: verbs + cx.verbs, job: cx.job }; continue; }
         verbs += pageVerbs(e);
       }
     }
-    if (carry) { try { const e = JSON.parse(carry); if (isPrompt(e)) return { verbs, job: text(e.message.content).trim() }; verbs += pageVerbs(e); } catch {} }
-    return { verbs, job: '' };
+    if (carry) { try { const e = JSON.parse(carry); if (isPrompt(e)) return { verbs, job: text(e.message.content).trim() }; if (isCodex(e)) codexStep(e, cx); else verbs += pageVerbs(e); } catch {} }
+    return { verbs: verbs + cx.verbs, job: cx.job };
   } finally { fs.closeSync(fd); }
 }
 
@@ -104,7 +151,7 @@ function check(input, env) {
   return { decision: 'block', reason: reason(job) };
 }
 
-module.exports = { check, scan, reason, isPrompt, PAGE_VERB };
+module.exports = { check, scan, reason, isPrompt, PAGE_VERB, CODEX_PAGE_VERB };
 
 if (require.main === module) {
   let buf = '';

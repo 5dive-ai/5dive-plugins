@@ -26,7 +26,7 @@ site is in input mode: `read`, `tree` or `run` refused "INPUT mode" means use th
    `paste{value}` or `paste{path}` (puts text in whole, through the clipboard: use it for code,
    a long text or anything with quotes, because a code editor changes text typed key by key),
    `scroll{dy}` (wheel notches, + is down), `goto{url}` (typed into the address bar),
-   `wait{ms}`, `upload{x,y,path}` (clicks the upload control at x,y, types the file's absolute
+   `wait{ms}` (at most 30000 ms; for a longer settle add a second `wait`), `upload{x,y,path}` (clicks the upload control at x,y, types the file's absolute
    path into the browser's file chooser and checks it closed; if the chooser will not take it,
    the file is dropped on x,y instead), `drop{x,y,path}` (drags the file onto x,y: a drop area
    or the upload control, no chooser). Then read the `page.png` it wrote before the next act. A click that opens a new
@@ -41,7 +41,11 @@ site is in input mode: `read`, `tree` or `run` refused "INPUT mode" means use th
 4. **Say what a step does when it matters.** Nothing here can read a button's label, so a step
    that pays, publishes, sends or deletes must carry `"kind":"pay"` (or `publish`, `send`,
    `delete`). The owner's policy applies to what you declare: a kind they set to `ask` (pay, by
-   default) stops with exit 73 before anything runs. Never leave the kind off to get past that.
+   default) stops with exit 73 before anything runs. Never leave the kind off to get past that:
+   with pay on `ask`, a page whose title or address reads as a payment page (checkout,
+   payment, billing, top up…) stops every click, Enter and Space on it, labeled or not (exit
+   73). Fill its fields with Tab and typing; the owner presses Pay (handoff). A saved login
+   goes in right after the click into its field, in the same act, and only on its own site.
    An undeclared purchase is still a purchase.
 
 **Clear sign-in checks yourself first** (DIVE-7881): a code from the site's mail (open the

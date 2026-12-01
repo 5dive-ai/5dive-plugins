@@ -59,6 +59,9 @@ unset XDG_CONFIG_HOME
 PROG="5dive browser"
 STATE_DIR="${STATE_DIR:-/var/lib/5dive}"
 PROFILE_ROOT="${FIVEDIVE_BROWSER_PROFILE_ROOT:-$STATE_DIR/browser-profiles}"
+# How many days a read's files are kept before the next read deletes them
+# (DIVE-9706). 0 keeps them forever.
+READ_ARTIFACT_DAYS="${FIVEDIVE_BROWSER_ARTIFACT_DAYS:-7}"
 SETUP_CMD="sudo 5dive browser setup"
 
 # ---------------------------------------------------------- the BOX store (DIVE-4664)
@@ -390,6 +393,14 @@ usage() {
                                       #   --client is the viewer page's size: a phone gets the window
                                       #   narrowed to it for the view (fit=), a desktop nothing
   5dive browser viewer-revoke <site>  # kill the view; the browser stays logged in
+  5dive browser viewer <site> --watch --bind=<session> [--ttl=600] [--seat=<seat>]
+                                      # a WATCH-ONLY link (DIVE-9527): frames, no input. It never
+                                      #   takes the lease, moves a tab or resizes the window, so the
+                                      #   agent driving it carries on. viewer-redeem/-revoke take
+                                      #   --watch too; --seat (root only, with or without --watch)
+                                      #   reaches another seat's browser.
+  5dive browser driver [--json]       # which browser on this box is open and who is using it now
+                                      #   (an agent, a person, or nobody). Read-only.
   5dive browser connect-request <site> [--reason=<why>]
                                       # ask your paired owner, over Telegram, to log in:
                                       # they get a "Connect <site>" button, their tap opens
@@ -487,9 +498,10 @@ usage() {
                                       # execute an adapter action, deterministically,
                                       # inside the logged-in profile. The verdict is an
                                       # out-of-band re-read of the artifact, never the
-                                      # executor's exit status. An action with
-                                      # `guard: true` stops before a send (exit 73) like
-                                      # act; re-run it with --approved-id=<id>.
+                                      # executor's exit status. An action stops before
+                                      # a step the owner's policy asks for (exit 73)
+                                      # like act, unless it says `guard: false`;
+                                      # re-run it with --approved-id=<id>.
   5dive browser shot <site> <url> [--out=<png>] [--dom=<file>] [--size=WxH|--full]
                                       # render a page INSIDE the logged-in profile:
                                       # a PNG (and the DOM) of what you would see.
@@ -787,7 +799,11 @@ _broker_ready() {  # _broker_ready <site> <profile-dir>
   # the login view), so the seat starts it as the owner rather than asking.
   local why
   if why=$(_broker_wake "$1") && _daemon_live "$2"; then
-    printf '%s: %s was not being served; started the box browser for it as %s.\n' "$PROG" "$1" "$_SITE_OWNER" >&2
+    if [[ "$why" == restarted ]]; then
+      printf '%s: the %s browser was up but not answering; restarted it as %s.\n' "$PROG" "$1" "$_SITE_OWNER" >&2
+    else
+      printf '%s: %s was not being served; started the box browser for it as %s.\n' "$PROG" "$1" "$_SITE_OWNER" >&2
+    fi
     return 0
   fi
   # DIVE-8331: the two states root can name get their own words, not the advice
@@ -800,6 +816,7 @@ _broker_ready() {  # _broker_ready <site> <profile-dir>
   die "$E_UNAVAILABLE" "$1 is logged in on this box under the '$_SITE_OWNER' seat, but nothing is serving that session right now, and starting it for '$(_seat)' did not work: $why
 '$(_seat)' cannot open the profile directly: it is mode 0700 to $_SITE_OWNER, which is what stops any seat here from replaying somebody else's login. A brokered seat acts THROUGH the running browser or not at all.
 Start one from here:  sudo 5dive browser serve $1
+If that answers 'already serving' and this still fails, the browser is up but not answering; restart it:  5dive browser serve $1 --restart
 (root re-execs that as '$_SITE_OWNER', which owns the session, so it does NOT need \`sudo -u\` — the admin grant on this box is enough. A seat without that grant asks the owner:  sudo -u $_SITE_OWNER 5dive browser serve $1)
 If that starts but says 'no warm session', this box has no playwright-core, so there is no daemon to broker through and only $_SITE_OWNER can use the profile:  npm install --prefix $(cd "$_SELF_DIR/.." && pwd)"
 }
@@ -877,7 +894,12 @@ _broker_wake() {  # <site> [start|switch|restart]
   else
     err=$(printf '%s\0%s\0' "$1" "$2" | "${WAKE_PRIV[@]}" 2>&1 >/dev/null) || rc=$?
   fi
-  (( rc == 0 )) && return 0
+  if (( rc == 0 )); then
+    # DIVE-9700: root restarted a browser that was up but not answering. Said on
+    # stdout so the caller's line is true; every caller ignores it on success.
+    [[ "$err" == *"its session does not answer; restarting it"* ]] && echo restarted
+    return 0
+  fi
   if [[ "${WAKE_PRIV[0]}" == sudo ]] && ! sudo -n -l /usr/local/bin/5dive browser _serve-offered >/dev/null 2>&1; then
     echo "this seat has no grant to start the box's browsers. The owner installs it once with:  $SETUP_CMD"
     return 1
@@ -918,7 +940,13 @@ cmd_serve_offered() {
   # owner-side serve refuses a switch or restart under a person or another call.
   local -a how=(--no-switch)
   case "$mode" in switch) how=(--switch) ;; restart) how=(--restart) ;; esac
-  if ! _daemon_live "$_SITE_DIR"; then
+  # DIVE-9700: a browser that is up but does not answer is restarted, not met
+  # with "already serving" (which left the caller a dead end, exit 69).
+  local live=1; _daemon_live "$_SITE_DIR" || live=0
+  if (( ! live )) && [[ "$mode" == start ]] && _serve_offered_hung; then
+    printf '%s: the %s browser is up but its session does not answer; restarting it for %s.\n' "$PROG" "$site" "$caller" >&2
+    how=(--restart)
+  elif (( ! live )); then
     local why; why=$(_serve_floor_refusal) || die "$E_UNAVAILABLE" "$why"
   elif [[ "$mode" == start ]]; then
     printf '%s is already being served\n' "$site"; return 0
@@ -943,6 +971,33 @@ cmd_serve_offered() {
   (( rc == 0 )) || return "$rc"
   _serve_offered_cold "$site"
 }
+
+# >>> DIVE-9700 A HUNG SESSION DAEMON IS RESTARTED, NOT "ALREADY SERVING"
+#
+# Box report 1790 (2026-12-01): the daemon's process was alive and its socket
+# file was there, but nothing answered on it. The owner-side liveness check is
+# "pid alive + socket exists", so `serve <site> --no-switch` answered "already
+# serving" and exited 0, and every brokered verb died 69 "no browser answers on
+# its socket" until a person found `serve --restart`. Root reads the owner's
+# pidfile and pings the daemon's OWN socket (not the caller's rendezvous link,
+# which can be missing for other reasons), so "hung" here is measured, not
+# guessed. Never a person's window: a sign-in serve has no daemon and is not
+# matched, and a live viewer is refused outright. A held call is refused by the
+# restart path itself (_serve_busy), with its own words.
+_serve_offered_hung() {  # _SITE_DIR is the owner's profile; 0 = up, not answering
+  _serve_running "$_SITE_DIR" >/dev/null || return 1
+  local pf dp sk bin; pf="$(_serve_pidfile "$_SITE_DIR")"
+  [[ "$(_kv "$pf" login)" == 1 ]] && return 1
+  dp=$(_kv "$pf" daemon_pid); [[ -n "$dp" ]] || return 1
+  _viewer_live "$_SITE_DIR" && return 1
+  bin="$(_daemon_bin)"; [[ -x "$bin" ]] || return 1
+  sk=$(_kv "$pf" sock); [[ -n "$sk" ]] || sk="$_SITE_DIR/.5dive-session.sock"
+  if [[ -S "$sk" ]] && timeout "${FIVEDIVE_BROWSER_HUNG_PING_S:-15}" "$bin" call "$sk" <<<'{"op":"ping"}' >/dev/null 2>&1; then
+    return 1
+  fi
+  return 0
+}
+# <<< DIVE-9700
 
 # >>> DIVE-8331 SAY WHY THE START LEFT NO WARM SESSION
 #
@@ -1170,6 +1225,28 @@ EOF
 _root_drop_target() {  # _root_drop_target <calling-seat> <argv...> -> the seat to become
   local caller="$1"; shift
   local site="" stop=0 a
+  # DIVE-9621: the dashboard's watch calls (shelld, SUDO_USER = the box seat).
+  # `driver` reads EVERY seat's store, and the store's root is root:root 0711, so
+  # only root can list it: dropped to the box seat, it saw no browser at all and
+  # every Watch browser answered running:false. "root" here means: do not drop.
+  # `--seat=<s>` on a viewer verb reaches that seat's browser, and its profile is
+  # 0700 that seat's, so root becomes THAT seat (as the box seat, _watch_seat
+  # refused it: "only root may watch another seat's browser"). Both are the box
+  # seat's only: any other sudo caller keeps dropping to itself, as before.
+  if [[ "$caller" == "$BOX_SEAT" ]]; then
+    case "${1:-}" in
+      driver) printf 'root\n'; return 0 ;;
+      viewer|viewer-redeem|viewer-revoke)
+        for a in "${@:2}"; do
+          case "$a" in
+            --seat=*) a="${a#--seat=}"
+              if [[ "$a" =~ ^[a-z_][a-z0-9_-]{0,31}$ && "$a" != root ]]; then
+                printf '%s\n' "$a"; return 0
+              fi ;;
+          esac
+        done ;;
+    esac
+  fi
   if [[ "${1:-}" == serve ]]; then
     for a in "${@:2}"; do
       case "$a" in
@@ -4616,14 +4693,28 @@ cmd_run() {
   # ARGUMENTS choose the recipient and the words (a mail) does. Then the executor
   # stops in front of the send exactly as it does for `act` (exit 73), and the
   # owner's yes is bound to this action with these arguments, once.
+  # DIVE-9520: GUARDED UNLESS THE RECIPE SAYS `guard: false`. Only google.com.json
+  # said true, so every other recipe's Pay or Post ran past the owner's policy; a
+  # reviewed file that truly must not stop says so in the file, where review sees it.
   local guard is_approved=false hash=""
-  guard=$(jq -r --arg a "$action" '.actions[$a].guard == true' "$f")
+  guard=$(jq -r --arg a "$action" '.actions[$a].guard != false' "$f")
+  # A recipe guarded only BY DEFAULT (no guard key) is held to the owner's own
+  # policy, not to the page-read escalation (DIVE-7972) that turns publish and
+  # send to ask after any page read: that layer is for steps the agent wrote or
+  # arguments that pick the recipient and words, and a recipe opts into it with
+  # `guard: true` (google.com.json). Without this, every existing publish recipe
+  # began asking whenever the seat had read any page in the last 30 minutes.
+  if [[ "$guard" == true ]] && [[ "$(jq -r --arg a "$action" '.actions[$a] | has("guard")' "$f")" != true ]]; then
+    _RUN_AK="$(_policy_allowed_base)"
+  else
+    _RUN_AK="$(_policy_allowed)"
+  fi
   if [[ "$guard" == true ]]; then
     hash="$(_act_hash "$site" "$(jq -c --arg a "$action" --argjson args "$args" '{run:$a, steps:.actions[$a].steps, args:$args}' "$f")")"
     if [[ -n "$approved" ]]; then
       local grc=0; _act_grant_ok "$approved" "$hash" || grc=$?
       case "$grc" in
-        0) is_approved=true ;;
+        0) is_approved=true; _ACT_BIND="$(_act_grant_bind "$approved")" ;;
         2) die "$E_NEEDS_OWNER" "approval $approved was given for a different run. An owner's yes covers exactly the action and arguments they were shown; ask again for these." ;;
         3) die "$E_NEEDS_OWNER" "approval $approved has expired (a yes lasts $((APPROVAL_TTL/60)) minutes). Ask again." ;;
         *) die "$E_NEEDS_OWNER" "approval $approved has not been given. The owner approves it with: sudo 5dive browser approve $approved" ;;
@@ -4724,9 +4815,9 @@ cmd_run() {
 
   local may=0; _retry_possible && may=1
   local plan; plan=$(jq -c --arg a "$action" --arg profile "$dir" --argjson args "$args" \
-      --argjson g "$guard" --argjson ap "$is_approved" --argjson ak "$(_policy_allowed)" \
-      --argjson gt "$(_gates_json "$site")" --argjson lj "$(_landing_json "$site" "$may")" \
-      '{profile: $profile, steps: .actions[$a].steps, args: $args, guard: $g, approved: $ap, allow_kinds: $ak} + $lj + $gt' "$f")
+      --argjson g "$guard" --argjson ap "$is_approved" --argjson ak "${_RUN_AK:-$(_policy_allowed)}" \
+      --argjson gt "$(_gates_json "$site")" --argjson lj "$(_landing_json "$site" "$may")" --argjson bd "${_ACT_BIND:-null}" \
+      '{profile: $profile, steps: .actions[$a].steps, args: $args, guard: $g, approved: $ap, approved_bind: $bd, allow_kinds: $ak} + $lj + $gt' "$f")
   # THE LEASE TRAVELS WITH THE PLAN, and it is what the executor re-checks before
   # every single step. Handing it over once and trusting the first check would be
   # a lease that protects keystroke one: the case it has to cover is a PERSON
@@ -4763,8 +4854,9 @@ _run_session_plan() {  # <adapter> <action> <args> <settle> <guard> <approved> <
   jq -nc --argjson steps "$(jq -c --arg a "$2" '.actions[$a].steps' "$1")" \
       --argjson args "$3" --argjson l "$(_daemon_lease_json)" \
       --argjson st "$(_settle_json "$4")" --argjson g "$5" --argjson ap "$6" \
-      --argjson ak "$(_policy_allowed)" --argjson gt "$(_gates_json "$7")" --argjson lj "$(_landing_json "$7" 0)" \
-      '{op:"plan", steps:$steps, args:$args, guard:$g, approved:$ap, allow_kinds:$ak} + $st + $l + $lj + $gt'
+      --argjson ak "${_RUN_AK:-$(_policy_allowed)}" --argjson gt "$(_gates_json "$7")" --argjson lj "$(_landing_json "$7" 0)" \
+      --argjson bd "${_ACT_BIND:-null}" \
+      '{op:"plan", steps:$steps, args:$args, guard:$g, approved:$ap, approved_bind:$bd, allow_kinds:$ak} + $st + $l + $lj + $gt'
 }
 
 # WHAT FOLLOWS EITHER EXECUTOR, in one place for the reason _run_verify is one
@@ -5308,7 +5400,10 @@ PROPOSE_RETRY_S="${FIVEDIVE_BROWSER_PROPOSE_RETRY_S:-21600}"
 DRIFT_EVERY_S="${FIVEDIVE_BROWSER_DRIFT_EVERY_S:-86400}"
 # reflex login-marker's own title test (a challenge interstitial can carry none
 # of the body tokens: reddit's "Prove your humanity").
-CHALLENGE_TITLE_MARKER='(captcha|prove your humanity|are you a robot|just a moment|verify you are human|access denied|attention required)'
+CHALLENGE_TITLE_MARKER='(captcha|prove your humanity|are you a robot|just a moment|verify you are human|attention required)'
+# DIVE-9520: "Access Denied" is the site refusing this browser, not a check to
+# clear: the agent tried to tick a box that was not there. It is a stop.
+REFUSED_TITLE_MARKER='access denied'
 
 _pending_dir() { printf '%s\n' "$PROFILE_ROOT/${1:-$(_seat)}/$PENDING_SEAT_SUBDIR"; }
 _adapter_write_dir() {  # <seat> — where approve writes; the first place the probe reads
@@ -5344,6 +5439,11 @@ _challenge_hint() {  # <html> <landed url> [<asked url>] [<ms waited on it>] [<p
   [[ -n "$u" ]] || u="${3:-}"
   [[ -s "$f" ]] || return 0
   title="$(_render_title "$f")"
+  if [[ -n "${REFUSED_TITLE_MARKER:-}" ]] && grep -qiE "$REFUSED_TITLE_MARKER" <<<"$title"; then
+    printf '%s: STOP — the site refused this browser ("%s"). This is not a robot check: there is nothing on it to clear, and a handoff will not help. Do not retry it in a loop; use another source for this page, or try again later.\n' \
+      "$PROG" "$(cut -c1-80 <<<"$title")" >&2
+    return 0
+  fi
   grep -qiE "$CHALLENGE_TITLE_MARKER" <<<"$title" || return 0
   host="${u#*://}"; host="${host%%/*}"; host="${host%%\?*}"; host="${host##*@}"; host="${host%%:*}"; host="${host,,}"
   [[ -n "$host" && "$host" != "$u" ]] || host="<site>"
@@ -6339,6 +6439,7 @@ cmd_serve() {
     # dead -timeout — a link that says yes and shows nothing.
     _viewer_revoke_file "$dir" revoked
     _viewer_stop "$dir"
+    _watch_revoke_file "$dir" revoked; _watch_stop "$dir"
     local f; f="$(_serve_pidfile "$dir")"
     local xpid cpid dpid; xpid=$(_kv "$f" xvfb_pid); cpid=$(_kv "$f" chrome_pid); dpid=$(_kv "$f" daemon_pid)
     # A LOGIN VIEW'S COOKIES ARE ON DISK ONLY AFTER CHROME'S NEXT COMMIT (DIVE-5286).
@@ -6937,11 +7038,13 @@ _viewer_unfit() {
 # A ticket is minted, printed ONCE, and never recoverable. The file holds the
 # HASH; if this box is later read by anyone, there is no viewer URL in it.
 cmd_viewer() {
-  local site="" ttl="$VIEWER_TTL_DEFAULT" bind=""
+  local site="" ttl="$VIEWER_TTL_DEFAULT" bind="" watch=0 wseat=""
   while (($#)); do
     case "$1" in
       --ttl=*)  ttl="${1#*=}" ;;
       --bind=*) bind="${1#*=}" ;;
+      --watch)  watch=1 ;;
+      --seat=*) wseat="${1#*=}" ;;
       -h|--help) usage; return 0 ;;
       -*) die "$E_USAGE" "unknown flag: $1" ;;
       *) site="$1" ;;
@@ -6958,6 +7061,8 @@ cmd_viewer() {
   [[ "$ttl" =~ ^[0-9]+$ ]] || die "$E_USAGE" "--ttl is seconds"
   (( ttl >= VIEWER_TTL_MIN )) || die "$E_USAGE" "--ttl below ${VIEWER_TTL_MIN}s is not long enough for a person to log in"
   (( ttl <= VIEWER_TTL_MAX )) || die "$E_USAGE" "--ttl above ${VIEWER_TTL_MAX}s: this is a re-auth window, not a session. The browser persists; the VIEW does not."
+  _watch_seat "$wseat" "$watch"
+  if (( watch )); then _watch_mint "$site" "$ttl" "$bind"; return; fi
 
   _open_site "$site" --no-broker viewer "a viewer hands that browser to a PERSON, and the link is minted by the seat that owns it."
   local dir="$_SITE_DIR"
@@ -7068,11 +7173,13 @@ cmd_viewer() {
 # The relay calls this before it bridges a websocket; if this exits non-zero the
 # relay must serve nothing.
 cmd_viewer_redeem() {
-  local site="" session="" nonce_from_argv=0 client=""
+  local site="" session="" nonce_from_argv=0 client="" watch=0 wseat=""
   while (($#)); do
     case "$1" in
       --session=*) session="${1#*=}" ;;
       --client=*)  client="${1#*=}" ;;
+      --watch)     watch=1 ;;
+      --seat=*)    wseat="${1#*=}" ;;
       --nonce=-)   : ;;                 # the only accepted form: read from stdin
       --nonce=*)   nonce_from_argv=1 ;;
       -h|--help) usage; return 0 ;;
@@ -7088,6 +7195,8 @@ cmd_viewer_redeem() {
   _valid_site "$site" || die "$E_USAGE" "'$site' is not a usable profile name"
   [[ -n "$session" ]] || die "$E_USAGE" "--session=<id> is required: a ticket is bound to the session that asked for it"
   [[ -z "$client" || "$client" =~ ^[0-9]{1,4}x[0-9]{1,4}$ ]] || die "$E_USAGE" "--client=$client: expected <width>x<height> in CSS pixels, e.g. --client=390x700"
+  _watch_seat "$wseat" "$watch"
+  if (( watch )); then _watch_redeem "$site" "$session"; return; fi
 
   _open_site "$site" --no-broker viewer "the viewer is minted and revoked by the seat that owns it."
   local dir="$_SITE_DIR"
@@ -7198,8 +7307,24 @@ _viewer_revoke_file() {
 }
 
 cmd_viewer_revoke() {
-  local site="${1:-}"
-  [[ -n "$site" ]] || die "$E_USAGE" "usage: 5dive browser viewer-revoke <site>"
+  local site="" watch=0 wseat=""
+  while (($#)); do
+    case "$1" in
+      --watch)  watch=1 ;;
+      --seat=*) wseat="${1#*=}" ;;
+      -*) die "$E_USAGE" "unknown flag: $1" ;;
+      *) site="$1" ;;
+    esac; shift
+  done
+  [[ -n "$site" ]] || die "$E_USAGE" "usage: 5dive browser viewer-revoke <site> [--watch]"
+  _watch_seat "$wseat" "$watch"
+  if (( watch )); then
+    _valid_site "$site" || die "$E_USAGE" "'$site' is not a usable profile name"
+    _open_site "$site" --no-broker viewer "the viewer is minted and revoked by the seat that owns it."
+    _watch_revoke_file "$_SITE_DIR" revoked; _watch_stop "$_SITE_DIR"
+    printf 'watch view for %s closed. The browser and whoever is using it carry on.\n' "$site"
+    return 0
+  fi
   _valid_site "$site" || die "$E_USAGE" "'$site' is not a usable profile name"
   _open_site "$site" --no-broker viewer "the viewer is minted and revoked by the seat that owns it."
   local dir="$_SITE_DIR"
@@ -7207,6 +7332,187 @@ cmd_viewer_revoke() {
   _viewer_stop "$dir"
   rm -f "$dir/.5dive-viewer.pw"
   printf 'viewer for %s revoked. The browser keeps running and stays logged in.\n' "$site"
+}
+
+# ============================================== watch, and who is driving (DIVE-9527)
+#
+# WATCHING IS NOT TAKING. The viewer above hands a person the KEYBOARD, so its
+# redeem preempts the lease (DIVE-4588), re-serves a daemon's window plain, moves
+# the site's tab to the front and resizes the window for a phone. Every one of
+# those stops or disturbs an agent mid-task — right for a sign-in, wrong for an
+# owner who only wants to see what their agent is doing (lodar, 11-29: "Watch an
+# agent's browser from its chat, with Take over").
+#
+# So a watch is its own ticket on its own files, and its redeem does none of
+# those four things. x11vnc runs -viewonly: the server drops every key and
+# pointer event a client sends, so a watch page that tried to type could not.
+# It runs on a SECOND x11vnc against the same display, so a watch and a take-over
+# view live side by side and neither revokes the other. Take over is the plain
+# viewer above, unchanged; Done is its viewer-revoke, which ends the person's
+# lease (anchored to that x11vnc) so the agent's next step gets the browser back.
+_watch_ticket()  { echo "$1/.5dive-watch.ticket"; }
+_watch_pidfile() { echo "$1/.5dive-watch"; }
+_watch_pwfile()  { echo "$1/.5dive-watch.pw"; }
+
+# --seat is root's way to another seat's browser (an agent's own public profile
+# lives under that agent's seat, not the box seat), for a watch and for the
+# Take over that follows it. A seat may only name itself.
+_watch_seat() {  # _watch_seat <seat> <watch>
+  [[ -n "$1" ]] || return 0
+  [[ "$1" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "$E_USAGE" "--seat=$1 is not a seat name"
+  if [[ $EUID -ne 0 && "$1" != "$(_seat)" ]]; then
+    die "$E_PERM" "only root may watch another seat's browser"
+  fi
+  export FIVEDIVE_BROWSER_SEAT="$1"
+}
+
+_watch_stop() {
+  local dir="$1" f p; f="$(_watch_pidfile "$dir")"
+  for p in $(_kv "$f" vnc_pid) $(_kv "$f" ws_pid); do kill "$p" 2>/dev/null; done
+  rm -f "$f" "$(_watch_pwfile "$dir")"
+}
+
+_watch_revoke_file() {
+  local dir="$1" newstate="$2" tf; tf="$(_watch_ticket "$dir")"
+  [[ -f "$tf" ]] || return 0
+  ( umask 077; sed "s/^state=.*/state=$newstate/" "$tf" > "$tf.$$" ) && mv -f "$tf.$$" "$tf"
+  chmod 600 "$tf" 2>/dev/null || true
+}
+
+_watch_live() {
+  local p; p=$(_kv "$(_watch_pidfile "$1")" vnc_pid)
+  [[ -n "$p" ]] && kill -0 "$p" 2>/dev/null
+}
+
+_watch_mint() {  # _watch_mint <site> <ttl> <bind>
+  local site="$1" ttl="$2" bind="$3"
+  _open_site "$site" --no-broker viewer "a watch link shows that browser to a person, and it is minted by the seat that owns it."
+  local dir="$_SITE_DIR" disp
+  # NOTHING RUNNING IS AN ANSWER, not a fault: say it plainly and start nothing.
+  # Starting a browser so there is something to watch would be the opposite of
+  # watching.
+  disp=$(_serve_running "$dir") || die "$E_UNAVAILABLE" "nothing to watch: no browser is open for $site right now."
+  _viewer_requires
+  _watch_revoke_file "$dir" replaced
+  _watch_stop "$dir"
+
+  local port vncport nonce hash vncpw pwfile
+  port=$(_free_port 6180) || die "$E_UNAVAILABLE" "no free loopback port for the watch bridge"
+  vncport=$(_free_port 5950) || die "$E_UNAVAILABLE" "no free loopback port for the watch display server"
+  nonce=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  hash=$(printf '%s' "$nonce" | sha256sum | cut -d' ' -f1)
+  vncpw=$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  pwfile="$(_watch_pwfile "$dir")"
+  ( umask 077; printf '%s\n' "$vncpw" > "$pwfile" )
+
+  # Same rules as the take-over viewer (loopback only, one client, -timeout is
+  # the ticket's TTL from one clock origin) plus -viewonly, which is the whole
+  # difference: input from the watcher never reaches the display.
+  local clock0; clock0=$(date -u +%s)
+  _tmp_exec x11vnc -display ":$disp" -localhost -once -viewonly -shared -rfbport "$vncport" \
+         -timeout "$ttl" -passwdfile "$pwfile" >/dev/null 2>&1 &
+  local vncpid=$!
+  _tmp_exec websockify "127.0.0.1:$port" "127.0.0.1:$vncport" >/dev/null 2>&1 &
+  local wspid=$!
+  ( umask 077; printf 'vnc_pid=%s\nws_pid=%s\nport=%s\nvnc_port=%s\n' "$vncpid" "$wspid" "$port" "$vncport" > "$(_watch_pidfile "$dir")" )
+  if ! _wait_listening "$vncport" "$vncpid" || ! _wait_listening "$port" "$wspid"; then
+    _watch_stop "$dir"
+    die "$E_UNAVAILABLE" "the watch view for $site never started listening within ${VIEWER_BRIDGE_WAIT_S}s. No link was issued; the browser and whoever is using it are untouched."
+  fi
+  local expires=$(( clock0 + ttl ))
+  ( umask 077; printf 'hash=%s\nexpires_at=%s\nbind=%s\nstate=open\nminted_at=%s\nport=%s\n' \
+      "$hash" "$expires" "$bind" "$clock0" "$port" > "$(_watch_ticket "$dir")" )
+  chmod 600 "$(_watch_ticket "$dir")"
+  printf '/browser/viewer/watch/%s/%s\n' "$site" "$nonce"
+  printf 'watch-only, one-time, expires %s, bound to session %s.\n' \
+    "$(date -u -d "@$expires" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "in ${ttl}s")" "$bind" >&2
+}
+
+# The take-over redeem's checks in the same order (single use first, expiry,
+# binding, nonce, credential before consuming) and NONE of its side effects:
+# no lease, no admitted mark, no window fit, no tab brought forward.
+_watch_redeem() {  # _watch_redeem <site> <session>
+  local site="$1" session="$2"
+  _open_site "$site" --no-broker viewer "the viewer is minted and revoked by the seat that owns it."
+  local dir="$_SITE_DIR" tf; tf="$(_watch_ticket "$dir")"
+  [[ -f "$tf" ]] || die "$E_PERM" "no watch ticket for $site"
+  local presented; IFS= read -r presented || true
+  [[ -n "$presented" ]] || die "$E_PERM" "no nonce on stdin"
+  local state hash expires bind port
+  state=$(_kv "$tf" state); hash=$(_kv "$tf" hash)
+  expires=$(_kv "$tf" expires_at); bind=$(_kv "$tf" bind); port=$(_kv "$tf" port)
+  [[ "$state" == open ]] || die "$E_PERM" "that watch link has already been used (state: $state)."
+  (( $(date -u +%s) < expires )) || { _watch_revoke_file "$dir" expired; _watch_stop "$dir"; die "$E_PERM" "that watch link expired."; }
+  [[ "$session" == "$bind" ]] || die "$E_PERM" "that watch link was issued to a different session."
+  local got; got=$(printf '%s' "$presented" | sha256sum | cut -d' ' -f1)
+  [[ "$got" == "$hash" ]] || die "$E_PERM" "that watch link is not valid for $site."
+  local pwfile vncpw=""; pwfile="$(_watch_pwfile "$dir")"
+  [[ -f "$pwfile" ]] || die "$E_UNAVAILABLE" "the watch view for $site is no longer running. The ticket was NOT spent."
+  IFS= read -r vncpw < "$pwfile"
+  [[ -n "$vncpw" ]] || die "$E_UNAVAILABLE" "the watch view for $site has no usable credential. The ticket was NOT spent."
+  _watch_revoke_file "$dir" consumed
+  printf 'target=127.0.0.1:%s\npassword=%s\nmode=watch\n' "$port" "$vncpw"
+}
+
+# WHO IS DRIVING (DIVE-9527). One read over every seat's store (root sees them
+# all; a seat sees its own), so the owner's watch screen can say "olivia is
+# using it" / "nobody is using it" / "no browser is open". The lease is the
+# answer: on_behalf_of is the kernel's attribution (SO_PEERCRED, DIVE-4664), and
+# kind=human is a person at a take-over view. A group's sites share one
+# directory, so each browser is counted once, under the site it is open on.
+# The pick, when there are several: one being driven, else the newest open.
+cmd_driver() {
+  local json=0
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
+  while (($#)); do
+    case "$1" in
+      --json) json=1 ;;
+      -h|--help) usage; return 0 ;;
+      *) die "$E_USAGE" "usage: 5dive browser driver [--json]" ;;
+    esac; shift
+  done
+  local d real seat site disp m kind who purpose started rows="" seen=" "
+  # The store's root is root:root 0711 on a box: root lists every seat, a seat
+  # cannot list it at all, so a bare */*/ glob matched NOTHING for a seat and it
+  # was told "no browser is open" beside its own (DIVE-9621). A seat reads its
+  # own directory by name, which the 0711 lets it reach.
+  local -a dirs
+  if [[ -r "$PROFILE_ROOT" ]]; then dirs=("$PROFILE_ROOT"/*/*/)
+  else dirs=("$PROFILE_ROOT/$(_seat)"/*/); fi
+  for d in "${dirs[@]}"; do
+    [[ -d "$d" ]] || continue
+    real=$(readlink -f "$d" 2>/dev/null) || continue
+    [[ "$seen" == *" $real "* ]] && continue
+    disp=$(_serve_running "$real" 2>/dev/null) || continue
+    seen+="$real "
+    seat=$(basename "$(dirname "${d%/}")")
+    site=$(_kv "$(_serve_pidfile "$real")" site); [[ -n "$site" ]] || site=$(basename "${d%/}")
+    started=$(_kv "$(_serve_pidfile "$real")" started_at); [[ "$started" =~ ^[0-9]+$ ]] || started=0
+    kind="" who="" purpose=""
+    if _lease_live "$real"; then
+      m="$(_lease_meta "$real")"
+      kind=$(_kv "$m" kind); who=$(_kv "$m" on_behalf_of); purpose=$(_kv "$m" purpose)
+      [[ "$kind" == human ]] && kind=person || kind=agent
+    fi
+    rows+=$(jq -nc --arg site "$site" --arg seat "$seat" --arg kind "$kind" --arg who "$who" \
+      --arg purpose "$purpose" --argjson started "$started" --argjson watching "$(_watch_live "$real" && echo true || echo false)" \
+      '{site:$site, seat:$seat, started_at:$started, watching:$watching,
+        driver:(if $kind == "" then null else {kind:$kind, seat:$who, purpose:$purpose} end)}')$'\n'
+  done
+  local out
+  out=$(printf '%s' "$rows" | jq -sc '
+    (map(select(.driver != null)) | sort_by(-.started_at) | .[0]) as $driven
+    | (sort_by(-.started_at) | .[0]) as $newest
+    | ($driven // $newest) as $pick
+    | if $pick == null then {running:false, site:null, seat:null, driver:null, browsers:[]}
+      else {running:true, site:$pick.site, seat:$pick.seat, driver:$pick.driver, browsers:.} end')
+  if (( json )); then printf '%s\n' "$out"; return 0; fi
+  jq -r '
+    def name: sub("^agent-"; "");
+    if .running | not then "no browser is open on this box"
+    elif .driver == null then "nobody is using the \(.site) browser"
+    elif .driver.kind == "person" then "a person is using the \(.site) browser"
+    else "\(.driver.seat | name) is using the \(.site) browser" end' <<<"$out"
 }
 
 # ======================================================= shot (DIVE-4488)
@@ -7684,12 +7990,38 @@ _shot_default_out() {  # _shot_default_out <site> <stamp>
     chmod 00700 "$base"
   fi
   (umask 077; mkdir -p -- "$base/shots") || die "$E_UNAVAILABLE" "$PWD is not writable and neither is $base/shots — pass --out=<a png path you can write>"
+  _prune_read_artifacts "$base"
   printf '%s: %s is not writable by %s; the screenshot goes to %s/shots\n' "$PROG" "$PWD" "$(_seat)" "$base" >&2
   printf '%s/shots/%s-%s.png\n' "$base" "$1" "$2"
 }
 _shot_out_writable() {  # _shot_out_writable <png-path>
   local d; d="$(dirname "$1")"
   [[ -w "$d" ]] || die "$E_USAGE" "cannot write into $d (permission denied for $(_seat)), so no screenshot can be saved there. Pass --out=<a png path you can write>."
+}
+
+# READ FILES ARE DELETED AFTER READ_ARTIFACT_DAYS (DIVE-9706). Every read,
+# snapshot and default screenshot leaves files under the seat's .read-artifacts,
+# and nothing deleted them: a customer box reached 99% disk with 3.9 GB of them,
+# 2.8 GB older than a week. Each new artifact directory prunes on the way in.
+# Kept: the directory just made, anything under a dot name (.delta baselines),
+# and any entry holding downloads/ (a file the agent asked for). Links are never
+# followed or deleted through, and nothing outside <base> is touched.
+_prune_read_artifacts() {  # _prune_read_artifacts <base> [<keep-dir>]
+  local base="$1" keep="${2:-}" days="$READ_ARTIFACT_DAYS" e
+  [[ "$days" =~ ^[0-9]+$ ]] && (( days > 0 )) || return 0
+  [[ -d "$base" && ! -L "$base" ]] || return 0
+  local mins=$(( days * 1440 ))
+  while IFS= read -r -d '' e; do
+    [[ -n "$keep" && "$e" == "$keep" ]] && continue
+    [[ -L "$e" || -e "$e/downloads" || -L "$e/downloads" ]] && continue
+    rm -rf --one-file-system -- "$e" 2>/dev/null || true
+  done < <(find "$base" -mindepth 1 -maxdepth 1 -type d ! -name '.*' ! -name shots \
+             -mmin +"$mins" -print0 2>/dev/null)
+  if [[ -d "$base/shots" && ! -L "$base/shots" ]]; then
+    find "$base/shots" -mindepth 1 -maxdepth 1 -type f -name '*.png' -mmin +"$mins" \
+      -delete 2>/dev/null || true
+  fi
+  return 0
 }
 
 _read_output_dir() { # _read_output_dir <site> <explicit-or-empty> <profile-dir>
@@ -7709,6 +8041,7 @@ _read_output_dir() { # _read_output_dir <site> <explicit-or-empty> <profile-dir>
     _audit "$base" 700
     out="$(mktemp -d "$base/${site}.XXXXXXXX")" || die "$E_UNAVAILABLE" "cannot create a private artifact directory under $base"
     made=1
+    _prune_read_artifacts "$base" "$out"
   fi
 
   # `--out` is evidence, never browser state. Resolve symlinks before comparing:
@@ -8873,6 +9206,10 @@ _policy_json() {
     '$d | with_entries(.value = (if $c[.key] == "ask" or $c[.key] == "allow" or $c[.key] == "always" then $c[.key] else $d[.key] end))'
 }
 _policy_allowed() { _policy_effective | jq -c '[to_entries[] | select(.value == "allow" or .value == "always") | .key]'; }
+# The owner's policy alone, without the page-read escalation: what a run recipe
+# guarded only by default is held to (DIVE-9520). Kept apart from the line above,
+# which T7972e's mutant matches byte for byte.
+_policy_allowed_base() { _policy_json | jq -c '[to_entries[] | select(.value == "allow" or .value == "always") | .key]'; }
 # What an act is held to: the owner's policy, with publish and send turned to ask
 # when a page was read this turn (DIVE-7972, see _page_read_recent). The owner's
 # own view and the setter keep reading _policy_json, so this never gets written
@@ -8924,6 +9261,16 @@ _act_grant_ok() {  # _act_grant_ok <id> <hash> -> 0 if a live grant for exactly 
   return 0
 }
 
+# What a live grant was bound to beyond the steps (DIVE-9520): the step the owner
+# saw and its amount and payee, as JSON, or null (an old grant, or an ask that
+# showed neither). Read only after _act_grant_ok said the grant is the owner's.
+_ACT_BIND=null
+_act_grant_bind() {  # <id>
+  local d b; d="$(_approval_dir)" || { echo null; return 0; }
+  b=$(jq -c 'if (.bind | type) == "object" and (.bind.step | type) == "number" then .bind else null end' "$d/$1.granted" 2>/dev/null)
+  printf '%s\n' "${b:-null}"
+}
+
 # THE ASK — written down where `approve` finds it, and said to the agent. Shared
 # by `act` and by a guarded `run` (DIVE-4984). The executor's 5dive-needs-owner
 # line in <stderr-file> says which step stopped and why; <args> is the run's
@@ -8954,6 +9301,9 @@ _owner_ask() {  # <site> <hash> <steps-json> <stderr-file> <page> <screenshot> <
          > "$ad/$_ASK_ID.json" || _ASK_ID=""
   fi
   printf '%s: STOPPED before step %s — it would %s ("%s") on %s. That is the owner'"'"'s call, not the agent'"'"'s.\n' "$PROG" "$_ASK_STEP" "$verb" "$_ASK_LABEL" "$(_site_base "$site")" >&2
+  # DIVE-9520: an approved step whose page no longer shows what the owner said yes to.
+  local chg; chg=$(jq -r '.changed // ""' <<<"$why" 2>/dev/null)
+  [[ -n "$chg" ]] && printf '  The page changed since the owner said yes (%s), so that yes does not cover it. This is a new ask.\n' "$chg" >&2
   local what; what=": $pline"
   [[ -n "$pline" ]] || what=" — the page did not show what it will ${_ASK_CLS/publish/post}; see the screenshot"
   if [[ -n "$shot" ]]; then
@@ -9531,7 +9881,7 @@ cmd_act() {
   if [[ -n "$approved" ]]; then
     local grc=0; _act_grant_ok "$approved" "$hash" || grc=$?
     case "$grc" in
-      0) is_approved=true ;;
+      0) is_approved=true; _ACT_BIND="$(_act_grant_bind "$approved")" ;;
       2) die "$E_NEEDS_OWNER" "approval $approved was given for different steps. An owner's yes covers exactly what they were shown; ask again for these." ;;
       3) die "$E_NEEDS_OWNER" "approval $approved has expired (a yes lasts $((APPROVAL_TTL/60)) minutes). Ask again." ;;
       *) die "$E_NEEDS_OWNER" "approval $approved has not been given. The owner approves it with: sudo 5dive browser approve $approved" ;;
@@ -9593,8 +9943,8 @@ cmd_act() {
         --arg h "$stage/page.html" --arg m "$stage/after.json" --arg sh "$png" \
         --arg t "$stage/tree.json" --argjson r "$report" --argjson ak "$allow_kinds" \
         --argjson gt "$(_gates_json "$site")" --argjson lj "$(_landing_json "$site" "$may")" --arg dl "$stage/downloads" --argjson sm "$ACT_STEP_MS" \
-        --argjson ro "$_ACT_RO" \
-        '$sf[0] as $s | {profile:$p, steps:$s, args:{}, literal:true, guard:true, approved:$a, allow_kinds:$ak, step_ms:$sm,
+        --argjson ro "$_ACT_RO" --argjson bd "${_ACT_BIND:-null}" \
+        '$sf[0] as $s | {profile:$p, steps:$s, args:{}, literal:true, guard:true, approved:$a, approved_bind:$bd, allow_kinds:$ak, step_ms:$sm,
           report:(if $ro == 1 then {meta:$m, bare:true}
                   else ({html:$h, meta:$m, tree:$t, shot:(if $sh=="" then null else $sh end), downloads:$dl} + $r) end)} + $lj + $gt')
     FIVEDIVE_BROWSER_PROFILE="$_PG_DIR" FIVEDIVE_BROWSER_CHROME="$chrome" \
@@ -9873,8 +10223,8 @@ _act_session() {  # <site> <steps-file> <approved> <shot> <settle> <report> <all
   plan=$(jq -nc --slurpfile sf "$steps_file" --argjson a "$is_approved" --argjson sh "$shot" --argjson ro "${_ACT_RO:-0}" \
       --argjson l "$(_daemon_lease_json)" --argjson st "$(_settle_json "$settle")" --argjson r "$report" \
       --argjson ak "$allow_kinds" --argjson gt "$(_gates_json "$site")" --argjson lj "$(_landing_json "$site" 0)" --argjson stay "$_ACT_STAY" \
-      --argjson sm "$ACT_STEP_MS" --arg xs "$xs" \
-      '$sf[0] as $s | {op:"plan", steps:$s, args:{}, literal:true, guard:true, approved:$a, allow_kinds:$ak, stay:($stay==1), step_ms:$sm,
+      --argjson sm "$ACT_STEP_MS" --arg xs "$xs" --argjson bd "${_ACT_BIND:-null}" \
+      '$sf[0] as $s | {op:"plan", steps:$s, args:{}, literal:true, guard:true, approved:$a, approved_bind:$bd, allow_kinds:$ak, stay:($stay==1), step_ms:$sm,
         look:($ro != 1), split:true,
         report:(if $ro == 1 then {bare:true} else ({shot:($sh==1), tree:true, downloads:true} + $r) end)}
        + (if $xs == "" then {} else {extract:$xs} end) + $st + $l + $lj + $gt')
@@ -11039,8 +11389,16 @@ cmd_approve() {
   if (( deny )); then rm -f -- "${req:?}"; printf 'denied: %s\n' "$id"; return 0; fi
   local g="$d/$id.granted" tmp
   tmp="$(mktemp "$d/.grant.XXXXXX")" || die "$E_UNAVAILABLE" "cannot write the grant in $d"
-  if jq -n --arg id "$id" --arg h "$(jq -r .hash "$req")" --argjson exp "$(( $(date +%s) + APPROVAL_TTL ))" \
-       --arg by "${SUDO_USER:-$(id -un)}" '{id:$id, hash:$h, expires_at:$exp, approved_by:$by}' > "$tmp" \
+  # DIVE-9520: the grant carries what the owner was just shown (the step, its amount
+  # and payee), and the executor re-reads them before the press: a yes is to that.
+  if jq --arg id "$id" --argjson exp "$(( $(date +%s) + APPROVAL_TTL ))" \
+       --arg by "${SUDO_USER:-$(id -un)}" \
+       '{id:$id, hash:.hash, expires_at:$exp, approved_by:$by}
+        + ((.payload // {}) as $p | if ($p | type) == "object" and (($p.amount // "") != "" or ($p.payee // "") != "")
+            then {bind:({step:(.step | tonumber? // null), cls:.class, label:.label}
+                        + (if ($p.amount // "") != "" then {amount:$p.amount} else {} end)
+                        + (if ($p.payee // "") != "" then {payee:$p.payee} else {} end))}
+            else {} end)' "$req" > "$tmp" \
      && chmod 0644 "$tmp" && mv -f -- "$tmp" "$g"; then
     printf 'approved: %s — good for %s minutes, for exactly those steps, once.\n' "$id" "$((APPROVAL_TTL/60))"
   else
@@ -12049,6 +12407,8 @@ _connect_caller() {
     [[ "${SUDO_UID:-}" =~ ^[0-9]+$ && "${SUDO_UID}" != 0 ]] || return 1
     getent passwd "$SUDO_UID" | cut -d: -f1
   else
+    # TEST SEAM, honoured only WITHOUT root: a second seat in one harness (DIVE-9520).
+    [[ -n "${FIVEDIVE_BROWSER_CONNECT_CALLER:-}" ]] && { printf '%s\n' "$FIVEDIVE_BROWSER_CONNECT_CALLER"; return 0; }
     id -un
   fi
 }
@@ -12780,6 +13140,51 @@ _connect_challenge_needs_url() {  # <site> -> the refusal for a challenge ask wi
   printf 'nothing was sent: --challenge needs --url=<the page that showed the check>. Without it the owner is sent to %s'"'"'s own start page, which may have no check on it.' "$1"
 }
 
+# >>> DIVE-9520 one ask per site, and every seat that asked is woken
+#
+# Two seats stuck on the same sign-in sent the owner two Connect buttons for one
+# site, and the owner's one Done woke only the seat whose button it was; the
+# other learnt of it on its next check. A login ask for a site already asked of
+# the SAME owner (a live button or an open window, its chat ids all this seat's
+# owners) sends nothing: the seat is put on the site's waiting list. Done on that
+# site, unless the box saw a sign-out, gives every waiting seat the asker's note.
+_connect_wait_dir() { printf '%s/wait/%s' "${CONNECT_DIR:?}" "$1"; }   # <site>, validated
+_connect_pending_login() {  # <caller> <site>  -> CONNECT_PENDING_SEAT; rc 1 when none
+  local f now seat exp m id
+  now=$(date -u +%s); CONNECT_PENDING_SEAT=""
+  [[ -n "$CONNECT_TG_OWNERS" ]] || return 1
+  for f in "$CONNECT_DIR"/*; do
+    [[ -f "$f" && "${f##*/}" =~ ^[0-9a-f]{64}$ ]] || continue
+    [[ "$(_connect_field "$f" site)" == "$2" && "$(_connect_field "$f" kind)" == login ]] || continue
+    case "$(_connect_field "$f" op)" in request|done) ;; *) continue ;; esac
+    seat=$(_connect_field "$f" seat) exp=$(_connect_field "$f" expires_at) m=$(_connect_field "$f" msgs)
+    [[ -n "$seat" && "$seat" != "$1" && "$exp" =~ ^[0-9]+$ ]] && (( exp > now )) && [[ -n "$m" ]] || continue
+    for id in $m; do [[ " $CONNECT_TG_OWNERS " == *" ${id%%:*} "* ]] || continue 2; done
+    CONNECT_PENDING_SEAT="$seat"; return 0
+  done
+  return 1
+}
+_connect_wait_add() {  # <caller> <site>
+  local d; d=$(_connect_wait_dir "$2")
+  mkdir -p "$d" && chmod 700 "$CONNECT_DIR/wait" "$d" || return 1
+  ( umask 077; printf 'expires_at=%s\n' "$(( $(date -u +%s) + CONNECT_REQ_TTL + CONNECT_DONE_TTL ))" > "$d/$1" )
+}
+_connect_wake_waiters() {  # <site> <asker seat> <status line>
+  local d f seat exp now note
+  d=$(_connect_wait_dir "$1"); [[ -d "$d" ]] || return 0
+  now=$(date -u +%s)
+  note="[browser connect] The owner finished logging in to $1. \`5dive browser status $1\` said: ${3:-nothing}"
+  for f in "$d"/*; do
+    [[ -f "$f" ]] || continue
+    seat="${f##*/}" exp=$(_connect_field "$f" expires_at); rm -f -- "$f"
+    [[ "$seat" != "$2" && "$exp" =~ ^[0-9]+$ ]] && (( exp > now )) || continue
+    printf '%s' "$note" | "$SAVED_CLI" agent send "${seat#agent-}" --message-file=- >/dev/null 2>&1 \
+      || printf 'browser: could not message %s about %s\n' "${seat#agent-}" "$1" >&2
+  done
+  rmdir -- "$d" 2>/dev/null || true
+}
+# <<< DIVE-9520
+
 _connect_request() {  # <caller> <site> <reason> [challenge <url> | handoff]
   local caller="$1" site="$2" reason="$3" kind="${4:-login}" url="${5:-}" check=1
   _valid_site "$site" && [[ "$site" != "$PUBLIC_SITE" ]] \
@@ -12856,6 +13261,11 @@ _connect_request() {  # <caller> <site> <reason> [challenge <url> | handoff]
 
   if (( app )); then _connect_app_ask "$caller" "$site" "$kind" "$url" "$reason" "$check"; return; fi
   if (( shell )); then _connect_shell_ask "$caller" "$site" "$kind" "$url" "$reason" "$check"; return; fi
+  if [[ "$kind" == login ]] && _connect_pending_login "$caller" "$site" && _connect_wait_add "$caller" "$site"; then
+    printf 'the owner was already asked to connect %s (for %s), so no second message was sent.\n' "$site" "${CONNECT_PENDING_SEAT#agent-}"
+    printf 'You will get a channel message when they finish. Do not poll. Then `5dive browser status %s` has the verdict.\n' "$site"
+    return 0
+  fi
   _connect_send "$caller" "$site" "$kind" "$url" "$reason" "$check" "$CONNECT_TG_OWNERS" \
     || die "$E_UNAVAILABLE" "Telegram did not accept the Connect message, so nobody was asked. Nothing was bound."
   local sent="$CONNECT_SENT" exp="$CONNECT_EXP"
@@ -13785,7 +14195,10 @@ _connect_done() {  # <caller> <code> <sender>
     printf 'site=%s\nstatus_rc=%s\nstatus=%s\n' "$site" "$rc" "$v"
     return 0
   fi
-  _connect_check_login "$site"
+  out=$(_connect_check_login "$site"); printf '%s\n' "$out"
+  # DIVE-9520: every seat waiting on this site, unless the box saw a sign-out.
+  [[ "$(sed -n 's/^signed_out=//p' <<<"$out" | head -1)" == 1 ]] \
+    || _connect_wake_waiters "$site" "$caller" "$(sed -n 's/^status=//p' <<<"$out" | head -1)"
 }
 
 # The person's sign-in, checked the one way a Done checks it (the box seat's
@@ -14118,6 +14531,7 @@ if [[ $EUID -eq 0 && -n "${SUDO_USER:-}" && "${SUDO_USER}" != root ]]; then
   if [[ "$_v1" == act ]]; then
     for _a in "$@"; do case "$_a" in --steps=*'"saved"'*|--steps-file=*) _v1=act-saved ;; esac; done
   fi
+  _drop=""
   case "$_v1" in
     # `adblock` joins `setup` here: it writes the MACHINE-WIDE chrome policy
     # file, which is root's. Dropping to the seat would turn it into a refusal.
@@ -14129,6 +14543,11 @@ if [[ $EUID -eq 0 && -n "${SUDO_USER:-}" && "${SUDO_USER}" != root ]]; then
     *)
       # DIVE-4813: usually the caller, and for a brokered `serve` the owner.
       _drop="$(_root_drop_target "${SUDO_USER}" "$@")"
+      # DIVE-9621: `driver` asked by the box seat reads every store, as root.
+      [[ "$_drop" == root ]] && _drop=""
+    ;;
+  esac
+  if [[ -n "${_drop:-}" ]]; then
       id -u "$_drop" >/dev/null 2>&1 || die "$E_PERM" "SUDO_USER=$_drop is not a user on this box — refusing to operate a profile store as root"
       if [[ "$_drop" != "${SUDO_USER}" ]]; then
         # The audit row must name who ASKED, and the caller must not be able to
@@ -14137,8 +14556,7 @@ if [[ $EUID -eq 0 && -n "${SUDO_USER:-}" && "${SUDO_USER}" != root ]]; then
         unset FIVEDIVE_BROWSER_SEAT
       fi
       exec runuser -u "$_drop" -- "$0" "$@"
-      ;;
-  esac
+  fi
 fi
 # <<< DIVE-4348
 
@@ -14681,6 +15099,10 @@ _input_rc() {  # map the daemon's exit to this command's, with the handoff advic
   local rc="$1" site="$2"
   case "$rc" in
     0) return 0 ;;
+    # DIVE-9520: the daemon stopped a press on a payment page (its message says
+    # why and names the handoff). The owner's, like a marked pay.
+    73) _audit_row "$_SITE_DIR" "input-pay-page" "stopped: a press on a page that reads as a payment page" 2>/dev/null || true
+        exit "$E_NEEDS_OWNER" ;;
     # DIVE-7881: a robot check is the agent's to try first (76, not ready yet:
     # the plan stopped so nothing was typed into it); the owner's gate keeps 75.
     75) if _gate_on robot "$site"; then
@@ -14729,6 +15151,7 @@ cmd_input_verb() {  # <verb> <site> [<url>] [flags]
         printf '  paste puts code or any long text in whole, through the clipboard: a code editor changes text typed key by key.\n'
         printf '  a login the owner saved: click the field, then {"op":"type","saved":"<name>.password"} (or paste); typed in, never shown.\n'
         printf '  a step that pays, publishes, sends or deletes says so with "kind", and the owner'"'"'s policy applies.\n'
+        printf '  with pay on ask, a click, Enter or Space on a page that reads as a payment page stops, labeled or not.\n'
         return 0 ;;
       -*) die "$E_USAGE" "unknown flag: $1" ;;
       *) if [[ -z "$site" ]]; then site="$1"; elif [[ -z "$url" ]]; then url="$1"; else die "$E_USAGE" "unexpected argument: $1"; fi ;;
@@ -14894,9 +15317,15 @@ _input_act() {  # <site> <url> <steps> <out> <json> <lease-wait> <settle> [<save
   # THE STEPS GO ON STDIN, AND A SAVED VALUE ONLY INTO THE REQUEST (DIVE-7314):
   # a jq argument is on every process's command line. $steps keeps the names,
   # so the audit rows below never hold a value.
-  local req sv="$saved"; [[ -n "$sv" ]] || sv='{}'
-  req=$(jq -c --slurpfile v <(printf '%s' "$sv") --arg st "$settle" \
-      '{op:"input", steps:map(del(.kind, .intent) | if has("saved") then (.value = $v[0][.saved].value) | del(.saved) else . end)}
+  # DIVE-9520: and two checks that do not rest on what the agent declares, made
+  # live by the daemon (lib/input-gate.cjs): with pay=ask, no press on a page that
+  # reads as a payment page; a saved value only on the site it is bound to (the
+  # store's binding, else this site), read off the address bar before its field's click.
+  local req sv="$saved" pg=false bind; [[ -n "$sv" ]] || sv='{}'
+  [[ "$(jq -r '.pay // ""' <<<"$pol")" == ask ]] && pg=true
+  bind="$(_site_base "$site")"; [[ "$bind" == *.* ]] || bind="$bind.com"
+  req=$(jq -c --slurpfile v <(printf '%s' "$sv") --arg st "$settle" --argjson pg "$pg" --arg bind "$bind" \
+      '{op:"input", pay_guard:$pg, steps:map(del(.kind, .intent, .host) | if has("saved") then (.value = $v[0][.saved].value) | (.host = (($v[0][.saved].host // "") | if . == "" then $bind else . end)) | del(.saved) else . end)}
        + (if $st == "" then {} else {settle:($st|tonumber)} end)' <<<"$steps")
   [[ -n "$saved" ]] && _audit_row "$_SITE_DIR" "input-saved" "$(jq -c '[.[] | .saved // empty]' <<<"$steps" | cut -c1-300)" 2>/dev/null
   local ans rc=0; ans=$(_daemon_call "$_SITE_DIR" "$(_input_req "$site" "$req")") || rc=$?
@@ -15240,6 +15669,7 @@ case "${1:-}" in
   viewer) shift; cmd_viewer "$@" ;;
   viewer-redeem) shift; cmd_viewer_redeem "$@" ;;
   viewer-revoke) shift; cmd_viewer_revoke "$@" ;;
+  driver) shift; cmd_driver "$@" ;;
   connect-request) shift; cmd_connect_request "$@" ;;
   connect-done) shift; cmd_connect_done "$@" ;;
   login-ask) shift; cmd_login_ask "$@" ;;
