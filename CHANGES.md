@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Fixed — browser 1.103.3 mirror: a read's files are deleted after 7 days, so a box's disk no longer fills (DIVE-9730)
+
+- `plugins/browser` re-synced byte for byte (`tests/browser_mirror.sh sync`) from 5dive-ai/5dive-browser main @78348e6 (1.103.3, DIVE-9706). Boxes that install `browser@5dive-plugins` were still on 1.100.1.
+- It also carries the upstream versions never mirrored: 1.101.0 (DIVE-9520, paying and saved logins checked by the browser, not the agent's word), 1.102.0/1.102.1 (DIVE-9527/DIVE-9621, watch the box's browser), 1.103.0 (DIVE-9646, fetch hint and finish check on Codex agents), 1.103.2 (DIVE-9700, a hung box browser is restarted).
+- parity: six more upstream harnesses run on this copy in the harness step, as upstream runs them before its playwright-core install: approval_amount, input_gate, wait_seats, watch, hung_daemon_restart, read_artifacts_prune.
+
 ### Added — telegram-codex 0.5.64: the partner-client bot (the Telegram lite profile) on Codex (DIVE-9659)
 
 - lodar 2026-11-30: «support codex as much as we support claude». `TELEGRAM_PROFILE=lite` did nothing on a Codex seat, so the CLI and the API refused it for Codex. Now the same flag gives the client's bot: the lite commands only, English and Russian (every other command, `/task_N` included, answers /help); a stranger is told to ask the owner, never given a pairing code; no typed gate answers, no needs-you banner.

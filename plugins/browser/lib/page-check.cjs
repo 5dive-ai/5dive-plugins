@@ -25,7 +25,8 @@
 
 const { visibleText, visibleMarkup, visibleInputs, attrsOf } = require('./google-signin.cjs');
 
-const CHALLENGE_TITLE = /(captcha|prove your humanity|are you a robot|just a moment|verify you are human|access denied|attention required|security check|performing security verification)/i;
+// DIVE-9520: not "access denied": that is the site refusing this browser, a stop.
+const CHALLENGE_TITLE = /(captcha|prove your humanity|are you a robot|just a moment|verify you are human|attention required|security check|performing security verification)/i;
 // Phrases only a check itself says, never a product page describing its features.
 const CHALLENGE_TEXT = /\b(verify you are (?:a )?human|i'?m not a robot|prove your humanity|unusual traffic from your|checking (?:if the site connection is secure|your browser)|performing security verification|complete the security check)\b/;
 const CHALLENGE_PATH = /(\/checkpoint\/challenge|two-factor|verify-your-identity|\/2fa\b|\/mfa\b|\/otp\b)/i;
