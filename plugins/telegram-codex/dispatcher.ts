@@ -7,7 +7,7 @@ import {
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import {
-  CONTROL_OPS, ChannelDispatcher, isEffortLevel, isModelId, ownerChatIds, parseOutboundMessage,
+  CONTROL_OPS, ChannelDispatcher, DEVELOPER_INSTRUCTIONS, isEffortLevel, isModelId, ownerChatIds, parseOutboundMessage,
   type DispatchMessage, type DispatchRoute, type UsageSample,
 } from './dispatcher-core.ts'
 import { installLifecycle, recordLifecycle } from './lifecycle.ts'
@@ -17,6 +17,8 @@ import { takeAttachReceipts } from './outbox-send.ts'
 import { allowedSources, resolvePluginAdapters } from './plugin-adapters.ts'
 import { parseTrustList, trustWiredHooks } from './hook-trust.ts'
 import { modelChoices, RESUME_NOW_MARKER } from './limit-hold.ts'
+import { resolveProfile } from './lite.ts'
+import { liteDeveloperInstructions } from './lite-door.ts'
 import { approvalAsk, approvalResult, askOnTelegram, isApprovalMethod, verdictLine } from './approvals.ts'
 import {
   HEALTH_HEARTBEAT_MS, HEALTH_SCHEMA, writeHealth,
@@ -382,7 +384,11 @@ function takeResumeNowMarker(): boolean {
     return Date.now() - at < 30 * 60_000
   } catch { return false }
 }
-const dispatcher = new ChannelDispatcher(rpc, stateStore(), { publish, ownerRoute: pairedOwnerRoute, usage: recordUsageSample, transcript: chatTranscript, receipts: attachReceipts }, WORKDIR, configuredModel, rolloutSize, undefined, takeResumeNowMarker)
+// DIVE-9659: a Telegram lite seat (the partner-client bot) tells the thread the
+// client rules. Read once per start: `agent config set telegram.profile=`
+// restarts the seat, which is when it can change.
+const LITE_TELEGRAM = CHANNELS.has('telegram') && resolveProfile({ ...process.env, TELEGRAM_STATE_DIR }) === 'lite'
+const dispatcher = new ChannelDispatcher(rpc, stateStore(), { publish, ownerRoute: pairedOwnerRoute, usage: recordUsageSample, transcript: chatTranscript, ...(LITE_TELEGRAM ? { instructions: liteDeveloperInstructions(DEVELOPER_INSTRUCTIONS) } : {}), receipts: attachReceipts }, WORKDIR, configuredModel, rolloutSize, undefined, takeResumeNowMarker)
 
 // ── approvals (DIVE-5504) ───────────────────────────────────────────────────
 //

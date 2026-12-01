@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Added — telegram-codex 0.5.64: the partner-client bot (the Telegram lite profile) on Codex (DIVE-9659)
+
+- lodar 2026-11-30: «support codex as much as we support claude». `TELEGRAM_PROFILE=lite` did nothing on a Codex seat, so the CLI and the API refused it for Codex. Now the same flag gives the client's bot: the lite commands only, English and Russian (every other command, `/task_N` included, answers /help); a stranger is told to ask the owner, never given a pairing code; no typed gate answers, no needs-you banner.
+- The dispatcher's own lines (sticky progress ack, «🆕 Fresh session», model notices, failure detail) become the typing indicator or one plain lite line; the detail goes to `ops-failures.jsonl`. The thread starts or resumes with the client rules appended to its developer instructions, and a seat switched back to the default bot resumes once with the default text.
+- `lite.ts` and `local-only.ts` are byte copies of the Claude plugin's; the Codex-only part is `lite-door.ts`. Harness: `test/dive9659-codex-lite-profile.test.ts` (18 arms; the 4 dispatcher and wiring arms go red on the pre-change code).
+
 ### Added — dashboard 0.5.47, telegram-codex 0.5.63: the web chat shows the step on a Codex agent, and its voice notes are heard in the owner's language (DIVE-9646)
 
 - dashboard: the manifest declares `fivedive.codex_hooks` (PreToolUse `hooks/status-label.ts`, Stop `hooks/codex-turn-end.ts`), which the 5dive CLI wires into a Codex seat's config.toml. `status-label.ts` reads Codex tool names (`exec`, `exec_command`, `shell`, `unified_exec`, `apply_patch`, `request_user_input` …) as the Claude tool they are (`hooks/codex-tools.ts`); only the name is mapped, never the command text. On the Codex dispatcher's adapter the server now polls the status files and opens "working" for a web-chat message, but only once the seat's Stop hook has stamped a turn there, so a seat whose 5dive does not wire the hooks yet never shows "working" for 30 minutes.

@@ -71,6 +71,10 @@ import {
   appendMessage as msglogAppend, formatRecent as msglogFormat, mostRecentChatId as msglogMostRecent,
   readMessages as msglogRead, MSGLOG_MAX_PER_CHAT,
 } from './msglog.ts'
+// DIVE-9659: the Telegram lite profile (the partner-client bot). lite.ts and
+// local-only.ts are byte copies of the Claude plugin's; lite-door.ts is Codex's.
+import { resolveProfile, liteLang, liteRoute, liteMenu, liteAccountUrl, readAllowance, writeLiteLang, readLiteLang, recordOpsDetail, startGreeting, LITE_STRINGS, type Lang, type LiteCommand } from './lite.ts'
+import { runLiteCommand, liteOutbound, liteSessionFromHealth, codexAllowanceEnv, makeLiteGreetClaims, typedRecs, BULK_RECS_RE, APPROVE_ONE_RE, LITE_ASK_OWNER, LITE_MCP_INSTRUCTIONS } from './lite-door.ts'
 
 const PLUGIN_VERSION = (() => {
   try {
@@ -198,6 +202,12 @@ try {
     if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2]
   }
 } catch {}
+
+// DIVE-9659: TELEGRAM_PROFILE=lite (the channel .env, loaded just above) and
+// only that value makes this the partner-client bot. Every use below is
+// `if (LITE)` / `!LITE`, so a seat that sets nothing runs the code it ran before.
+const LITE_ENV: NodeJS.ProcessEnv = { ...process.env, TELEGRAM_STATE_DIR: STATE_DIR }
+const LITE = resolveProfile(LITE_ENV) === 'lite'
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN
 // DIVE-1087 team-bot: a member of the shared team bot runs SEND-ONLY against the
@@ -939,6 +949,28 @@ function ingestDispatcherOutbox(name: string): void {
     process.stderr.write(`telegram-codex: invalid dispatcher outbox file ${name}\n`)
     try { unlinkSync(full) } catch {}
     return
+  }
+  if (LITE) {
+    // DIVE-9659: a client sees the agent's answers, the typing indicator and a
+    // plain line for what they asked; operator lines go to the ops log.
+    const lite = liteOutbound(obj, readLiteLang(LITE_ENV))
+    if (lite.send === 'typing') {
+      try { unlinkSync(full) } catch {}
+      if (obj.kind === 'progress-done') stopTypingLoop(String(obj.chat_id))
+      else if (obj.text === 'starting' && !typingLoops.has(String(obj.chat_id))) {
+        startTypingLoop(String(obj.chat_id), obj.message_thread_id ? String(obj.message_thread_id) : undefined)
+      }
+      return
+    }
+    if (lite.send === 'drop') {
+      try { unlinkSync(full) } catch {}
+      recordOpsDetail('dispatcher', lite.detail, LITE_ENV)
+      return
+    }
+    if (lite.send === 'text') {
+      if (lite.detail) recordOpsDetail('dispatcher', lite.detail, LITE_ENV)
+      obj = { ...obj, text: lite.text, kind: 'lite', files: [] }
+    }
   }
   if (obj.kind === 'progress' || obj.kind === 'progress-done') {
     // Decoration, never retried: a lost progress line is replaced by the next.
@@ -2418,6 +2450,75 @@ const transcribeFile = execTranscriber(
   Number(process.env.TELEGRAM_CODEX_TRANSCRIBE_TIMEOUT_MS ?? 600_000),
 )
 
+// ── DIVE-9659: the lite bot's commands ──────────────────────────────────────
+
+const liteGreetClaim = makeLiteGreetClaims(Date.now)
+const liteAbout = new Map<string, { text: string; at: number }>()
+async function liteAboutText(lang: Lang): Promise<string> {
+  const hit = liteAbout.get(lang)
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.text
+  let text = ''
+  try {
+    text = (await bot.api.getMyShortDescription({ language_code: lang })).short_description
+    if (!text) text = (await bot.api.getMyShortDescription()).short_description
+  } catch {}
+  liteAbout.set(lang, { text, at: Date.now() })
+  return text
+}
+
+/**
+ * The lite front door, ahead of every org path. true = handled here; false =
+ * an ordinary message (or a /start deep-link payload) that goes on to the
+ * model. Any slash command outside the lite list answers /help, so no org
+ * handler is reachable; in a group a command gets nothing.
+ */
+async function liteIngest(ctx: Context, text: string, media: boolean): Promise<boolean> {
+  const lang = liteLang(ctx.from?.language_code)
+  writeLiteLang(STATE_DIR, lang)
+  if (media) return false
+  const cmd: LiteCommand | null = liteRoute(text)
+  if (!cmd) return false
+  if (ctx.chat?.type !== 'private') return true
+  const chat_id = String(ctx.chat.id)
+  let forward = false
+  await runLiteCommand(cmd, lang, text, {
+    reply: async (t, url) => {
+      const sent = await bot.api.sendMessage(chat_id, t, url
+        ? { reply_markup: { inline_keyboard: [[{ text: LITE_STRINGS[lang].accountButton, url }]] } }
+        : {})
+      logMessage(chat_id, 'out', agentName(), t, { message_id: String(sent.message_id) })
+    },
+    forward: async () => { forward = true },
+    claimGreeting: () => liteGreetClaim(chat_id),
+    about: () => liteAboutText(lang),
+    greeting: about => startGreeting(lang, { name: ctx.me?.first_name, about }, LITE_ENV),
+    stop: async () => {
+      if (!PANE_IS_THE_MODEL && readHealth(DISPATCHER_STATE_DIR)?.controls?.includes('interrupt')) {
+        postDispatcherControl('interrupt', chat_id, topicThread(ctx))
+        return true
+      }
+      const r = await interruptCodex()
+      if (r.startsWith('⚠️')) throw new Error(r)
+      return false
+    },
+    clear: async () => {
+      const refusal = contextControlRefusal()
+      if (refusal) throw new Error(refusal)
+      postDispatcherControl('new-session', chat_id, topicThread(ctx))
+      return true
+    },
+    restart: () => restartAgent(agentName(), ctx.update.update_id),
+    status: () => PANE_IS_THE_MODEL
+      ? (lastInboundTs ? { status: 'idle', updatedAt: Date.parse(lastInboundTs) } : null)
+      : liteSessionFromHealth(readHealth(DISPATCHER_STATE_DIR), Date.now()),
+    allowance: () => readAllowance(codexAllowanceEnv(LITE_ENV)),
+    accountUrl: process.env.TELEGRAM_ACCOUNT_URL,
+    ops: (source, detail) => recordOpsDetail(source, detail, LITE_ENV),
+    now: Date.now,
+  })
+  return !forward
+}
+
 async function ingest(
   ctx: Context,
   text: string,
@@ -2437,6 +2538,12 @@ async function ingest(
     // the sender isn't allowed yet. The code is already persisted in pending.
     if ('pair' in verdict && verdict.pair) {
       const { code, chatId, isResend } = verdict.pair
+      // DIVE-9659: a lite client never sees a code or a command; the owner lets
+      // them in from the app. Said once, the reminder stays silent.
+      if (LITE) {
+        if (!isResend) await bot.api.sendMessage(chatId, LITE_ASK_OWNER[liteLang(ctx.from?.language_code)]).catch(() => {})
+        return
+      }
       const lead = isResend ? 'Still pending' : 'Pairing required'
       await bot.api.sendMessage(chatId,
         `${lead} — give this code to the 5dive operator to approve you:\n\n` +
@@ -2448,12 +2555,15 @@ async function ingest(
     return
   }
 
-  if (await handleSlashCommand(ctx, text)) return
+  if (LITE) {
+    if (await liteIngest(ctx, text, !!(attachment || downloadImage))) return
+  } else if (await handleSlashCommand(ctx, text)) return
 
   // DIVE-9627 (DIVE-2818 on Codex): «DIVE-N <answer>» typed in the owner's DM
   // answers that gate; the owner's own message is the evidence the CLI checks.
   // Ordinary chat that merely names a ticket falls through to the agent.
-  if (!attachment && ctx.chat?.type === 'private' && await tryGateReply({
+  // DIVE-9659: a lite client has no gates to answer.
+  if (!LITE && !attachment && ctx.chat?.type === 'private' && await tryGateReply({
     text,
     chatId: String(ctx.chat.id),
     chatType: ctx.chat.type,
@@ -2804,50 +2914,25 @@ async function handleInboxRequest(senderId: string): Promise<string | null> {
 // BEFORE the message bridge so it isn't forwarded to the agent as a normal
 // message. Anchored patterns (^…$) so we never hijack a sentence that merely
 // contains "approve". run5dive reject (no 5dive on host / OSS) → stay silent.
-const BULK_RECS_RE = /^\s*(?:go with (?:the |your )?recs(?:ommendations)?|approve all|clear all(?: gates)?)\s*[.!]?\s*$/i
-const APPROVE_ONE_RE = /^\s*approve\s+(DIVE-\d+|\d+)\s*[.!]?\s*$/i
-bot.hears([BULK_RECS_RE, APPROVE_ONE_RE], async ctx => {
-  if (ctx.chat?.type !== 'private') return // "your own channel" = a DM, never a group
-  const senderId = String(ctx.from?.id ?? '')
-  if (!loadAccess().allowFrom.includes(senderId)) return
-  const text = ctx.message?.text ?? ''
-  const one = APPROVE_ONE_RE.exec(text)
-  const args = ['task', 'clear-recs', `--channel-proof=${senderId}`, '--json']
-  if (one) args.push(`--only=${one[1]}`)
-  let j: { ok: boolean; data?: any; error?: { message?: string } }
-  try {
-    j = await run5dive(args, 8000)
-  } catch {
-    return // no 5dive on this host (OSS/standalone) — stay silent
-  }
-  if (!j?.ok) {
-    await ctx.reply(
-      one
-        ? `Couldn't clear ${one[1]} — it may be a hard gate (money/destructive/secret/brand) that still needs a button tap, or already answered. Open it: /task_${String(one[1]).replace(/^DIVE-/, '')}`
-        : `Couldn't apply recommendations right now. ${String(j?.error?.message ?? '').slice(0, 160)}`.trim(),
-    )
-    return
-  }
-  const cleared = Number(j.data?.cleared ?? 0)
-  const gates: string[] = Array.isArray(j.data?.gates) ? j.data.gates : []
-  if (cleared === 0) {
-    await ctx.reply(
-      one
-        ? `Nothing to clear on ${one[1]} — it's either already answered or a hard gate that keeps its per-gate tap.`
-        : `No agent-clearable gates pending. (Hard money/destructive/secret/brand gates keep their per-gate tap — open /tasks to act on those.)`,
-    )
-    return
-  }
-  await ctx.reply(
-    `✅ Applied your recommendations to ${cleared} gate${cleared === 1 ? '' : 's'}: ${gates.join(', ')}.` +
-      `\n\nHard gates (money/destructive/secret/brand), if any, still need a per-gate tap — see /tasks.`,
-  )
-})
+// DIVE-9659: the handler lives in lite-door.ts (typedRecs) so the test can drive
+// it; on a lite bot it hands the text straight on to the message bridge.
+bot.hears([BULK_RECS_RE, APPROVE_ONE_RE], (ctx, next) => typedRecs({
+  lite: LITE,
+  chatType: ctx.chat?.type,
+  senderId: String(ctx.from?.id ?? ''),
+  text: ctx.message?.text ?? '',
+  allowed: id => loadAccess().allowFrom.includes(id),
+  run5dive,
+  reply: text => ctx.reply(text),
+  next,
+}))
 
 // /task_<id> — tappable deep link from the /tasks list. Opens the single-task
 // detail. Registered BEFORE the message bridge so the tap is handled here and
 // NOT forwarded to the agent as a normal message (no next()). Gated on allowFrom.
-bot.hears(/^\/task_(\d+)\b/, async ctx => {
+bot.hears(/^\/task_(\d+)\b/, async (ctx, next) => {
+  // DIVE-9659: a lite bot has no task view; the lite door answers it /help.
+  if (LITE) return next()
   const senderId = String(ctx.from?.id ?? '')
   if (!loadAccess().allowFrom.includes(senderId)) return
   const m = /^\/task_(\d+)\b/.exec(ctx.message?.text ?? '')
@@ -3836,7 +3921,8 @@ function startPermissionBridge() {
 
 const mcp = new Server(
   { name: 'telegram-codex', version: PLUGIN_VERSION },
-  { capabilities: { tools: {} } },
+  // DIVE-9659: the pane model on a lite seat is told the client rules.
+  { capabilities: { tools: {} }, ...(LITE ? { instructions: LITE_MCP_INSTRUCTIONS } : {}) },
 )
 
 const FORMAT_DESC =
@@ -4813,7 +4899,9 @@ async function reconcileNeedsBanner(): Promise<void> {
 if (!SEND_ONLY) {
   // DIVE-5447: off unless the seat opts in with TELEGRAM_NEEDS_BANNER=1; off, the
   // boot retires any pin already in a DM instead (armNeedsBanner, banner.ts).
-  armNeedsBanner(process.env, { reconcile: reconcileNeedsBanner, retire: retireNeedsBanners })
+  // DIVE-9659: never on a lite bot; off, it unpins any banner left from before.
+  if (LITE) armNeedsBanner({ ...process.env, TELEGRAM_NEEDS_BANNER: '0' }, { reconcile: reconcileNeedsBanner, retire: retireNeedsBanners })
+  else armNeedsBanner(process.env, { reconcile: reconcileNeedsBanner, retire: retireNeedsBanners })
 }
 
 if (SEND_ONLY) {
@@ -4865,7 +4953,19 @@ if (SEND_ONLY) {
           // all_private_chats (DMs). A recycled bot token can carry a stale
           // all_private_chats menu that would otherwise shadow the default one
           // in DMs (Telegram resolves the most specific scope per chat).
-          for (const scope of [undefined, { type: 'all_private_chats' as const }]) {
+          // DIVE-9659: a lite bot's menu is the lite commands, English for
+          // everyone and Russian for ru clients, in both scopes.
+          if (LITE) {
+            const account = liteAccountUrl(process.env.TELEGRAM_ACCOUNT_URL) !== null
+            for (const scope of [undefined, { type: 'all_private_chats' as const }]) {
+              for (const lang of ['en', 'ru'] as const) {
+                void bot.api.setMyCommands(liteMenu(lang, { account }), {
+                  ...(scope ? { scope } : {}),
+                  ...(lang === 'ru' ? { language_code: 'ru' } : {}),
+                }).catch(err => process.stderr.write(`telegram-codex lite: setMyCommands ${lang} failed: ${err}\n`))
+              }
+            }
+          } else for (const scope of [undefined, { type: 'all_private_chats' as const }]) {
             void bot.api.setMyCommands(MENU_COMMANDS, scope ? { scope } : undefined).catch(err => {
               process.stderr.write(`telegram-codex: setMyCommands(${scope?.type ?? 'default'}) failed: ${err}\n`)
             })
