@@ -189,6 +189,12 @@ export type DispatcherState = {
    */
   cleanExit?: boolean
   /**
+   * DIVE-9659: the thread was started or resumed with `sink.instructions`. A
+   * seat switched back to the default bot resumes with the default text once,
+   * so the client rules do not outlive the profile.
+   */
+  customInstructions?: boolean
+  /**
    * Carried across the restart and injected into the NEXT real turn, never
    * submitted as a turn of its own — replaying the interrupted message would
    * duplicate work Codex may already have done before it died.
@@ -366,6 +372,11 @@ export type PublishMeta = {
 
 export interface DispatchSink {
   publish(route: DispatchRoute, text: string, meta: PublishMeta): Promise<void>
+  /**
+   * DIVE-9659: the thread's developer instructions when they are not the
+   * default (a Telegram lite seat). Absent = DEVELOPER_INSTRUCTIONS, unchanged.
+   */
+  instructions?: string
   /** Best-effort; a sink that cannot record a sample must not fail the turn. */
   usage?(sample: UsageSample): void
   /**
@@ -926,6 +937,7 @@ export class ChannelDispatcher {
             threadId: this.state.threadId,
             ...(this.configured.model ? { model: this.configured.model } : {}),
             ...(this.configured.effort ? { config: { model_reasoning_effort: this.configured.effort } } : {}),
+            ...this.resumeInstructions(),
           })
           this.recordModel('thread/resume', resumed?.model, resumed?.reasoningEffort)
         } catch (err) {
@@ -1420,13 +1432,27 @@ export class ChannelDispatcher {
     })
   }
 
+  /** DIVE-9659: a resume names the instructions only when they differ from the
+   *  default or did on the last start, so a default seat's resume is unchanged. */
+  private resumeInstructions(): { developerInstructions?: string } {
+    if (this.sink.instructions) {
+      this.state.customInstructions = true
+      return { developerInstructions: this.sink.instructions }
+    }
+    if (!this.state.customInstructions) return {}
+    delete this.state.customInstructions
+    return { developerInstructions: DEVELOPER_INSTRUCTIONS }
+  }
+
   private async startThread(): Promise<void> {
     const started = await this.rpc.request('thread/start', {
       cwd: this.cwd,
       serviceName: '5dive-channel-dispatcher',
       developerInstructions:
-        DEVELOPER_INSTRUCTIONS,
+        this.sink.instructions ?? DEVELOPER_INSTRUCTIONS,
     })
+    if (this.sink.instructions) this.state.customInstructions = true
+    else delete this.state.customInstructions
     const id = started?.thread?.id
     if (typeof id !== 'string' || !id) throw new Error('thread/start returned no thread id')
     this.state.threadId = id
