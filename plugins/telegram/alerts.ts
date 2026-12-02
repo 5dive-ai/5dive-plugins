@@ -37,7 +37,7 @@ export type AlertRow = {
 type Btn = { text: string; callback_data: string }
 export type AlertsView = { text: string; keyboard: { inline_keyboard: Btn[][] } }
 
-// ── strings (en + ru; OINOA runs the same plugin, no separate build) ─────────
+// ── strings (en + ru; a partner runs the same plugin, no separate build) ─────
 // Plain words only. No percentages, no "5h/1w", no CLI vocabulary.
 
 const plural = (n: number, one: string, few: string, many: string): string => {

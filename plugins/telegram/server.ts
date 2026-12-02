@@ -6780,9 +6780,6 @@ bot.on('callback_query:data', async ctx => {
     return
   }
 
-  // Context-nudge opt-in toggle from the /context button (DIVE-114). Flip the
-  // per-agent flag, then rewrite the message body + button to the new state so a
-  // second tap does the opposite. Fail-soft like the other callbacks.
   // DIVE-9779: an /alerts switch or the details toggle. Owner-only (checked
   // above). Sets the one flag the button names, then edits the SAME message.
   const alertsTap = data.startsWith('la:') ? parseAlertsTap(data) : null
@@ -6798,6 +6795,9 @@ bot.on('callback_query:data', async ctx => {
     return
   }
 
+  // Context-nudge opt-in toggle from the /context button (DIVE-114). Flip the
+  // per-agent flag, then rewrite the message body + button to the new state so a
+  // second tap does the opposite. Fail-soft like the other callbacks.
   if (data === 'nudge:on' || data === 'nudge:off') {
     const enabled = data === 'nudge:on'
     writeNudgeEnabled(enabled)
