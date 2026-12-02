@@ -412,6 +412,8 @@ const STANDARD_ROUTES: Record<string, StandardRoute | ((arg: string) => Standard
   update: 'admin',
   // `agent auth start` requires root (require_auth_session_root).
   login: 'admin',
+  // DIVE-9779: `usage alerts` reads and writes a root-owned store.
+  alerts: 'admin',
 }
 export function standardSeatRoute(cmd: string, arg: string = ''): StandardRoute {
   const r = STANDARD_ROUTES[cmd]

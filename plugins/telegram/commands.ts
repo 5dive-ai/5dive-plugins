@@ -167,6 +167,14 @@ export const COMMAND_REGISTRY: CommandDef[] = [
     scope: 'paired-5dive',
   },
   {
+    // /alerts (DIVE-9779) — which limit alerts the owner gets, per AI
+    // subscription: «work starts waiting», «runs out», «it's back». Wraps the
+    // root-only `5dive usage alerts`; one message, edited in place per tap.
+    name: 'alerts',
+    description: 'Limit alerts per AI subscription',
+    scope: 'paired-5dive',
+  },
+  {
     name: 'goal',
     description: 'Self-paced goal',
     scope: 'paired',

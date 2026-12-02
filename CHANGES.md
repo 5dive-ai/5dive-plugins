@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Added — telegram 0.5.150: /alerts — pick which limit alerts you get, per AI subscription (DIVE-9779)
+
+- `/alerts` answers one message: a block per subscription («Claude (max1) · 10 agents») with three switches, «When work starts waiting», «When it runs out», «When it's back», and the line «An agent that answers your clients goes silent when the limit runs out.» A tap runs `5dive usage alerts set <account> --<switch>=on|off` (DIVE-9778) and edits that same message. No percentages; «Details» shows the state in words and points at /usage.
+- English and Russian (`alerts.ts` string table, the tapper's language). Root-only like /usage's board: a standard seat gets the admin-tier line. Default profile only; the lite menu and the generated forks have no such command.
+- Harness: `test/dive9779-alerts.test.ts` (keyboard builder, tap handler with a stubbed CLI, RU strings, wiring); the registry pins in the lite and parity tests move by this one entry.
+
 ### Fixed — browser 1.103.4 mirror: the robot-check ask no longer fails on large pages (DIVE-9732)
 
 - `plugins/browser` re-synced byte for byte (`tests/browser_mirror.sh sync`) from 5dive-ai/5dive-browser main @aadea6f (1.103.4, DIVE-9666). `snapshot --json` put the page tree and delta on jq's argv, which Linux caps at 128 KB per string, so on a big page it printed nothing and the owner never got the robot-check button. The JSON now goes by stdin and `--slurpfile`; the same move covers act's look, replay's result and a tool's values, outputs and trial.

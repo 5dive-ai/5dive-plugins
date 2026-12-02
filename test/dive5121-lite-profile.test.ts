@@ -82,13 +82,14 @@ describe('no profile set = the plugin as it is today', () => {
     // the /council registry entry deleted (DIVE-5164, lodar). Every other command is unchanged.
     // DIVE-6788 then changed only the baked MODEL_ALIASES values (bare aliases, no model ids)
     // and their comments; the registry below is untouched, so the pin moved with it.
-    expect(sha(readFileSync(join(TG, 'commands.ts'), 'utf8'))).toBe('24f4441be6df9938c0eab34f2160604e7e4e21b76a01e1b8dd80d898cf2f2f02')
+    // DIVE-9779 added one entry, /alerts (paired-5dive, after /usage); nothing else moved.
+    expect(sha(readFileSync(join(TG, 'commands.ts'), 'utf8'))).toBe('6f14e5e6e8405ee74ff1a2a753d29ddfe643de9328cf823f439f265bff664e85')
     expect(COMMAND_REGISTRY.map(c => c.name)).toEqual([
       'start', 'help', 'status', 'context', 'stop', 'restart', 'clear', 'checkpoint', 'resume', 'agents', 'team',
       'tasks', 'inbox', 'heartbeat', 'task', 'org', 'update', 'model', 'effort', 'account', 'login', 'usage',
-      'goal', 'digest',
+      'alerts', 'goal', 'digest',
     ])
-    expect(botFatherCommands(undefined, true)).toHaveLength(20)
+    expect(botFatherCommands(undefined, true)).toHaveLength(21)
     expect(botFatherCommands(undefined, true).map(c => c.command)).not.toContain('council')
     expect(renderHelpBody(COMMAND_REGISTRY, true)).not.toContain('/council')
   })
@@ -263,7 +264,8 @@ describe('lite = the surface the partner agreed', () => {
   test('every org command is unreachable: it routes to the /help reply', () => {
     const orgOnly = COMMAND_REGISTRY.map(c => c.name).filter(n => !(LITE_COMMANDS as readonly string[]).includes(n))
     // 20 before DIVE-5306, which moved /stop, /clear, /status and /restart into lite.
-    expect(orgOnly.length).toBe(16)
+    // 17 since DIVE-9779 added /alerts to the default profile only.
+    expect(orgOnly.length).toBe(17)
     for (const c of ['stop', 'clear', 'status', 'restart']) expect(orgOnly).not.toContain(c)
     for (const n of orgOnly) expect(liteRoute(`/${n}`)).toBe('help')
     for (const n of ['task_12', 'nudges', 'whatever', 'login', 'council']) expect(liteRoute(`/${n}`)).toBe('help')
