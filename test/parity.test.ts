@@ -123,7 +123,11 @@ const GOLDEN_ACCESS_FIELDS = ['allowFrom', 'groups', 'pending', 'dmPolicy']
 // may need a new command or a description sync.
 const GOLDEN_BASELINE_MENU = [
   'help', 'status', 'context', 'stop', 'restart', 'clear', 'checkpoint', 'resume',
-  'agents', 'team', 'tasks', 'inbox', 'heartbeat', 'task', 'org', 'update', 'model', 'account', 'login', 'usage', 'goal',
+  'agents', 'team', 'tasks', 'inbox', 'heartbeat', 'task', 'org', 'update', 'model', 'account', 'login', 'usage',
+  // DIVE-9779: /alerts (limit alerts per AI subscription) is baseline-only, like
+  // /usage's board: the forks have no command registry to carry it.
+  'alerts',
+  'goal',
   // DIVE-624: /digest is baseline-first (claude plugin). Forks track it in a follow-up
   // port; until then it's an intended baseline-only addition to the menu.
   'digest',

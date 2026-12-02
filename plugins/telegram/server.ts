@@ -104,6 +104,7 @@ import { notAllowlistedMessage } from './chatguard.ts'
 import { replyContextMeta } from './replyctx.ts'
 import { makeGreetClaims, botIdOf, bootGreetTargets, connectGreetedChats, BOOT_GREET_DELAY_MS, WIRED_RECENTLY_MS, GREET_WINDOW_MS, CONNECT_GREETED_FILE } from './bootgreet.ts'
 import { makeFirstReplier, firstReplyOwners, isFirstJobPayload, lastHumanChatId, FIRST_REPLY_FILE, FIRST_REPLY_POLL_MS } from './firstreply.ts'
+import { parseAlertsList, parseAlertsTap, buildAlertsView, handleAlertsTap, ALERTS_STRINGS } from './alerts.ts'
 import { resolveProfile, liteLang, liteRoute, liteHelpBody, liteMenu, liteAccountUrl, readAllowance, liteUsageText, writeLiteLang, readLiteLang, recordOpsDetail, startGreeting, liteStartPayload, LITE_STRINGS, LITE_INSTRUCTIONS, type Lang, type LiteCommand } from './hooks/lib/lite.ts'
 import {
   appendMessage as msglogAppend,
@@ -126,7 +127,7 @@ import {
 } from './grouplog'
 import { ackReactionFor } from './hooks/lib/lite.ts'
 import { replyTooLong } from './replycap.ts'
-import { TAP_STRINGS, tapLang, liteStatusText } from './hooks/lib/lite.ts'
+import { TAP_STRINGS, tapLang, liteStatusText, liteDuration } from './hooks/lib/lite.ts'
 import { onDemoAccount, readDemoKey, claimDemoNotice, releaseDemoNotice, rearmDemoNotice, pruneDemoStamps, demoNoticeText, demoNoticeButtons, demoNoticeMarkup, demoAccountUrl } from './hooks/lib/demo-key.ts'
 import { fetchPhoto, type PhotoFetched } from './photofetch.ts'
 
@@ -4016,6 +4017,21 @@ const commandHandlers: Record<string, CommandHandler> = {
   //   /digest on         → 5dive digest on            (default 07:00 box-local)
   //   /digest at 8am     → 5dive digest on --at=8      (enable + set hour 0-23)
   //   /digest off        → 5dive digest off
+  // /alerts (DIVE-9779) — one message, one block per AI subscription, three
+  // switches each. A tap runs `usage alerts set` and edits this same message
+  // (the `la:` route in the callback router). Root-only reads: a standard seat
+  // never gets here (seatpriv.ts routes it to the admin-tier line).
+  alerts: async ctx => {
+    const lang = liteLang(ctx.from?.language_code)
+    const rows = parseAlertsList(await read5diveJson(['usage', 'alerts', '--json']))
+    if (!rows) {
+      await ctx.reply(fiveRunner().sudoDenied() ? adminTierText(lang) : ALERTS_STRINGS[lang].failed)
+      return
+    }
+    const view = buildAlertsView(rows, lang)
+    await ctx.reply(view.text, view.keyboard.inline_keyboard.length ? { reply_markup: view.keyboard } : {})
+  },
+
   digest: async ctx => {
     // The `digest status|on|off` subcommands land in 5dive 0.4.2 (0.4.1 had only a
     // bare `digest`; pre-0.4.1 has none). Gate so an older box gets a clear
@@ -6767,6 +6783,21 @@ bot.on('callback_query:data', async ctx => {
   // Context-nudge opt-in toggle from the /context button (DIVE-114). Flip the
   // per-agent flag, then rewrite the message body + button to the new state so a
   // second tap does the opposite. Fail-soft like the other callbacks.
+  // DIVE-9779: an /alerts switch or the details toggle. Owner-only (checked
+  // above). Sets the one flag the button names, then edits the SAME message.
+  const alertsTap = data.startsWith('la:') ? parseAlertsTap(data) : null
+  if (alertsTap) {
+    const lang = tapLang(ctx.from?.language_code, langOfChat(String(ctx.callbackQuery.message?.chat.id ?? senderId)))
+    await handleAlertsTap(alertsTap, lang, {
+      list: () => read5diveJson(['usage', 'alerts', '--json']),
+      set: args => write5diveJson(args),
+      edit: view => ctx.editMessageText(view.text, { reply_markup: view.keyboard }).then(() => {}, () => {}),
+      answer: text => ctx.answerCallbackQuery(text ? { text } : {}).then(() => {}, () => {}),
+      fmtWhen: epochSec => liteDuration(lang, epochSec * 1000 - Date.now()),
+    })
+    return
+  }
+
   if (data === 'nudge:on' || data === 'nudge:off') {
     const enabled = data === 'nudge:on'
     writeNudgeEnabled(enabled)
