@@ -21,6 +21,20 @@ export function parseQuestion(x: unknown): ChatQuestion | null {
   return { id: q.id, options }
 }
 
+/**
+ * DIVE-9861: the one link button a reply can carry (the browser's Connect link,
+ * which root drops in the outbox for this seat to seal). https and a short label,
+ * or null; the app re-checks both (chat-live.ts chatLink).
+ */
+export type ChatLink = { url: string; label: string }
+export function parseLink(x: unknown): ChatLink | null {
+  const l = x as { url?: unknown; label?: unknown } | null
+  if (!l || typeof l !== 'object' || typeof l.url !== 'string' || typeof l.label !== 'string') return null
+  const label = l.label.trim()
+  if (l.url.length > 2000 || !/^https:\/\/[^\s/?#]+\/\S*$/.test(l.url) || !label || label.length > 60) return null
+  return { url: l.url, label }
+}
+
 /** The relay's `ask` op: chat, text, id, then a label and a description per option. */
 export function askRelayOp(chatId: string, text: string, q: ChatQuestion): string[] {
   return ['ask', chatId, text, q.id, ...q.options.flatMap(o => [o.label, o.description ?? ''])]

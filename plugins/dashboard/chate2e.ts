@@ -287,7 +287,7 @@ export function makeChatE2E(o: ChatE2EOpts) {
      * Seal a reply. Each file becomes a sealed blob next to it in `outboxDir`
      * (the plaintext copies there are removed); the body is one envelope.
      */
-    async sealReply(conv: string, text: string, files: string[], question: ChatQuestion | null, outboxDir: string): Promise<{ body: string; files: string[] }> {
+    async sealReply(conv: string, text: string, files: string[], question: ChatQuestion | null, outboxDir: string, link: { url: string; label: string } | null = null): Promise<{ body: string; files: string[] }> {
       const m = `b-${randomUUID()}`
       const inner: Array<{ path: string; name: string; size: number }> = []
       const blobs: string[] = []
@@ -300,7 +300,8 @@ export function makeChatE2E(o: ChatE2EOpts) {
           blobs.push(blob)
           inner.push({ path: blob, name: displayName(files[i], o.agent), size: bytes.byteLength })
         }
-        const r = await o.call({ op: 'seal', conv, m, msg: { text, ...(inner.length ? { files: inner } : {}), ...(question ? { question } : {}) } })
+        // DIVE-9861: a link (the browser's Connect) is sealed with its text, never sent in the clear.
+        const r = await o.call({ op: 'seal', conv, m, msg: { text, ...(inner.length ? { files: inner } : {}), ...(question ? { question } : {}), ...(link ? { link } : {}) } })
         return { body: sealedEnv(r, 'seal'), files: blobs }
       } catch (err) {
         for (const b of blobs) { try { unlinkSync(b) } catch {} }

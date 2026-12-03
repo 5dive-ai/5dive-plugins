@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Added — dashboard 0.5.48: an encrypted app chat gets the browser's Connect button (DIVE-9861)
+
+- A 5dive server's agent with no Telegram owner now asks for a site login in its app chat (browser 1.104.0, 5dive-browser). An encrypted chat refuses a message the server did not seal, so root drops that ask in this seat's notice outbox (or a Codex seat's dispatcher outbox) and the dashboard seals it: the words, Done / Not now, and the Connect link, which rides inside the seal and never crosses the API in the clear (the CLI's `seal` keeps `link` from DIVE-9861; an older CLI drops it, so the owner gets the words and the two buttons).
+- `question.ts parseLink`: https and a label of up to 60, as the app's `chatLink`; anything else is dropped. In a clear chat a direct post carries the link in metadata; the relay's fixed ops carry none, so a standard seat sends it without the link and says so on stderr.
+- Harness: `test/dive6876-dashboard-chat-e2e.test.ts` A5b (the link sealed, absent from the envelope), `test/dive6715-dashboard-chat-parity.test.ts` parseLink.
+
 ### Added — telegram 0.5.150: /alerts — pick which limit alerts you get, per AI subscription (DIVE-9779)
 
 - `/alerts` answers one message: a block per subscription («Claude (max1) · 10 agents») with three switches, «When work starts waiting», «When it runs out», «When it's back», and the line «An agent that answers your clients goes silent when the limit runs out.» A tap runs `5dive usage alerts set <account> --<switch>=on|off` (DIVE-9778) and edits that same message. No percentages; «Details» shows the state in words and points at /usage.

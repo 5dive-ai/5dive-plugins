@@ -54,7 +54,7 @@ import {
  pendingDeliveryMeta } from './pending-redelivery.ts'
 import { deliveredLive, liveKey, loadLiveDeliveries, recordLiveDelivery, saveLiveDeliveries } from './livedelivery.ts'
 import { codexStatusOn, makeWorkStatus } from './workstatus.ts'
-import { askRelayOp, numberedText, parseQuestion } from './question.ts'
+import { askRelayOp, numberedText, parseLink, parseQuestion, type ChatLink } from './question.ts'
 import { replyTooLong } from './replycap.ts'
 import { CHAT_ONLY_AGENT_INSTRUCTIONS, chatOnlyAgentArgs, chatOnlyAgentMode, chatOnlyAgentReplyTool } from './chatonlyagent.ts'
 import { REPLY_RETRY_BUDGET_MS, sendReplyWithRetry } from './replyretry.ts'
@@ -1414,7 +1414,7 @@ const FFPROBE = process.env.DASHBOARD_FFPROBE ?? FFMPEG.replace(/ffmpeg$/, 'ffpr
 const probeFile: Probe = async (bin, args, timeoutMs) => (await promisify(execFile)(bin, args, { timeout: timeoutMs })).stdout
 const SPEAK = process.env.DASHBOARD_SPEAK ?? '/usr/local/bin/5dive-speak'
 
-type ReplyArgs = { chat_id?: unknown; text?: unknown; files?: unknown; voice?: unknown; question?: ChatQuestion | null; part?: VoicePart }
+type ReplyArgs = { chat_id?: unknown; text?: unknown; files?: unknown; voice?: unknown; question?: ChatQuestion | null; link?: ChatLink | null; part?: VoicePart }
 
 // DIVE-6549: `voice: true` speaks the reply here, so answering a voice note is
 // one tool call where it was three model rounds (reply, run 5dive-speak, reply
@@ -1596,7 +1596,7 @@ const REPLY_RETRY_MS = (() => {
   return process.env.DASHBOARD_REPLY_RETRY_MS !== undefined && Number.isFinite(n) && n >= 0 ? n : REPLY_RETRY_BUDGET_MS
 })()
 
-async function postReply(chatId: string, body: string, files: string[], q: ChatQuestion | null, e2e: boolean, part: VoicePart | null = null): Promise<Response> {
+async function postReply(chatId: string, body: string, files: string[], q: ChatQuestion | null, e2e: boolean, part: VoicePart | null = null, link: ChatLink | null = null): Promise<Response> {
   // DIVE-7713: one key for every try of this reply, so a retry after a 5xx the
   // server had in fact stored answers that row instead of posting it twice.
   const replyKey = RELAY ? '' : `r-${randomUUID().replace(/-/g, '')}`
@@ -1612,6 +1612,8 @@ async function postReply(chatId: string, body: string, files: string[], q: ChatQ
         chat_id: chatId,
         ...(files.length ? { files } : {}),
         ...(q ? { question: q } : {}),
+        // DIVE-9861: a clear chat's link rides in metadata, never in the text a push shows.
+        ...(link && !e2e ? { link } : {}),
         ...(e2e ? { e2e: { v: 1 } } : {}),
         ...(replyKey ? { reply_key: replyKey } : {}),
         ...(part ? { voice_part: part } : {}),
@@ -1681,6 +1683,7 @@ async function sendReplyAndVoice(args: ReplyArgs, voice: VoiceReply | null): Pro
   }))
   const text = replyBody(rawText, files)
   const question = args.question ?? null
+  const link = args.link ?? null
   // DIVE-6876: an encrypted chat seals the reply, its files and its buttons;
   // a reply that cannot be sealed fails here and nothing is sent.
   // DIVE-7440: and so does one where nobody can tell whether the chat is encrypted.
@@ -1692,7 +1695,7 @@ async function sendReplyAndVoice(args: ReplyArgs, voice: VoiceReply | null): Pro
   if (on) {
     let sealed: { body: string; files: string[] }
     try {
-      sealed = await chatE2E.sealReply(chatId, text, files, question, OUTBOX_DIR)
+      sealed = await chatE2E.sealReply(chatId, text, files, question, OUTBOX_DIR, link)
     } finally {
       dropPlainCopies([...copied, ...files], OUTBOX_DIR)
     }
@@ -1737,7 +1740,9 @@ async function sendReplyAndVoice(args: ReplyArgs, voice: VoiceReply | null): Pro
   // question then goes as numbered lines, which the person answers by typing.
   let res: Response
   try {
-    res = await postReply(chatId, text, sent, question, false, args.part ?? null)
+    // DIVE-9861: the relay's fixed ops carry no link; only a direct post does.
+    if (link && RELAY) process.stderr.write('dashboard channel: a link cannot cross the relay in a clear chat; sent without it\n')
+    res = await postReply(chatId, text, sent, question, false, args.part ?? null, link)
   } catch (err) {
     if (!question || !RELAY || !/allows only/.test(String(err))) throw err
     process.stderr.write(`dashboard channel: this relay has no ask op (5dive self-update brings it); question sent as text\n`)
@@ -1778,7 +1783,7 @@ function ingestOutboxFile(dir: string, name: string, what: string): void {
     return
   }
   outboxBusy.add(full)
-  void sendDashboardReply({ chat_id: obj.chat_id, text: obj.text, files: obj.files, voice: voicesReply(obj), question: parseQuestion(obj.question) }).then(result => {
+  void sendDashboardReply({ chat_id: obj.chat_id, text: obj.text, files: obj.files, voice: voicesReply(obj), question: parseQuestion(obj.question), link: parseLink(obj.link) }).then(result => {
     if (result.includes('VOICE NOTE NOT SENT')) process.stderr.write(`dashboard channel: ${what} reply ${name}: ${result.split('\n').pop()}\n`)
     try { unlinkSync(full) } catch {}
   }).catch(err => {

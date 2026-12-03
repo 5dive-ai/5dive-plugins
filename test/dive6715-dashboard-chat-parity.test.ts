@@ -14,7 +14,7 @@ import { spawnSync } from 'node:child_process'
 import { resolveAnswer } from '../plugins/dashboard/hooks/lib/dashboard-chat.ts'
 import { newestInboundSource } from '../plugins/telegram/hooks/lib/transcript.ts'
 import { makeWorkStatus } from '../plugins/dashboard/workstatus.ts'
-import { numberedText, parseQuestion } from '../plugins/dashboard/question.ts'
+import { numberedText, parseLink, parseQuestion } from '../plugins/dashboard/question.ts'
 
 const ROOT = join(import.meta.dir, '..', 'plugins')
 const HOOKS = join(ROOT, 'dashboard', 'hooks')
@@ -354,4 +354,18 @@ else process.stdout.write('200\\n{"id":7}')
       expect(await until(() => ops().some(o => o[0] === 'status' && o[2] === '0'))).toBe(true)
     })
   }, 40_000)
+})
+
+// DIVE-9861: the outbox's link (root drops the browser's Connect ask for the seat to seal).
+describe('parseLink', () => {
+  const url = `https://chill-gorge.5dive.app/browser/viewer/booking.com/${'a'.repeat(64)}`
+  test('an https link with a short label is kept, the label trimmed', () => {
+    expect(parseLink({ url, label: ' Connect booking.com ' })).toEqual({ url, label: 'Connect booking.com' })
+  })
+  test('anything else is dropped', () => {
+    for (const bad of [null, 'x', { url }, { url: 'http://x.example/a', label: 'L' }, { url: 'javascript:alert(1)', label: 'L' },
+      { url: 'https://x.example/a b', label: 'L' }, { url, label: '' }, { url, label: 'x'.repeat(61) }, { url: `https://x.example/${'a'.repeat(2000)}`, label: 'L' }]) {
+      expect(parseLink(bad)).toBe(null)
+    }
+  })
 })
