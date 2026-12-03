@@ -128,6 +128,17 @@ describe('chat-e2e box side (DIVE-6876)', async () => {
     expect(dec.decode(await E.open({ env, myId: 'dev-phone', myPriv: w.phone.kp.privateKey, senderPub: w.boxPub, expect: { conv: 'dashboard', dir: 'out' } }))).toBe('the secret report')
   })
 
+  test('A5b DIVE-9861 the browser\'s Connect link is sealed with its ask; the API never sees it', async () => {
+    const link = { url: `https://chill-gorge.5dive.app/browser/viewer/booking.com/${'a'.repeat(64)}`, label: 'Connect booking.com' }
+    const q = { id: 'browser-done-booking.com', options: [{ label: 'Done' }, { label: 'Not now' }] }
+    const out = await w.e2e.sealReply('dashboard', 'felix asks you to log in to booking.com', [], q, join(w.dir, 'outbox'), link)
+    expect(out.body).not.toContain('viewer')
+    expect(out.body).not.toContain('Connect')
+    expect(await w.read(out.body)).toMatchObject({ t: 'msg', text: 'felix asks you to log in to booking.com', question: q, link })
+    const none = await w.e2e.sealReply('dashboard', 'plain', [], null, join(w.dir, 'outbox'))
+    expect((await w.read(none.body)).link).toBeUndefined()
+  })
+
   test('A6 the "working" line is sealed', async () => {
     const body = await w.e2e.sealStatus('dashboard', 'reading the logs')
     expect(body).not.toContain('logs')
