@@ -94,7 +94,7 @@ describe('no profile set = the plugin as it is today', () => {
     expect(renderHelpBody(COMMAND_REGISTRY, true)).not.toContain('/council')
   })
 
-  test('the default MCP instructions block is byte-identical to the 0.5.64 release plus the DIVE-5171 tap line, the DIVE-7429 reply-context line, the DIVE-8489 attachment_error clause and the DIVE-9940 reaction sentence', () => {
+  test('the default MCP instructions block is byte-identical to the 0.5.64 release plus the DIVE-5171 tap line, the DIVE-7429 reply-context line and the DIVE-8489 attachment_error clause', () => {
     // Extracted exactly as tests/telegram_instructions_unit.sh extracts it.
     // DIVE-5171 (0.5.68) added one sentence on purpose — a via="button" inbound
     // is the user's real answer — so the pin moved with it. 0.5.64's block was
@@ -127,16 +127,17 @@ describe('no profile set = the plugin as it is today', () => {
     // the photo could not be saved, so retry it with download_attachment.
     // 0.5.141's block was
     // 58292327248fb928e05a5b6eddbf800b690b928766dbbfa851c929ea0ea43325.
-    // DIVE-9940 (0.5.151) added one sentence on purpose: a reaction is only for
-    // a message that needs no reply; a question or request gets words. 0.5.150's
-    // block was 419f91d0ba0ba760117ce97efdebb08fdc6a3237328341529adcc42f8cbad041.
+    // DIVE-9940: 0.5.151 added a reaction sentence and broke the rules' 119-word
+    // ratchet (tests/telegram_instructions_unit.sh); 0.5.152 took it back out, so
+    // the block is 0.5.150's again. The rule lives in the react tool description,
+    // the silence reminder and the notify-user skill.
     const lines = SERVER.split('\n')
     const start = lines.indexOf('    instructions: [')
     const end = lines.findIndex((l, i) => i > start && /^    \]\.join/.test(l))
     expect(start).toBeGreaterThan(0)
     expect(end).toBeGreaterThan(start)
     const block = lines.slice(start + 1, end).join('\n') + '\n'
-    expect(sha(block)).toBe('10142753ac25e7bbe27d0ac961385c209831c0fc63fdbeb04af793a8ffae27d9')
+    expect(sha(block)).toBe('419f91d0ba0ba760117ce97efdebb08fdc6a3237328341529adcc42f8cbad041')
     // The lite block is a LATER key that only exists when LITE is true.
     expect(lines[end]).toBe("    ].join('\\n'),")
     expect(lines.slice(end + 1, end + 5).join('\n')).toContain('...(LITE ? { instructions: LITE_INSTRUCTIONS } : {}),')

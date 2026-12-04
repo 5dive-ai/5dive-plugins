@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Fixed — telegram 0.5.152 (+ telegram-codex docs): the 👍 rule no longer breaks the rules' word budget (DIVE-9940)
+
+- 0.5.151 put the reaction sentence in the MCP instructions too, which took the rule sentences to 144 words, over their 119-word ratchet (`tests/telegram_instructions_unit.sh`). It merged while GitHub Actions was down, so no check saw it. The sentence is out of the instructions block again (the block is 0.5.150's, byte for byte); the rule stays in the `react` tool description, the silence reminder and the notify-user skill.
+- telegram-codex README roadmap and TODO name v0.5.66 (`test/codex-compat.test.ts`).
+
 ### Fixed — telegram 0.5.151 (+ telegram-codex 0.5.66, telegram-grok 0.5.41, telegram-agy 0.5.41): a 👍 is only for a message that needs no reply (DIVE-9940)
 
 - lodar 2026-12-04: «thumbs up emoji should be used if reply not needed… you and marketing and other bots overuse it now». The silence reminder credits any reaction as contact (DIVE-4276), so a seat quieted it with a 👍 on a question it had not answered yet.
