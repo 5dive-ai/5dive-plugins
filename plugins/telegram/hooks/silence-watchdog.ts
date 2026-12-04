@@ -115,7 +115,7 @@ saveSilence({
 if (shouldFire) {
   emitPostToolContext(
     `The user's newest Telegram message has had no acknowledgement for ${decision.sinceInbound}s. ` +
-      'Send a short reply now (mcp__plugin_telegram_telegram__reply, reply_to the latest inbound), or react if it needs no answer. ' +
+      'Send a short reply now (mcp__plugin_telegram_telegram__reply, reply_to the latest inbound). React instead only if it needs no answer at all (an ok, a thanks); a question or request gets words, never a 👍. ' +
       'After that the bridge keeps "typing…" and a live status line on your reply by itself — do not spend edit_message on progress.',
   )
 }

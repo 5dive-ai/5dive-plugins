@@ -1586,7 +1586,7 @@ const mcp = new Server(
       // stated where the tool that sends the message is defined.
       'Writing here: answer first — the conclusion in line one, no preamble and no narrating what you are about to do. Send three kinds of message and no others: finished, blocked on them (money, secrets, brand, anything irreversible), or your own mistake; progress and half-findings go where you track work, not the message.',
       '',
-      'Cap a reply at roughly 60 words, 3 short paragraphs, COUNTED IN WORDS not lines — they read on a phone and it wraps. Blank line between paragraphs, one ask per message, no lists or tables; detail goes in a file or task. Over ~30s: ack first; the bridge shows a live status on it, so no progress edits. Reply again only when done or blocked.',
+      'Cap a reply at roughly 60 words, 3 short paragraphs, COUNTED IN WORDS not lines — they read on a phone and it wraps. Blank line between paragraphs, one ask per message, no lists or tables; detail goes in a file or task. Over ~30s: ack first; the bridge shows a live status on it, so no progress edits. Reply again only when done or blocked. A reaction (👍) is only for a message that needs no reply (an ok, a thanks); a question or request gets words, never a reaction.',
       '',
       'Inbound arrives as <channel source="telegram" chat_id="..." message_id="..." user="..." ts="...">. Pass chat_id back to reply. If the inbound meta carries message_thread_id (forum-topic group like #5dive), pass it through to reply so your message lands in the same topic instead of the supergroup\'s General channel; omit when absent. If the tag has image_path, Read that path (a photo). If attachment_file_id, call download_attachment then Read the returned path (attachment_error means the photo could not be saved: retry it that way). Set reply_to only when threading under an earlier message; omit it for normal latest-message replies.',
       '',
@@ -1696,7 +1696,7 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
     },
     {
       name: 'react',
-      description: 'Add an emoji reaction to a Telegram message. Telegram only accepts a fixed whitelist (👍 👎 ❤ 🔥 👀 🎉 etc) — non-whitelisted emoji will be rejected.',
+      description: 'Add an emoji reaction to a Telegram message. Only on a message that needs no reply (an ok, a thanks, a tap already handled): never as the ack on a question or a request, which gets a short text reply. Telegram only accepts a fixed whitelist (👍 👎 ❤ 🔥 👀 🎉 etc) — non-whitelisted emoji will be rejected.',
       inputSchema: {
         type: 'object',
         properties: {

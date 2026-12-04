@@ -27,6 +27,9 @@ Telegram message MUST get a `reply` before the turn ends, even if it's just
   `text` arg — don't re-include the original ack.
 - **Done or blocked → new reply.** A fresh `reply` triggers push
   notification; an edit does not.
+- **A reaction is not an ack.** 👍 only on a message that needs no reply (an
+  ok, a thanks); a question or request gets a short text ack, never a
+  reaction (lodar 2026-12-04: bots overuse 👍).
 - **Ack ceiling: ~60s.** An inbound with no reply or reaction after ~60s
   gets you ONE reminder. After the ack, liveness is the bridge's job.
 
