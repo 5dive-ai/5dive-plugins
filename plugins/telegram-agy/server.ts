@@ -2599,7 +2599,9 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
     {
       name: 'react',
       description:
-        'Add an emoji reaction to a Telegram message. Telegram only accepts a fixed whitelist '
+        'Add an emoji reaction to a Telegram message. Only on a message that needs no reply (an ok, '
+        + 'a thanks, a tap already handled): never as the ack on a question or a request, which gets a '
+        + 'short text reply. Telegram only accepts a fixed whitelist '
         + '(👍 👎 ❤ 🔥 👀 🎉 etc) — non-whitelisted emoji will be rejected.',
       inputSchema: {
         type: 'object',

@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Fixed — telegram 0.5.151 (+ telegram-codex 0.5.66, telegram-grok 0.5.41, telegram-agy 0.5.41): a 👍 is only for a message that needs no reply (DIVE-9940)
+
+- lodar 2026-12-04: «thumbs up emoji should be used if reply not needed… you and marketing and other bots overuse it now». The silence reminder credits any reaction as contact (DIVE-4276), so a seat quieted it with a 👍 on a question it had not answered yet.
+- The wording every seat reads now says it: the server instructions, the `react` tool description, the silence reminder and the notify-user skill. A question or request gets words; a reaction only on an ok, a thanks, a tap already handled. The codex, grok and agy forks get the same `react` description. No behaviour change: the reminder still treats a reaction as contact.
+
 ### Added — dashboard 0.5.48: an encrypted app chat gets the browser's Connect button (DIVE-9861)
 
 - A 5dive server's agent with no Telegram owner now asks for a site login in its app chat (browser 1.104.0, 5dive-browser). An encrypted chat refuses a message the server did not seal, so root drops that ask in this seat's notice outbox (or a Codex seat's dispatcher outbox) and the dashboard seals it: the words, Done / Not now, and the Connect link, which rides inside the seal and never crosses the API in the clear (the CLI's `seal` keeps `link` from DIVE-9861; an older CLI drops it, so the owner gets the words and the two buttons).
