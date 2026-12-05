@@ -388,7 +388,7 @@ function takeResumeNowMarker(): boolean {
 // client rules. Read once per start: `agent config set telegram.profile=`
 // restarts the seat, which is when it can change.
 const LITE_TELEGRAM = CHANNELS.has('telegram') && resolveProfile({ ...process.env, TELEGRAM_STATE_DIR }) === 'lite'
-const dispatcher = new ChannelDispatcher(rpc, stateStore(), { publish, ownerRoute: pairedOwnerRoute, usage: recordUsageSample, transcript: chatTranscript, ...(LITE_TELEGRAM ? { instructions: liteDeveloperInstructions(DEVELOPER_INSTRUCTIONS) } : {}), receipts: attachReceipts, restart: restartWedged }, WORKDIR, configuredModel, rolloutSize, undefined, takeResumeNowMarker)
+const dispatcher = new ChannelDispatcher(rpc, stateStore(), { publish, ownerRoute: pairedOwnerRoute, usage: recordUsageSample, transcript: chatTranscript, ...(LITE_TELEGRAM ? { instructions: liteDeveloperInstructions(DEVELOPER_INSTRUCTIONS) } : {}), restart: restartWedged, receipts: attachReceipts }, WORKDIR, configuredModel, rolloutSize, undefined, takeResumeNowMarker)
 
 // ── approvals (DIVE-5504) ───────────────────────────────────────────────────
 //
