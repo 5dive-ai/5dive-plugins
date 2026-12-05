@@ -62,6 +62,12 @@ export type DispatchMessage = {
    */
   carry?: string[]
   /**
+   * DIVE-9977: on a rewrite turn, the over-cap reply it rewrites. Sent as
+   * written when the rewrite ends without one (it failed or stalled), so the
+   * chat never gets silence. Set by the dispatcher only.
+   */
+  held?: string
+  /**
    * DIVE-8462: how many times this message was re-run on another model after
    * the seat's ChatGPT plan refused the one it asked for. Set by the dispatcher.
    */
@@ -398,6 +404,13 @@ export interface DispatchSink {
    * then falls back to the last owner-facing chat it served.
    */
   ownerRoute?(): DispatchRoute | undefined
+  /**
+   * DIVE-9977: a stalled turn was not stopped by `turn/interrupt`, so the
+   * app-server is wedged. The host restarts it; the queue (already persisted,
+   * with the stalled turn released) runs on the new one. Without it the
+   * dispatcher just starts the next message.
+   */
+  restart?(why: string): void
 }
 
 export type TranscriptRow = { ts: string; dir: 'in' | 'out'; user: string; text: string }
@@ -476,6 +489,29 @@ const MAX_RECEIPTS = 10
 const MAX_RECENT = 3
 /** A compaction whose turn never started stops holding the queue after this. */
 const COMPACT_START_TIMEOUT_MS = 120_000
+/**
+ * DIVE-9977 (box report 2302): a turn that started and then sent nothing held
+ * `state.active` forever, and every later message queued behind it. Silence
+ * this long, with no item open and no approval waiting, is a stall: the turn
+ * is interrupted. Not 3 min: a high-effort model can think a few minutes
+ * before its first item, and a false stall cancels a real answer.
+ */
+export const STALL_MS = 5 * 60_000
+/** With an item open (a tool call, a reasoning item), silence must be this long. */
+export const STALL_OPEN_ITEM_MS = 30 * 60_000
+/** A stalled turn that has not ended this long after `turn/interrupt` is abandoned. */
+export const STALL_INTERRUPT_GRACE_MS = 60_000
+/** `turn/interrupt` to a wedged app-server may never answer; it must not hold the queue. */
+const INTERRUPT_REQUEST_TIMEOUT_MS = 20_000
+export const STALL_LINE = '⚠️ Codex stopped responding to this message, so I cancelled it. Please send it again.'
+
+function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let t: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    t = setTimeout(() => reject(new Error(`${what} got no answer in ${Math.round(ms / 1000)}s`)), ms)
+  })
+  return Promise.race([p, timeout]).finally(() => clearTimeout(t))
+}
 
 /**
  * `thread/resume` loads the whole rollout: on 2026-10-09 a 1.06 GB one grew the
@@ -856,6 +892,13 @@ export class ChannelDispatcher {
   private stopping?: string
   /** DIVE-9629: cancels the timer that runs `state.limitHold` at its reset. */
   private holdTimer?: () => void
+  /** DIVE-9977: the stall watchdog's view of the active turn (in memory). */
+  private lastActivity = 0
+  private openItems = new Set<string>()
+  private ownerWaits = 0
+  private stalled?: { turnId: string; at: number }
+  /** DIVE-9977: the host is restarting a wedged app-server; start nothing on it. */
+  private restarting = false
 
   constructor(
     private readonly rpc: RpcPort,
@@ -1056,6 +1099,7 @@ export class ChannelDispatcher {
         }
         this.remember(message)
         this.markSeen(message.id)
+        this.touch()
         this.persist()
         return 'steered'
       }
@@ -1427,9 +1471,119 @@ export class ChannelDispatcher {
    */
   async tick(): Promise<void> {
     await this.enqueueSerial(async () => {
+      await this.checkStall()
       this.expireCompaction()
       await this.startNext()
     })
+  }
+
+  /**
+   * DIVE-9977: the host is waiting on the owner for the active turn (an
+   * approval). The turn is silent meanwhile and that is not a stall.
+   */
+  async waitingOnOwner<T>(fn: () => Promise<T>): Promise<T> {
+    this.ownerWaits++
+    try { return await fn() } finally {
+      this.ownerWaits--
+      this.touch()
+    }
+  }
+
+  private touch(): void {
+    this.lastActivity = this.clock.now()
+  }
+
+  /** A new active turn: its clock starts now, with nothing open. */
+  private watchTurn(): void {
+    this.openItems.clear()
+    this.stalled = undefined
+    this.touch()
+  }
+
+  /**
+   * DIVE-9977: called on the host's tick. A silent active turn is interrupted;
+   * one the interrupt does not end in time is released here, and the host
+   * restarts the app-server. Either way the waiting chat hears one line and
+   * the queue moves.
+   */
+  private async checkStall(): Promise<void> {
+    const active = this.state.active
+    if (!active) {
+      this.stalled = undefined
+      return
+    }
+    const now = this.clock.now()
+    if (this.stalled?.turnId === active.turnId) {
+      if (now - this.stalled.at >= STALL_INTERRUPT_GRACE_MS) await this.abandonStalled('the turn did not stop after turn/interrupt')
+      return
+    }
+    if (this.ownerWaits > 0) return
+    if (!this.lastActivity) {
+      this.touch()
+      return
+    }
+    if (now - this.lastActivity < (this.openItems.size ? STALL_OPEN_ITEM_MS : STALL_MS)) return
+    this.stalled = { turnId: active.turnId, at: now }
+    try {
+      await withTimeout(this.rpc.request('turn/interrupt', { threadId: this.requireThread(), turnId: active.turnId }),
+        INTERRUPT_REQUEST_TIMEOUT_MS, 'turn/interrupt')
+    } catch (err) {
+      await this.abandonStalled(`turn/interrupt failed: ${errText(err)}`)
+    }
+    // Otherwise its turn/completed (status interrupted) releases it.
+  }
+
+  /** The app-server never ended the stalled turn: release it without waiting. */
+  private async abandonStalled(why: string): Promise<void> {
+    const active = this.state.active!
+    const turnId = active.turnId
+    this.stalled = undefined
+    const progress = this.progress?.turnId === turnId ? this.progress : undefined
+    this.progress = undefined
+    const answered = Boolean(progress?.answered) || this.finalAnswered === turnId
+    this.finalAnswered = undefined
+    const cut = this.cut?.turnId === turnId ? this.cut : undefined
+    this.cut = undefined
+    if (progress) {
+      await this.publishProgress(active.route, `⚠️ Stalled after ${fmtElapsed(Date.now() - progress.startedAt)}`,
+        { turnId, kind: 'progress-done', steps: progress.steps })
+    }
+    this.state.active = undefined
+    if (active.message.control === 'compact') this.state.compacting = undefined
+    this.state.lastTurnError = {
+      at: new Date().toISOString(),
+      detail: `stalled with no progress; ${why}`.slice(0, 240),
+      source: active.route.source,
+      messageId: active.message.id,
+      transient: false,
+      retrying: false,
+      attempt: active.message.dropRetry ?? 0,
+    }
+    for (const key of this.itemText.keys()) {
+      if (key.startsWith(`${turnId}:`)) this.itemText.delete(key)
+    }
+    this.openItems.clear()
+    this.persist()
+    // A failed send must not keep the queue held: the release below still runs.
+    try {
+      if (cut) await this.sink.publish(active.route, cut.text, { turnId, itemId: cut.itemId, kind: 'message', notify: true })
+      else if (!(await this.sendHeld(active.message, active.route, turnId, answered)) && !answered) {
+        await this.sink.publish(active.route, STALL_LINE, { turnId, kind: 'error' })
+      }
+    } catch {}
+    if (this.sink.restart) {
+      this.restarting = true
+      this.sink.restart(`a stalled turn ${turnId} was not stopped (${why})`)
+      return
+    }
+    await this.startNext()
+  }
+
+  /** DIVE-9977: a rewrite that ended without its rewrite sends the reply as written. */
+  private async sendHeld(message: DispatchMessage, route: DispatchRoute, turnId: string, answered: boolean): Promise<boolean> {
+    if (!message.held || answered) return false
+    await this.sink.publish(route, message.held, { turnId, kind: 'message', notify: true })
+    return true
   }
 
   /** DIVE-9659: a resume names the instructions only when they differ from the
@@ -1467,6 +1621,16 @@ export class ChannelDispatcher {
 
   async notification(method: string, params: any): Promise<void> {
     await this.enqueueSerial(async () => {
+      // DIVE-9977: anything the active turn sends is progress for the watchdog.
+      const active = this.state.active
+      if (active && (params?.turnId === active.turnId || params?.turn?.id === active.turnId)) {
+        this.touch()
+        const itemId = params?.item?.id
+        if (typeof itemId === 'string' && itemId) {
+          if (method === 'item/started') this.openItems.add(itemId)
+          else if (method === 'item/completed') this.openItems.delete(itemId)
+        }
+      }
       if (method === 'thread/settings/updated' && params?.threadId === this.state.threadId) {
         this.recordModel('thread/settings/updated', params?.threadSettings?.model, params?.threadSettings?.effort)
         this.persist()
@@ -1498,6 +1662,7 @@ export class ChannelDispatcher {
         if (!turnId) return
         const { message } = this.state.compacting
         this.state.active = { turnId, routeKey: routeKey(message.route), route: message.route, message }
+        this.watchTurn()
         this.persist()
         return
       }
@@ -1581,18 +1746,22 @@ export class ChannelDispatcher {
         // DIVE-9629: /stop asked for this. Not an error, and never re-run.
         const stopped = params?.turn?.status === 'interrupted' && this.stopping === turnId
         if (this.stopping === turnId) this.stopping = undefined
+        // DIVE-9977: the stall watchdog interrupted it. Never re-run, never held.
+        const stalled = !stopped && this.stalled?.turnId === turnId && params?.turn?.status !== 'completed'
+        this.stalled = undefined
+        this.openItems.clear()
         // DIVE-9629: the plan's usage limit. Hold the message and run it again
         // when the window resets, rather than drop it. A teammate turn is not
         // held: its heartbeat brings the work back.
         let holdUntil: number | null = null
-        if (failedDetail && !fallback && !requeue && !stopped && !answered && !completed.message.control
+        if (failedDetail && !fallback && !requeue && !stopped && !stalled && !answered && !completed.message.control
           && completed.route.source !== 'agent' && isUsageLimit(params?.turn?.error ?? { message: failedDetail })) {
           holdUntil = await this.freshLimitReset()
         }
         if (failedDetail && !fallback && !stopped) {
           this.state.lastTurnError = {
             at: new Date().toISOString(),
-            detail: failedDetail.replace(/\s+/g, ' ').trim().slice(0, 240),
+            detail: (stalled ? `stalled with no progress; ${failedDetail}` : failedDetail).replace(/\s+/g, ' ').trim().slice(0, 240),
             source: completed.route.source,
             messageId: completed.message.id,
             transient,
@@ -1619,6 +1788,7 @@ export class ChannelDispatcher {
           await this.publishProgress(completed.route, params?.turn?.status === 'completed'
             ? `✅ Done in ${took}${steps}`
             : stopped ? `✋ Stopped after ${took}${steps}`
+            : stalled ? `⚠️ Stalled after ${took}${steps}`
             : holdUntil ? `⏳ Usage limit after ${took}${steps}`
             : fallback ? `🔁 Switching to ${fallback.model}`
               : requeue ? `🔁 Connection dropped after ${took}${steps}, retrying` : `⚠️ Stopped after ${took}${steps}`,
@@ -1635,11 +1805,16 @@ export class ChannelDispatcher {
             text: cutItPrompt(cut.refusal) + carryNote(carry),
             route: completed.route,
             cut: (completed.message.cut ?? 0) + 1,
+            held: cut.text,
             ...(carry.length ? { carry } : {}),
           })
         } else if (cut) {
           await this.sink.publish(completed.route, cut.text, { turnId, itemId: cut.itemId, kind: 'message', notify: false })
         }
+        // DIVE-9977: a rewrite turn that ended with no rewrite (failed, stalled)
+        // sends the reply it was rewriting, as written. Not when it re-runs.
+        const heldSent = !cut && params?.turn?.status !== 'completed' && !fallback && !requeue && !stopped
+          && !holdUntil && await this.sendHeld(completed.message, completed.route, turnId, answered)
         const compaction = completed.message.control === 'compact' ? this.state.compacting : undefined
         if (compaction) this.state.compacting = undefined
         if (fallback) {
@@ -1657,6 +1832,10 @@ export class ChannelDispatcher {
           this.state.pending.unshift({ ...completed.message, dropRetry: dropRetry + 1 })
         } else if (stopped) {
           await this.sink.publish(completed.route, '✋ Stopped.', { turnId, kind: 'control' })
+        } else if (heldSent) {
+          // The reply as written is the answer; no error on top of it.
+        } else if (stalled) {
+          if (!answered && !cut) await this.sink.publish(completed.route, STALL_LINE, { turnId, kind: 'error' })
         } else if (holdUntil) {
           this.holdMessage(completed.message, holdUntil)
           await this.sink.publish(completed.route,
@@ -1738,6 +1917,7 @@ export class ChannelDispatcher {
     const turnId = result?.turn?.id
     if (typeof turnId !== 'string' || !turnId) throw new Error('turn/start returned no turn id')
     this.state.active = { turnId, routeKey: routeKey(message.route), route: message.route, message }
+    this.watchTurn()
     // A Telegram turn gets the sticky ack: the first progress event opens it
     // (the adapter waits a few seconds before showing it, so a quick answer
     // arrives alone). Other channels keep their plain replies.
@@ -1841,6 +2021,7 @@ export class ChannelDispatcher {
   }
 
   private async startNext(): Promise<void> {
+    if (this.restarting) return
     // A control verb runs without leaving a turn behind (a new session), so
     // keep draining until something actually holds the thread.
     while (!this.state.active && !this.state.compacting && this.state.pending.length > 0) {
