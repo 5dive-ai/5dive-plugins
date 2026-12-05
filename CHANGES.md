@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Fixed — telegram-codex 0.5.67: a Codex agent no longer goes silent when a turn stalls (DIVE-9977)
+
+- Box report 2302: a 73-word reply was refused by the chat cap, the rewrite turn started and then the app-server sent nothing for 6+ minutes; three owner messages stayed queued with no answer and no error. Nothing timed out a turn that had started.
+- The dispatcher's 15 s tick now interrupts a turn that has been silent for 5 minutes (30 with an item open; never while an approval waits on the owner). The chat gets one line and the queue moves. An interrupt the app-server does not honour within 60 s releases the turn and restarts the app-server through the run-loop.
+- A rewrite turn that stalls or fails sends the over-cap reply as written, never silence. `test/dive9977-codex-stall-watchdog.test.ts`.
+
 ### Fixed — telegram 0.5.152 (+ telegram-codex docs): the 👍 rule no longer breaks the rules' word budget (DIVE-9940)
 
 - 0.5.151 put the reaction sentence in the MCP instructions too, which took the rule sentences to 144 words, over their 119-word ratchet (`tests/telegram_instructions_unit.sh`). It merged while GitHub Actions was down, so no check saw it. The sentence is out of the instructions block again (the block is 0.5.150's, byte for byte); the rule stays in the `react` tool description, the silence reminder and the notify-user skill.

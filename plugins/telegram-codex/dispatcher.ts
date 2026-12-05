@@ -388,7 +388,7 @@ function takeResumeNowMarker(): boolean {
 // client rules. Read once per start: `agent config set telegram.profile=`
 // restarts the seat, which is when it can change.
 const LITE_TELEGRAM = CHANNELS.has('telegram') && resolveProfile({ ...process.env, TELEGRAM_STATE_DIR }) === 'lite'
-const dispatcher = new ChannelDispatcher(rpc, stateStore(), { publish, ownerRoute: pairedOwnerRoute, usage: recordUsageSample, transcript: chatTranscript, ...(LITE_TELEGRAM ? { instructions: liteDeveloperInstructions(DEVELOPER_INSTRUCTIONS) } : {}), receipts: attachReceipts }, WORKDIR, configuredModel, rolloutSize, undefined, takeResumeNowMarker)
+const dispatcher = new ChannelDispatcher(rpc, stateStore(), { publish, ownerRoute: pairedOwnerRoute, usage: recordUsageSample, transcript: chatTranscript, ...(LITE_TELEGRAM ? { instructions: liteDeveloperInstructions(DEVELOPER_INSTRUCTIONS) } : {}), receipts: attachReceipts, restart: restartWedged }, WORKDIR, configuredModel, rolloutSize, undefined, takeResumeNowMarker)
 
 // ── approvals (DIVE-5504) ───────────────────────────────────────────────────
 //
@@ -406,14 +406,15 @@ async function answerServerRequest(method: string, params: any): Promise<Record<
     verdict = { behavior: 'unavailable' as const, why: 'no Telegram channel is up to ask the owner' }
   } else {
     try { mkdirSync(TELEGRAM_PERMS_DIR, { recursive: true, mode: 0o700 }) } catch {}
-    verdict = await askOnTelegram({
+    // DIVE-9977: the turn is silent while the owner decides; not a stall.
+    verdict = await dispatcher.waitingOnOwner(() => askOnTelegram({
       permsDir: TELEGRAM_PERMS_DIR,
       ask,
       ...(active?.route.source === 'telegram'
         ? { route: { chat_id: active.route.chat_id, ...(active.route.message_thread_id ? { message_thread_id: active.route.message_thread_id } : {}) } }
         : {}),
       model: dispatcher.snapshot().threadModel?.model,
-    })
+    }))
   }
   process.stderr.write(`codex-dispatcher: ${method} ${verdictLine(verdict)}\n`)
   return approvalResult(method, verdict)
@@ -421,6 +422,16 @@ async function answerServerRequest(method: string, params: any): Promise<Record<
 rpc.onServerRequest = answerServerRequest
 rpc.onNotification = (method, params) => {
   void dispatcher.notification(method, params).catch(err => fatal(`event ${method} failed: ${err}`))
+}
+
+// DIVE-9977: a stalled turn that turn/interrupt did not end means the
+// app-server is wedged. The dispatcher has already released the turn and saved
+// the queue; exiting lets the run-loop restart both (the same path an
+// app-server exit takes), and the queue runs on the fresh one.
+function restartWedged(why: string): void {
+  process.stderr.write(`codex-dispatcher: ${why}; restarting app-server\n`)
+  markFailure('bridge', why)
+  shutdown(1)
 }
 
 async function initialize(): Promise<void> {
