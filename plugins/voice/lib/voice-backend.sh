@@ -37,10 +37,31 @@ VOICE_DEFAULT_EDGE_VOICE="${VOICE_DEFAULT_EDGE_VOICE:-en-US-AriaNeural}"
 # knows — so a persona voice is spoken on this model whatever tts_model says.
 # tts_model/tts_voice stay the box default for an agent that carries no voice.
 VOICE_DEFAULT_PERSONA_TTS_MODEL="${VOICE_DEFAULT_PERSONA_TTS_MODEL:-google/gemini-3.8-flash-lite-tts}"
-# The installed persona of the agent that is CALLING: `agent import` puts it at
-# ~/.claude/persona.yaml of the agent's own unix user, and a seat runs its tools
-# as that user, so the caller's home is the only lookup there is.
-VOICE_PERSONA_FILE="${VOICE_PERSONA_FILE:-${CLAUDE_CONFIG_DIR:-${HOME:-/nonexistent}/.claude}/persona.yaml}"
+# The installed persona of the agent that is CALLING: `agent import` and a pack
+# install put it at .claude/persona.yaml in the agent's own unix home, and a seat
+# runs its tools as that user. DIVE-10000: that home is read from passwd, never
+# from CLAUDE_CONFIG_DIR or HOME first. profile.d exports
+# CLAUDE_CONFIG_DIR=/home/claude/.claude to every login shell, a seat on a shared
+# sign-in gets an auth-profile folder there, and some seat types point HOME at a
+# profile folder: none of those holds this agent's persona, so the reply was
+# spoken in the box default voice. CLAUDE_CONFIG_DIR, then HOME, are read only
+# when the passwd home holds no persona. An explicit VOICE_PERSONA_FILE wins.
+# VOICE_PASSWD_FILE (below) stages passwd for the offline battery.
+voice_caller_home() {
+  local uid; uid=$(id -u 2>/dev/null) || return 1
+  { if [[ -n "${VOICE_PASSWD_FILE:-}" ]]; then cat "$VOICE_PASSWD_FILE"; else getent passwd "$uid"; fi; } 2>/dev/null \
+    | awk -F: -v u="$uid" '$3 == u && $6 != "" { print $6; exit }'
+}
+voice_default_persona_file() {
+  local home f; home=$(voice_caller_home) || home=""
+  local -a cand=()
+  [[ -n "$home" ]] && cand+=("$home/.claude/persona.yaml")
+  [[ -n "${CLAUDE_CONFIG_DIR:-}" ]] && cand+=("$CLAUDE_CONFIG_DIR/persona.yaml")
+  cand+=("${HOME:-/nonexistent}/.claude/persona.yaml")
+  for f in "${cand[@]}"; do [[ -r "$f" ]] && { printf '%s\n' "$f"; return 0; }; done
+  printf '%s\n' "${cand[0]}"
+}
+VOICE_PERSONA_FILE="${VOICE_PERSONA_FILE:-$(voice_default_persona_file)}"
 # The account a partner build seeds its per-box key into (5dive-api
 # partner-box.ts SEEDED_ACCOUNT = "openrouter"). Read last, after every
 # connector file, so a box that holds a connector key behaves exactly as before.

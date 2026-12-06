@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Fixed — voice 1.11.10: an agent speaks in its own persona voice on a box with a shared sign-in (DIVE-10000)
+
+- Mirrors 5dive-voice 1.11.10. Box report 2203: Felix (voice Charon, male) answered in the box default female voice. The persona lookup read `CLAUDE_CONFIG_DIR` first, and every login shell has it pointed at claude's folder (or an auth-profile folder on a shared sign-in), where Felix's persona is not.
+- The persona is now read from `.claude/persona.yaml` in the calling user's own home (from passwd); `CLAUDE_CONFIG_DIR`, then `HOME`, only when that holds none. An explicit `VOICE_PERSONA_FILE` still wins. 5dive-voice `tests/persona-home.test.sh`.
+
 ### Fixed — voice 1.11.9: a reply whose OpenRouter key fails is spoken in the free voice (DIVE-9950)
 
 - Mirrors 5dive-voice 1.11.9. When the paid voice fails for a reply (OpenRouter's 402 once a capped key runs low, a revoked key, an outage), that reply is spoken by edge-tts in the agent's own Microsoft voice instead of falling back to text. `backend` stays `openrouter`, so the next reply tries the key again. `fallback_local=0` in the voice config turns it off; an explicit `--backend=openrouter` never falls back.
