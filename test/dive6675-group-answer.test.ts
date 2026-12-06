@@ -72,7 +72,7 @@ describe('a group the owner adds answers as the setting says', () => {
 })
 
 describe('the hello says how she answers', () => {
-  test('by name, English and Russian, lite and default profile', () => {
+  test('by name, English and ru, lite and default profile', () => {
     expect(groupJoinLines(base)).toEqual(["Hi, I'm Olivia. Call me by name when you need me."])
     expect(groupJoinLines({ ...base, lang: 'ru' })).toEqual(['Привет, я Olivia. Позовите меня по имени, когда понадоблюсь.'])
     expect(groupJoinLines({ ...base, lite: false })).toEqual(["👋 Hi, I'm Olivia. Call me by name when you need me."])

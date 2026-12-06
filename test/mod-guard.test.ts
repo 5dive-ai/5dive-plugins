@@ -486,6 +486,69 @@ describe('policy: openrouter-spend-ask — a gate or row asking lodar to fund Op
   })
 })
 
+describe('policy: public-wording — a banned word in a public pull request, release or issue (DIVE-10006)', () => {
+  // The words are decoded at run time: this file is public and the repos' wording CI
+  // reads it, so it must not carry them either.
+  const w = (b64: string) => Buffer.from(b64, 'base64').toString('utf8')
+  const LANG = w('UnVzc2lhbg==') // the language's English name
+  const CITY = w('TW9zY293')
+  const PARTNER = w('b2lub2E=')
+  const OWN = w('0YDRg9GB0YHQutC4') // the language's own adjective form
+  const DOMAIN = w('c2hvcC5leGFtcGxlLnJ1')
+  const withFiles = (command: string, files: Record<string, string>) => ({ ...bash(command), files })
+
+  test("#1910's own title is refused before gh runs", () => {
+    expect(verdict(bash(`gh pr create --title "feat(route): install pages under a neutral path on unbranded boxes, and in ${LANG}" --body "x"`))).toBe('public-wording')
+  })
+
+  test('the whole deny list, every publish verb, any case', () => {
+    expect(verdict(bash(`gh pr edit 1910 --title "pages in ${LANG.toLowerCase()}"`))).toBe('public-wording')
+    expect(verdict(bash(`gh release edit v0.152.0 --notes "now for ${PARTNER} boxes"`))).toBe('public-wording')
+    expect(verdict(bash(`gh release create v1.0.0 --title "v1" --notes "reminders at 9 ${CITY} time"`))).toBe('public-wording')
+    expect(verdict(bash(`cd ~/wt/x && gh pr comment 12 --body "${OWN} text"`))).toBe('public-wording')
+    expect(verdict(bash(`gh issue create -R 5dive-ai/5dive --title "${LANG.toUpperCase()} UI"`))).toBe('public-wording')
+    expect(verdict(bash(`gh pr create --title "fix: login on ${DOMAIN}"`))).toBe('public-wording')
+  })
+
+  test('a body or notes FILE is read too', () => {
+    const f = '/tmp/scratch/10006-body.md'
+    expect(evaluate(SHIPPED, withFiles(`gh pr create --title "ok" --body-file ${f}`, { [f]: `adds ${LANG} strings` }), NO_ENV)?.policy).toBe('public-wording')
+    expect(evaluate(SHIPPED, withFiles(`gh pr create --title "ok" -F ${f}`, { [f]: `adds ${LANG} strings` }), NO_ENV)?.policy).toBe('public-wording')
+    expect(evaluate(SHIPPED, withFiles(`gh release create v2 --notes-file=${f}`, { [f]: `adds ${LANG} strings` }), NO_ENV)?.policy).toBe('public-wording')
+    expect(evaluate(SHIPPED, withFiles(`gh pr create --title "ok" --body-file ${f}`, { [f]: 'adds strings in more languages' }), NO_ENV)).toBeNull()
+  })
+
+  test('the wording the rule asks for passes, and so do codes and the script name', () => {
+    expect(verdict(bash('gh pr create --title "feat(route): install pages in more languages" --body "lang=ru, Cyrillic letters, example.test"'))).toBeNull()
+    expect(verdict(bash('gh pr create --title "fix: TAP_STRINGS.ru keeps the owner\'s language"'))).toBeNull()
+  })
+
+  test('not a publication, or a named private repo: not judged', () => {
+    expect(verdict(bash(`grep -rn "${LANG}" src/`))).toBeNull()
+    expect(verdict(bash(`gh pr view 1910 --json title | grep ${LANG}`))).toBeNull()
+    expect(verdict(bash(`gh pr create --repo lodar/5dive-api --title "${PARTNER} seats"`))).toBeNull()
+    expect(verdict(bash(`gh pr create -R https://github.com/lodar/5dive-frontend --title "${PARTNER} page"`))).toBeNull()
+  })
+
+  test('only a recorded seat setting opens it', () => {
+    const c = bash(`gh pr create --title "pages in ${LANG}"`)
+    expect(verdict(c, { FIVEDIVE_MOD_GUARD_ALLOW_PUBLIC_WORDING: '1' })).toBeNull()
+    expect(verdict(c, { FIVEDIVE_MOD_GUARD_ALLOW_PUBLIC_WORDING: '0' })).toBe('public-wording')
+  })
+
+  test('the reason says what to write instead', () => {
+    const r = evaluate(SHIPPED, bash(`gh pr create --title "pages in ${LANG}"`), NO_ENV)?.reason ?? ''
+    expect(r).toContain('more languages')
+    expect(r).toContain("the owner's language")
+    expect(r).toContain('wording-guard.py --text')
+  })
+
+  test('the shipped file does not itself spell the words it refuses', () => {
+    const raw = readFileSync(join(ROOT, 'policy', 'guard.json'), 'utf8')
+    for (const word of [LANG, CITY, PARTNER, OWN]) expect(raw.toLowerCase()).not.toContain(word.toLowerCase())
+  })
+})
+
 describe('engine: require_flags and file_args (DIVE-7673)', () => {
   const doc = (check: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
     compile({ v: POLICY_SCHEMA, policies: [{ id: 'p', rule: 'r', tools: ['Bash'], text_keys: ['command'], deny: 'd {found}', ...extra, checks: [{ id: 'c', say: 's', ...check }] }] })

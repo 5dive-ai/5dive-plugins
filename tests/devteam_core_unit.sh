@@ -96,5 +96,55 @@ t "T17 box-defaults.json holds exactly the four settings, each a string" \
 t "T18 and keeps today's values" 'main marketing|5dive-ai lodar|lodar|/home/claude/projects/5dive' \
   "$(jq -r '[.wake_protected, .own_orgs, .principals, .projects_root] | join("|")' "$D/core/box-defaults.json")"
 
+# DIVE-10006: `5dive push` to a 5dive-ai repo runs the public wording list BEFORE the
+# push, over branch, title, body, new commit messages, added lines and paths. The list
+# here is a stand-in (one made-up word) so the arms grade the plumbing, not the list.
+W=$(mktemp -d)
+cat > "$W/guard.py" <<'GUARD'
+import re
+_DENY_B64 = []
+DENY = re.compile("zorblax", re.I)
+def hits(text):
+    return [m.group(0) for m in DENY.finditer(text)]
+if __name__ == "__main__":
+    raise SystemExit("not run as a script")
+GUARD
+git -C "$W" init -q -b main repo && git -C "$W/repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base
+git -C "$W/repo" update-ref refs/remotes/origin/main HEAD
+git -C "$W/repo" checkout -q -b feat
+wscan() { # <slug> <branch> <title> <body-file>
+  ( warn() { echo "WARN: $*"; }; fail() { echo "FAIL: $*"; exit 1; }; db() { :; }
+    export XDG_CACHE_HOME="$W/cache" FIVEDIVE_WORDING_GUARD_URL="file://$W/guard.py"
+    # shellcheck disable=SC1090
+    source "$D/core/cmd_push.sh"; _push_wording_scan "$W/repo" "$1" "$2" "$3" "$4" )
+}
+printf 'clean\n' > "$W/repo/a.txt"; git -C "$W/repo" add a.txt; git -C "$W/repo" -c user.name=t -c user.email=t@t commit -q -m "feat: a clean change"
+wscan 5dive-ai/x feat "feat: clean" "" >/dev/null; t "P1 a clean push to a public repo passes" 0 "$?"
+t "P2 a title hit is refused and named" 'pull request title: "Zorblax"' "$(wscan 5dive-ai/x feat "feat: Zorblax pages" "")"
+printf 'about zorblax\n' > "$W/body.md"
+t "P3 a body-file hit is refused and named" 'pull request body: "zorblax"' "$(wscan 5dive-ai/x feat "ok" "$W/body.md")"
+t "P4 a branch-name hit is refused" 'branch name: "zorblax"' "$(wscan 5dive-ai/x zorblax-pages "ok" "" 2>/dev/null | head -1)"
+git -C "$W/repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "fix: zorblax pages"
+t "P5 a new commit message hit is refused" 'commit message: "zorblax"' "$(wscan 5dive-ai/x feat "ok" "")"
+git -C "$W/repo" update-ref refs/remotes/origin/feat HEAD
+wscan 5dive-ai/x feat "ok" "" >/dev/null; t "P6 a commit already on a remote ref is not re-judged" 0 "$?"
+printf 'say ZORBLAX\n' > "$W/repo/b.txt"; git -C "$W/repo" add b.txt; git -C "$W/repo" -c user.name=t -c user.email=t@t commit -q -m "feat: b"
+t "P7 an added line is refused" 'added line: "ZORBLAX"' "$(wscan 5dive-ai/x feat "ok" "")"
+wscan lodar/private feat "Zorblax" "" >/dev/null; t "P8 a private (non-5dive-ai) repo is not judged" 0 "$?"
+t "P9 an unfetchable list warns and lets the push go" "WARN" \
+  "$( ( warn() { echo "WARN: $*"; }; export XDG_CACHE_HOME="$W/nocache" FIVEDIVE_WORDING_GUARD_URL="file://$W/missing.py"
+        source "$D/core/cmd_push.sh"; _push_wording_scan "$W/repo" 5dive-ai/x feat ok "" ) | cut -c1-4)"
+t "P10 cmd_push refuses on a hit before the dry-run and the push" 1 \
+  "$(awk '/PUBLIC WORDING pre-flight/{w=NR} /if \[\[ \$dry -eq 1 \]\]; then/{d=NR} END{print (w && d && w<d) ? 1 : 0}' "$D/core/cmd_push.sh")"
+# P11/P12 (quinn, DIVE-10006 it2): under the bundle's `set -euo pipefail`, a push whose new
+# commits add NO line (a deletion-only scrub) must still reach the scan, not die silently
+# on grep's exit 1 in the added-lines read.
+git -C "$W/repo" update-ref refs/remotes/origin/feat HEAD
+git -C "$W/repo" rm -q a.txt b.txt; git -C "$W/repo" -c user.name=t -c user.email=t@t commit -q -m "fix: drop two files"
+wstrict() { ( set -euo pipefail; wscan "$@"; echo "SCAN-RAN" ); }
+t "P11 a deletion-only push still runs the scan (set -euo pipefail)" 'SCAN-RAN' "$(wstrict 5dive-ai/x feat "fix: drop" "" 2>&1 | tail -1)"
+t "P12 and a title hit on that push is still refused and named" 'pull request title: "Zorblax"' "$(wstrict 5dive-ai/x feat "fix: Zorblax" "" 2>&1 | head -1)"
+rm -rf "$W"
+
 printf '%s passed, %s failed\n' "$PASS" "$FAIL"
 (( FAIL == 0 ))

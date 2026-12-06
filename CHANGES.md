@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Added — mod 0.6.7 and devteam 0.4.8: a banned word is refused before a public pull request or push, not after (DIVE-10006)
+
+- lodar 2026-12-06, on a public pull request and release that named a country's language: public repos never name it. The repos' wording check only runs once a pull request is already visible, and a pushed commit message cannot be taken back.
+- mod: guard policy `public-wording` refuses `gh pr create|edit|comment|review`, `gh release create|edit` and `gh issue create|edit|comment` whose text, body file or notes file names any word on the public list (the language, the country, its cities, partners, region-only services, .ru sites). A command that names a private `lodar/` repo with `--repo` is not judged. The file spells none of the words: the patterns are written as escapes. Opened only by `FIVEDIVE_MOD_GUARD_ALLOW_PUBLIC_WORDING`.
+- devteam: `5dive push` to a 5dive-ai repo runs the same list first, over the branch name, the pull request title and body, and the commit messages, added lines and file paths not yet on any remote ref, and refuses with what to write instead. The list is read from 5dive-ai/5dive@main (cached 6 h); if it cannot be fetched the push goes on with a warning, and CI still checks.
+- Comments, tests and notes across the plugins name the code `ru` or the Cyrillic script instead of the language; the name-forms helper is now `cyrillicForms`. Behaviour is unchanged.
+
 ### Fixed — dashboard 0.5.50: an ask with one button shows that button in the app chat (DIVE-10004)
 
 - An agent's question with a single option (a lone «Done») was dropped to plain text by `parseQuestion`, which wanted 2 to 10. It now takes 1 to 10, as Telegram does; none is still not a question. A box whose 5dive relay predates one-button asks refuses it, and the question then goes as one numbered line, never lost. `test/dive6715-dashboard-chat-parity.test.ts`.
@@ -7,7 +14,7 @@
 
 ### Fixed — dashboard 0.5.49: the live step in an app chat follows the chat's language, and the app chat says when the owner last wrote (DIVE-10003)
 
-- DIVE-9861 gap 3: in lodar's Russian chat with Felix the step under the reply read «Note the pending archive login in the queue…». The status-label hook writes the model's own English description of a command; the server now shows the step in the language the person last wrote in that chat: a step already in that language as written, else the tool's fixed phrase in Russian (`statuslang.ts`). An English chat is unchanged; Telegram is untouched.
+- DIVE-9861 gap 3: in lodar's non-English (`ru`) chat with Felix the step under the reply read «Note the pending archive login in the queue…». The status-label hook writes the model's own English description of a command; the server now shows the step in the language the person last wrote in that chat: a step already in that language as written, else the tool's fixed phrase in that language (`statuslang.ts`). An English chat is unchanged; Telegram is untouched.
 - The hook also writes `generic`, the tool's fixed phrase, beside the description.
 - Every web-chat message stamps `~/.claude/channels/dashboard/last-inbound` (epoch seconds, 0600). The browser plugin reads it to send a Connect or take-over ask to the app chat while the owner is talking there (gap 5, 5dive-browser).
 - `test/dive10003-dashboard-status-lang.test.ts`.
@@ -51,7 +58,7 @@
 ### Added — telegram 0.5.150: /alerts — pick which limit alerts you get, per AI subscription (DIVE-9779)
 
 - `/alerts` answers one message: a block per subscription («Claude (max1) · 10 agents») with three switches, «When work starts waiting», «When it runs out», «When it's back», and the line «An agent that answers your clients goes silent when the limit runs out.» A tap runs `5dive usage alerts set <account> --<switch>=on|off` (DIVE-9778) and edits that same message. No percentages; «Details» shows the state in words and points at /usage.
-- English and Russian (`alerts.ts` string table, the tapper's language). Root-only like /usage's board: a standard seat gets the admin-tier line. Default profile only; the lite menu and the generated forks have no such command.
+- English and ru (`alerts.ts` string table, the tapper's language). Root-only like /usage's board: a standard seat gets the admin-tier line. Default profile only; the lite menu and the generated forks have no such command.
 - Harness: `test/dive9779-alerts.test.ts` (keyboard builder, tap handler with a stubbed CLI, RU strings, wiring); the registry pins in the lite and parity tests move by this one entry.
 
 ### Fixed — browser 1.103.4 mirror: the robot-check ask no longer fails on large pages (DIVE-9732)
@@ -67,14 +74,14 @@
 
 ### Added — telegram-codex 0.5.64: the partner-client bot (the Telegram lite profile) on Codex (DIVE-9659)
 
-- lodar 2026-11-30: «support codex as much as we support claude». `TELEGRAM_PROFILE=lite` did nothing on a Codex seat, so the CLI and the API refused it for Codex. Now the same flag gives the client's bot: the lite commands only, English and Russian (every other command, `/task_N` included, answers /help); a stranger is told to ask the owner, never given a pairing code; no typed gate answers, no needs-you banner.
+- lodar 2026-11-30: «support codex as much as we support claude». `TELEGRAM_PROFILE=lite` did nothing on a Codex seat, so the CLI and the API refused it for Codex. Now the same flag gives the client's bot: the lite commands only, English and ru (every other command, `/task_N` included, answers /help); a stranger is told to ask the owner, never given a pairing code; no typed gate answers, no needs-you banner.
 - The dispatcher's own lines (sticky progress ack, «🆕 Fresh session», model notices, failure detail) become the typing indicator or one plain lite line; the detail goes to `ops-failures.jsonl`. The thread starts or resumes with the client rules appended to its developer instructions, and a seat switched back to the default bot resumes once with the default text.
 - `lite.ts` and `local-only.ts` are byte copies of the Claude plugin's; the Codex-only part is `lite-door.ts`. Harness: `test/dive9659-codex-lite-profile.test.ts` (18 arms; the 4 dispatcher and wiring arms go red on the pre-change code).
 
 ### Added — dashboard 0.5.47, telegram-codex 0.5.63: the web chat shows the step on a Codex agent, and its voice notes are heard in the owner's language (DIVE-9646)
 
 - dashboard: the manifest declares `fivedive.codex_hooks` (PreToolUse `hooks/status-label.ts`, Stop `hooks/codex-turn-end.ts`), which the 5dive CLI wires into a Codex seat's config.toml. `status-label.ts` reads Codex tool names (`exec`, `exec_command`, `shell`, `unified_exec`, `apply_patch`, `request_user_input` …) as the Claude tool they are (`hooks/codex-tools.ts`); only the name is mapped, never the command text. On the Codex dispatcher's adapter the server now polls the status files and opens "working" for a web-chat message, but only once the seat's Stop hook has stamped a turn there, so a seat whose 5dive does not wire the hooks yet never shows "working" for 30 minutes.
-- telegram-codex: every allowed inbound records the sender's Telegram language in `<state>/lite-lang` (`lite-lang.ts`, the Claude bridge's rule: Russian, else English), the file `5dive-transcribe` reads for a note in `<state>/inbox/`. Before, a Codex seat's voice notes were heard with no language hint.
+- telegram-codex: every allowed inbound records the sender's Telegram language in `<state>/lite-lang` (`lite-lang.ts`, the Claude bridge's rule: ru, else English), the file `5dive-transcribe` reads for a note in `<state>/inbox/`. Before, a Codex seat's voice notes were heard with no language hint.
 - Not changed, measured: the usage-limit notice and auto-resume already reach the web chat on Codex (the dispatcher, DIVE-9629); question taps are not wired (the dispatcher has no handler for Codex's `request_user_input`, and it is off outside plan mode); persona voice already works (a Codex seat carries `~/.claude/persona.yaml`, where `voice-backend.sh` reads it).
 - Harness: `test/dive9646-codex-chat-status-voice.test.ts`, 10 arms, including an end-to-end run of the adapter.
 
@@ -155,7 +162,7 @@
 - The tap (`lsw:<account>`) is the `/account` switch (`applyAccount` → `5dive agent set-account`), once, after arming the same one-shot `resume-next` the rotation path arms, so the agent comes back in this conversation on the new account and answers the message that hit the limit. A refused or failed switch removes that marker. Rotation, its defaults and its settings are untouched.
 - `hooks/lib/limit-switch.ts` holds the pick, the button's words, the callback and the resume arm. The dashboard runs a byte-identical copy (`SHARED.txt`), so both channels pick the same account by the same rules.
 - **The app chat (dashboard 0.5.46):** the dashboard's StopFailure hook sends the same notice words with two buttons, «Switch to <account>» and «Wait for reset». App buttons are a question of 2 to 10 options, enforced by the app, the relay's `ask` op and `question.ts`, so the one action is paired with a do-nothing choice (the notice's own promise) instead of changing three repos' floor. An older relay without `ask` gets the existing numbered-text fallback, and "1"/"2" are answered the same. The offer is recorded under `limit-switch/` until the limit lifts (6 h at most). The server answers a tap before the session sees it: «Switch» runs `5dive agent set-account` once (root first, then the seat's own call for a standard seat; a failed call that in fact landed counts as done and is not repeated), after arming the same `resume-next`, which is removed if nothing moved. «Wait» answers one line. No second account with room, a partner box, or a read past the budget: the notice is byte-for-byte what it was.
-- Harness (app): `test/dive9477-app-limit-switch.test.ts`, 17 arms: the real dashboard hook with a fake `5dive` (one account, or the other at its limit: today's notice, no buttons, no offer; a second account with room: same words plus the two buttons, in English and Russian, passing the server's question parser), the agent-name read, the tap (switch once, wait, "1"/"2", other text passes through, other chat, expiry), the switch runner (root, standard seat, landed-despite-error, refused, bad name) and the server wiring.
+- Harness (app): `test/dive9477-app-limit-switch.test.ts`, 17 arms: the real dashboard hook with a fake `5dive` (one account, or the other at its limit: today's notice, no buttons, no offer; a second account with room: same words plus the two buttons, in English and ru, passing the server's question parser), the agent-name read, the tap (switch once, wait, "1"/"2", other text passes through, other chat, expiry), the switch runner (root, standard seat, landed-despite-error, refused, bad name) and the server wiring.
 - Harness: `test/dive9477-limit-switch.test.ts`, 14 arms: the button only with a second same-AI account with room (no second account, other AI, at limit on 5h or 7d, no/failed/stale reading, unknown current account, typeless list: all none), the callback round trip and its refusals, the budget (a slow read is no button, on time), the resume marker in the shape `5dive-agent-start` validates and its removal, and the wiring (the hook's only new markup; the tap's set-account path).
 
 ### Added — voice 1.11.8: agents learn the app's Faster voice switch (DIVE-9468)
@@ -339,7 +346,7 @@ Harness: 5dive-voice `tests/whisper-model.test.sh` (48 arms; 8 of the 10 new v7-
 ### Added — dashboard 0.5.42: lodar's test version, part two: first sentence first, and the reply tool always loaded (DIVE-8649)
 
 - Two more words for the same one-box labs file (`/var/lib/5dive/voice/labs`, absent on every box). `split`: a voice reply of two or more sentences is spoken as two notes, the first sentence first, posted in order and tagged `voice_part: { turn, n, of }` in the message metadata, so the first words play while the rest is still being made (implies `fast`; a one-sentence reply stays one untagged note; an encrypted chat is spoken whole, as its metadata keeps no tag). Needs the app's player queue (frontend, same row); an older app plays part one only. `loaded`: the reply tool is listed with `_meta["anthropic/alwaysLoad"]: true`, so a new session's first answer does not pay Claude Code's tool search for it (from the next session on). The timing line gains `parts`, `first_ms` and `first_box_ms` for a split reply.
-- Harness: `test/dive8649-dashboard-voice-fast.test.ts` +6 arms (14): the split rule (English, Russian, short first pieces, decimals, a too-long first sentence), the split timing line, and through a stand-in API that keeps metadata: `split` (text, then part 1, then part 2, one turn, no file left), `split` with one sentence (one untagged note), no file (one untagged note, no `_meta`), `loaded` (`_meta` set).
+- Harness: `test/dive8649-dashboard-voice-fast.test.ts` +6 arms (14): the split rule (English, ru, short first pieces, decimals, a too-long first sentence), the split timing line, and through a stand-in API that keeps metadata: `split` (text, then part 1, then part 2, one turn, no file left), `split` with one sentence (one untagged note), no file (one untagged note, no `_meta`), `loaded` (`_meta` set).
 
 ### Added — dashboard 0.5.41: a test version of faster voice answers, on one box only (DIVE-8649)
 
@@ -349,7 +356,7 @@ Harness: 5dive-voice `tests/whisper-model.test.sh` (48 arms; 8 of the 10 new v7-
 ### Fixed — dashboard 0.5.40: when the AI server does not have the agent's model, the office chat says so instead of "Working…" forever (DIVE-8610)
 
 - An office box moved its AI server to another model and the agents kept asking for the old one (the CLI half of DIVE-8610 moves them now). The server answered 404, Claude Code showed "There's an issue with the selected model", and the person in the web chat got no line at all. `classifyFailure` (telegram's `hooks/lib/failure.ts`, synced to the dashboard copy) has a refused-model kind: Claude Code's own sentence, an Anthropic-shape `not_found_error`, `API Error: 404`, and a server's "model … not found / does not exist"; on the pane only Claude Code's status line counts. The dashboard StopFailure hook posts one plain line (`MODEL_NOTICE`, en/ru, no model name or code) in the chat the person wrote in, and starts no resume helper: retrying cannot fix it. Telegram's hook is unchanged (the owner DM still carries the technical line).
-- Harness: `test/dive8610-model-refused.test.ts` (10 arms: each live text, the pane line, 3 negative controls, the notice's wording, and the real dashboard hook with dedup, no helper, the turn-ended signal, Russian, and a plain-stop control).
+- Harness: `test/dive8610-model-refused.test.ts` (10 arms: each live text, the pane line, 3 negative controls, the notice's wording, and the real dashboard hook with dedup, no helper, the turn-ended signal, ru, and a plain-stop control).
 
 ### Added — teams 0.6.0 + telegram-codex 0.5.53: Microsoft Teams on every enterprise setup (DIVE-8464)
 
@@ -1048,9 +1055,9 @@ Harness: `test/dive7032-pick-star.test.ts`.
 
 ### Fixed — telegram 0.5.120: a numbered choice gets its buttons when the pick line has no '?' (DIVE-6995)
 
-lodar, 2026-10-26, forwarding a partner agent's 07:00Z message: *"no buttons - to approve agents plan - so it will be lost most likely and forgotten"*. Since DIVE-6963 the line before a choice names the agent's own pick. That agent wrote it in Russian as a statement («Советую …»), with no '?' and none of the English cue words, so three numbered options went out as plain text.
+lodar, 2026-10-26, forwarding a partner agent's 07:00Z message: *"no buttons - to approve agents plan - so it will be lost most likely and forgotten"*. Since DIVE-6963 the line before a choice names the agent's own pick. That agent wrote it in ru as a statement («Советую …»), with no '?' and none of the English cue words, so three numbered options went out as plain text.
 
-- **The pick line is a cue.** `optionChoices()` also counts recommend/suggest/go with, and in Russian советую, рекомендую, предлагаю/предложу, выбираем/выбрать/выбери/выбор, вариант(ы), какой/какую. Russian words end on the not-a-letter lookahead from DIVE-6859, since JS `\b` is ASCII-only.
+- **The pick line is a cue.** `optionChoices()` also counts recommend/suggest/go with, and in ru советую, рекомендую, предлагаю/предложу, выбираем/выбрать/выбери/выбор, вариант(ы), какой/какую. Cyrillic words end on the not-a-letter lookahead from DIVE-6859, since JS `\b` is ASCII-only.
 - **Still conservative:** a numbered step list with no cue word («Сделал так: 1. … 2. …», "Steps: 1. … 2. …") gets no buttons, and a broken sequence gets none whatever the cue.
 - **Same `tna.ts` in every bridge:** telegram-agy 0.5.26, telegram-codex 0.5.39, telegram-grok 0.5.26, telegram-opencode 0.5.15, telegram-pi 0.1.15.
 
@@ -1121,7 +1128,7 @@ lodar, 2026-10-25: *"should they be able to do it without app via chat?"* Until 
 
 ### Fixed — voice 1.11.0: a short Telegram voice note is heard in its chat's language (DIVE-6872)
 
-Mirror of 5dive-voice 1.11.0. Whisper guessed the language of each note, and on a 2-3 second note with a little noise it guessed English: a Russian «да, давай» came back as "That, that way." When the owner has not set `stt_language`, `5dive-transcribe` now passes the language the telegram plugin already keeps for the chat (`lite-lang`, next to the note's `inbox/`), unless it is English, and the same note is heard word for word. The owner's setting still wins, `auto` included; `--lang=<code>|auto` overrides both for one call.
+Mirror of 5dive-voice 1.11.0. Whisper guessed the language of each note, and on a 2-3 second note with a little noise it guessed English: a Cyrillic «да, давай» came back as "That, that way." When the owner has not set `stt_language`, `5dive-transcribe` now passes the language the telegram plugin already keeps for the chat (`lite-lang`, next to the note's `inbox/`), unless it is English, and the same note is heard word for word. The owner's setting still wins, `auto` included; `--lang=<code>|auto` overrides both for one call.
 
 ### Added — telegram 0.5.113, dashboard 0.5.8: a chat reply over 70 words is refused, so the agent cuts it before the owner reads it (DIVE-6862)
 
@@ -1146,12 +1153,12 @@ A full seat tapped another account and got "❌ Couldn't switch account → chem
 
 `test/dive6867-account-switch.test.ts`: 21 tests; on 0.5.113 the file does not load (the new helpers are missing), and with only the helpers added, the 5 wiring tests are red.
 
-### Fixed — telegram 0.5.112: tap buttons for Russian chats and partner boxes, and agents are told how to get them (DIVE-6859)
+### Fixed — telegram 0.5.112: tap buttons for ru chats and partner boxes, and agents are told how to get them (DIVE-6859)
 
 On a partner box an agent ended with «Делаем так?» and «Какой берём?» as plain text, with nothing to tap.
 
 - **Partner (lite) boxes get the Yes/No pair.** DIVE-5121 held it back for English labels and a no-emoji rule; the labels follow the chat's language since DIVE-5306, and the no-emoji rule covers the partner's cabinet, not the chat.
-- **The Yes/No detector knows Russian.** A question opening with какой/что/кто/где/когда/куда/откуда/почему/зачем/как/сколько/чей (and their common forms), or with «или» in it, is open and gets no Yes/No. The opener is also checked at the start of the last clause, so «Два пути, какой берём?» and "Two paths, which one?" are caught. `tna.ts` stays byte-identical across the forks.
+- **The Yes/No detector knows ru.** A question opening with какой/что/кто/где/когда/куда/откуда/почему/зачем/как/сколько/чей (and their common forms), or with «или» in it, is open and gets no Yes/No. The opener is also checked at the start of the last clause, so «Два пути, какой берём?» and "Two paths, which one?" are caught. `tna.ts` stays byte-identical across the forks.
 - **Both instructions blocks say how to get choice buttons:** a question with set answers ends as a numbered list, 2 to 8 short lines, each of which becomes a button.
 
 `test/dive6859-choice-buttons.test.ts`: 32 tests, 22 of them red on 0.5.111.
@@ -1227,23 +1234,23 @@ Nothing is hand-forked. Telegram's failure reading, reset parsing and resume loc
 
 lodar, 2026-10-21 09:58Z, on DIVE-6673: "or chinese names too, maybe some future chinese users". Before this, an agent answered in a group only to the first word of her display name, as a whole run of letters. Chinese, Japanese and Thai are written without spaces, so in "奥利维亚帮我算一下" the run of letters is the whole sentence, and a bot named 奥利维亚 heard her name only when a comma came after it. An owner also had no way to add a nickname ("Оля") or a name in another script, short of a regex.
 
-access.json now takes `groupsCallNames`, the app's "Also answers to" (written by `agent telegram-access groups <name> --names=`). The plugin re-reads it on every message and keeps it when it saves access.json. Each name calls her the way her display name does: as whole words, with the same spelling-blind key, and with Russian case forms for a word written in Cyrillic ("Оля", "Олю", "Оли", but not "Ольга"). A two-word or hyphenated name ("Mary Ann", "Анна-Мария") needs its words next to each other. Only 2-32 letters, marks, spaces and hyphens count, at most 10 names, and every word needs 2 letters or more ("a -" is skipped); anything else on the list is skipped, so a hand edit can never become a pattern. A name in Han, kana or Thai (her display name too) matches anywhere in the line. One change for every name: a word written in Latin letters now matches only the name itself, not a romanised case form, so "Liv" is not heard in "live". `test/dive6684-call-names.test.ts` has 6 mutants, one per rule, and each turns an arm red. The DIVE-6673 and DIVE-6675 arms still pass, including the negative controls ("оливки").
+access.json now takes `groupsCallNames`, the app's "Also answers to" (written by `agent telegram-access groups <name> --names=`). The plugin re-reads it on every message and keeps it when it saves access.json. Each name calls her the way her display name does: as whole words, with the same spelling-blind key, and with Cyrillic case forms for a word written in Cyrillic ("Оля", "Олю", "Оли", but not "Ольга"). A two-word or hyphenated name ("Mary Ann", "Анна-Мария") needs its words next to each other. Only 2-32 letters, marks, spaces and hyphens count, at most 10 names, and every word needs 2 letters or more ("a -" is skipped); anything else on the list is skipped, so a hand edit can never become a pattern. A name in Han, kana or Thai (her display name too) matches anywhere in the line. One change for every name: a word written in Latin letters now matches only the name itself, not a romanised case form, so "Liv" is not heard in "live". `test/dive6684-call-names.test.ts` has 6 mutants, one per rule, and each turns an arm red. The DIVE-6673 and DIVE-6675 arms still pass, including the negative controls ("оливки").
 
 ### Fixed — telegram 0.5.104: when Claude needs the owner to accept its updated terms, the agent says so in chat (DIVE-6678)
 
 On 2026-10-21 a partner's client moved six agents onto their own Claude login. That account had not accepted Anthropic's updated consumer terms, so every turn failed with `API Error: 400 We've updated our Consumer Terms and Privacy Policy. You'll need to accept them in claude.ai with the email in /status to continue.` The error showed only in the agent's terminal. The owner wrote five messages, heard nothing, and filed a support request (DIVE-6677). Only the owner can fix this, and it takes a minute.
 
-The StopFailure hook now recognises the copy (`hooks/lib/terms.ts`) and sends one plain line: "Claude needs you to accept its updated terms: sign in at claude.ai with the account you connected and accept, then write again." It is in Russian when the owner's last message was mostly Cyrillic, otherwise in the box's client language. It looks only at this failure's own error: the hook payload's error fields, the last assistant message when it is the `API Error:` line, and the last `API Error:` line on the pane. An agent quoting the copy, or an older error further up the pane, does not count. The failure is no longer treated as a limit or a passing error, so no retry helper starts. One notice covers the episode, using its own `terms` dedup stamp (30-minute sliding window). On a partner (lite) box the client gets this notice instead of "try again in a minute". `test/dive6678-terms-notice.test.ts` runs the real hook with a fake `tmux` serving fixture panes. On 0.5.103 (the base it was measured on) four of its arms are red.
+The StopFailure hook now recognises the copy (`hooks/lib/terms.ts`) and sends one plain line: "Claude needs you to accept its updated terms: sign in at claude.ai with the account you connected and accept, then write again." It is in ru when the owner's last message was mostly Cyrillic, otherwise in the box's client language. It looks only at this failure's own error: the hook payload's error fields, the last assistant message when it is the `API Error:` line, and the last `API Error:` line on the pane. An agent quoting the copy, or an older error further up the pane, does not count. The failure is no longer treated as a limit or a passing error, so no retry helper starts. One notice covers the episode, using its own `terms` dedup stamp (30-minute sliding window). On a partner (lite) box the client gets this notice instead of "try again in a minute". `test/dive6678-terms-notice.test.ts` runs the real hook with a fake `tmux` serving fixture panes. On 0.5.103 (the base it was measured on) four of its arms are red.
 
 ### Added — telegram 0.5.103: a group added later answers as the app's "In groups, answer" says, and the hello says how she answers (DIVE-6675)
 
-The 5dive app gets one setting per agent, "In groups, answer: when called by name · every message". The box verb `agent telegram-access groups` sets `requireMention` on every group and stores `groupsRequireMention` in access.json. The plugin now keeps that key when it saves access.json, and a group an owner adds later gets it as its `requireMention` (absent = by name, as before). The hello in a group the owner adds says "Hi, I'm <name>. Call me by name when you need me." (Russian: "Привет, я <name>. Позовите меня по имени, когда понадоблюсь."), and in a group set to every message "I answer messages in this group." The old "Mention me (@bot) to ask something" is gone. A non-admin bot with Group Privacy on keeps its reply-only line, because it never sees its name. `test/dive6675-group-answer.test.ts` covers the new-group default, the kept key and the hello in both languages; 6 of its 11 arms go red on 0.5.102. Live: a test bot in a real group started 0 turns on two untagged lines and 1 on a name call; after the verb switched it to every message, with no restart, an untagged line started a turn, and after it switched back it did not. A group added under each mode got the matching hello and `requireMention`.
+The 5dive app gets one setting per agent, "In groups, answer: when called by name · every message". The box verb `agent telegram-access groups` sets `requireMention` on every group and stores `groupsRequireMention` in access.json. The plugin now keeps that key when it saves access.json, and a group an owner adds later gets it as its `requireMention` (absent = by name, as before). The hello in a group the owner adds says "Hi, I'm <name>. Call me by name when you need me." (ru: "Привет, я <name>. Позовите меня по имени, когда понадоблюсь."), and in a group set to every message "I answer messages in this group." The old "Mention me (@bot) to ask something" is gone. A non-admin bot with Group Privacy on keeps its reply-only line, because it never sees its name. `test/dive6675-group-answer.test.ts` covers the new-group default, the kept key and the hello in both languages; 6 of its 11 arms go red on 0.5.102. Live: a test bot in a real group started 0 turns on two untagged lines and 1 on a name call; after the verb switched it to every message, with no restart, an untagged line started a turn, and after it switched back it did not. A group added under each mode got the matching hello and `requireMention`.
 
 ### Added — telegram 0.5.102: in a group, an agent answers when called by her name, and keeps the group's whole chat as context without answering it (DIVE-6673)
 
-A partner's client, relayed by lodar on 2026-10-21, wants his agent in his Telegram group so that she reads every message, does not answer each one, and answers only when called by name, in Russian too. In a group that requires a mention (the default), the plugin answered an @username mention, a reply to the bot, or a hand-written `mentionPatterns` match. It dropped everything else and kept none of it, so when someone did call her she knew nothing of what the group had said.
+A partner's client, relayed by lodar on 2026-10-21, wants his agent in his Telegram group so that she reads every message, does not answer each one, and answers only when called by name, in ru too. In a group that requires a mention (the default), the plugin answered an @username mention, a reply to the bot, or a hand-written `mentionPatterns` match. It dropped everything else and kept none of it, so when someone did call her she knew nothing of what the group had said.
 
-Her name now counts as a mention: the first word of the bot's display name (getMe `first_name`) as a whole word, any case, in Latin or Cyrillic whichever it is written in, and in its Russian case forms ("Olivia", "Оливия", "Оливии", "Оливию", "Оливией"). Words that only share the stem ("оливки", "оливы") do not count. `mentionPatterns` still adds triggers. A group message that calls her in none of these ways starts no turn, no typing indicator and no reaction. Every message from an allowed member is appended to `grouplog/<chat>.jsonl` under the plugin state dir (local only, mode 0600), along with her own replies. The log is never pruned and nothing deletes it; the box's disk sweep only touches its own allowlist. An `edited_message` is logged as its own line keyed by the original message_id, and a read shows the latest text marked "(edited; was: …)"; an edit never starts a turn. When she is called, the last 20 untagged lines since her last call come before the message under a header that marks them untrusted group chat, with `group_context="<n>"` in the meta. `recent_messages` on a group chat_id reads the whole history: the last N, or `since=<date>` / `all=true` oldest first in pages of 300; its description names the file and says deleted messages may still be there. `test/dive6673-group-name-trigger.test.ts` covers the name match in both scripts, the log, edits, paging and the wiring; its wiring arms go red on the 0.5.101 shapes.
+Her name now counts as a mention: the first word of the bot's display name (getMe `first_name`) as a whole word, any case, in Latin or Cyrillic whichever it is written in, and in its Cyrillic case forms ("Olivia", "Оливия", "Оливии", "Оливию", "Оливией"). Words that only share the stem ("оливки", "оливы") do not count. `mentionPatterns` still adds triggers. A group message that calls her in none of these ways starts no turn, no typing indicator and no reaction. Every message from an allowed member is appended to `grouplog/<chat>.jsonl` under the plugin state dir (local only, mode 0600), along with her own replies. The log is never pruned and nothing deletes it; the box's disk sweep only touches its own allowlist. An `edited_message` is logged as its own line keyed by the original message_id, and a read shows the latest text marked "(edited; was: …)"; an edit never starts a turn. When she is called, the last 20 untagged lines since her last call come before the message under a header that marks them untrusted group chat, with `group_context="<n>"` in the meta. `recent_messages` on a group chat_id reads the whole history: the last N, or `since=<date>` / `all=true` oldest first in pages of 300; its description names the file and says deleted messages may still be there. `test/dive6673-group-name-trigger.test.ts` covers the name match in both scripts, the log, edits, paging and the wiring; its wiring arms go red on the 0.5.101 shapes.
 
 ### Fixed — dashboard 0.5.3 + telegram-codex 0.5.36: a Codex agent answers a voice note by voice (DIVE-6579)
 
@@ -1287,9 +1294,9 @@ Mirror of 5dive-voice 1.9.1. On 2026-10-17 Microsoft changed the client token it
 
 ### Changed — telegram 0.5.98: a human gate's tap confirmations follow the owner's language (DIVE-6433)
 
-The 5dive CLI now writes a human gate's header and buttons in the owner's language (the `lite-lang` file this plugin keeps from the sender's Telegram language). After a tap, though, this plugin still answered in English: "Answered: approved", "✅ answered: approved", "This task no longer has a gate.", "Already answered …". Those now follow the tapper's language like the other buttons the plugin answers (DIVE-5306): a Russian tap reads "Ответ принят: одобрено". English is unchanged.
+The 5dive CLI now writes a human gate's header and buttons in the owner's language (the `lite-lang` file this plugin keeps from the sender's Telegram language). After a tap, though, this plugin still answered in English: "Answered: approved", "✅ answered: approved", "This task no longer has a gate.", "Already answered …". Those now follow the tapper's language like the other buttons the plugin answers (DIVE-5306): a ru tap reads "Ответ принят: одобрено". English is unchanged.
 
-The value recorded on the gate does not change with the language: `task answer` still gets `approved`, `denied`, `done` or the option itself, so a tap on a Russian button answers the gate exactly like the English one. `tna.ts` takes an optional language and stays byte-identical across every fork; the forks keep calling it without one. `test/dive6433-gate-language.test.ts` pins the English copy, the Russian copy and the language-neutral answer.
+The value recorded on the gate does not change with the language: `task answer` still gets `approved`, `denied`, `done` or the option itself, so a tap on a ru button answers the gate exactly like the English one. `tna.ts` takes an optional language and stays byte-identical across every fork; the forks keep calling it without one. `test/dive6433-gate-language.test.ts` pins the English copy, the ru copy and the language-neutral answer.
 
 ### Changed — telegram 0.5.97: no 👀 on every message unless the box asks for one
 
@@ -1532,7 +1539,7 @@ Escalate / Do now / Done / Cancel / Wake buttons, and a typed gate answer that c
 refused outright. `/account` shows the current account. `/inbox` lists every gate and says the
 tap-button digest for hard gates needs an admin tier.
 
-What needs root answers with one message, in English or Russian: *This needs an admin-tier agent. Ask
+What needs root answers with one message, in English or ru: *This needs an admin-tier agent. Ask
 your box admin, or switch this agent to admin in the dashboard.* That covers `/update`, `/login`,
 `/agents start|stop|restart`, `/digest on|off|at`, the account switch and rotation buttons, the tier-2
 gate resend, and the council, owner-ask and browser-connect taps. It replaces DIVE-5220's two separate
@@ -1556,19 +1563,19 @@ The inbox banner and /status read the same cache, so they no longer drop out und
 
 ### Added — Telegram buttons follow the user's language, and lite gains /stop /status /restart /clear (DIVE-5306), telegram 0.5.79
 
-A partner's users mostly write in Russian, and an agent's yes/no question came with English buttons
+A partner's users mostly write in ru, and an agent's yes/no question came with English buttons
 (lodar, 2026-10-01). The buttons the bridge writes under an agent's question are now in the human's
 Telegram language on both profiles: Yes/No, the permission prompt's See more / Allow / Deny and their
 outcome line, and the replies to a tap (also for the question picker). A `ru` or `ru-*` app language gets
-Russian; any other gets English, byte-for-byte as before. The strings live in one table,
+ru; any other gets English, byte-for-byte as before. The strings live in one table,
 `TAP_STRINGS` in `hooks/lib/lite.ts`, beside `LITE_STRINGS`. The language is the last inbound's
 `language_code` for that chat, now recorded on every profile (it used to be lite only), so a message
 with no code changes nothing. What a tap relays to the agent stays English: a tap on «✅ Да» still
-reads `yes (tapped the ✅ Yes button …)` with `button=✅ Yes`. The question picker shows a Russian
+reads `yes (tapped the ✅ Yes button …)` with `button=✅ Yes`. The question picker shows a ru
 tapper the option they picked instead of the English answer sentence the agent gets.
 
 Not translated: the task cards, the gate inbox and the admin pickers (/model, /effort, /account,
-rotation, /login). Their message bodies are English operator text, and Russian buttons under an English
+rotation, /login). Their message bodies are English operator text, and ru buttons under an English
 card would read worse than today. Lite keeps no Yes/No pair (DIVE-5121), unchanged.
 
 The lite profile gains `/stop`, `/status`, `/restart` and `/clear` (lodar, same day: a sandboxed seat
@@ -1662,7 +1669,7 @@ not involved.
 On a my.5dive server the agents run on a small one-time AI allowance. When it ran out the agents just
 went quiet, and nothing said why. Now each agent on it sends its owner one message in its own chat:
 "I've used up the free AI that came with your server. Connect your own AI subscription to keep me
-talking and speaking.", with a **Connect my AI** button to the app (English and Russian).
+talking and speaking.", with a **Connect my AI** button to the app (English and ru).
 
 - Only agents on the server's `demo-ai` account (the account that holds that allowance). Dashboard
   and partner servers have no such account, and nothing changes for them.
@@ -1902,7 +1909,7 @@ value but `lite` is the default profile, and every lite branch is a guard on tha
 
 Under `lite`:
 - **Commands:** `/start` `/new` `/stop` `/usage` `/account` `/help`, pushed with `setMyCommands` in
-  English and, for `language_code=ru`, Russian. `/clear` is a hidden alias of `/new`. Every other
+  English and, for `language_code=ru`, ru. `/clear` is a hidden alias of `/new`. Every other
   command, org ones included, gets the `/help` reply. `/start` goes to the agent, which greets in its
   own voice. `/usage` reads the allowance from the agent's own OpenRouter key (`GET /api/v1/key`), or
   says the client runs on their own subscription. `/account` is a URL button (not `web_app`) to

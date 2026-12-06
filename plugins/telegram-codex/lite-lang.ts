@@ -2,12 +2,12 @@
 //
 // 5dive-transcribe (the voice plugin) hears a Telegram voice note that sits in
 // <channel state>/inbox/ with the language named in <channel state>/lite-lang,
-// so a Russian note is not heard as English (DIVE-5306/6872). On a Claude seat
+// so a ru note is not heard as English (DIVE-5306/6872). On a Claude seat
 // the telegram plugin's server writes that file from each inbound's Telegram
 // language_code (telegram/server.ts noteChatLang). This bridge never wrote it,
 // so on a Codex seat ~/.codex/channels/telegram/lite-lang did not exist and
 // every note was heard with no language hint. Same rule as the Claude side
-// (telegram/hooks/lib/lite.ts liteLang): Russian, else English; an inbound with
+// (telegram/hooks/lib/lite.ts liteLang): ru, else English; an inbound with
 // no language_code changes nothing. Best-effort: never throws.
 
 import { readFileSync, writeFileSync } from 'node:fs'

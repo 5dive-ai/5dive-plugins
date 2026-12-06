@@ -83,7 +83,7 @@ describe('voicefast.ts', () => {
   test('split: the first sentence and the rest; too short a first piece runs on; one sentence is not split', () => {
     expect(splitFirstSentence('Yes, Friday at ten works. I have put it in the calendar and told Anna.'))
       .toEqual(['Yes, Friday at ten works.', 'I have put it in the calendar and told Anna.'])
-    // Russian must split the same way.
+    // ru must split the same way.
     expect(splitFirstSentence('Да, в пятницу в десять подходит. Я уже добавил это в календарь.'))
       .toEqual(['Да, в пятницу в десять подходит.', 'Я уже добавил это в календарь.'])
     expect(splitFirstSentence('Ok. Sure! The meeting is on Friday at ten. Anna is coming too.'))

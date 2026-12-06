@@ -134,7 +134,7 @@ const termsCalls = () => calls().filter(c => c.text === TERMS_NOTICE.ru || c.tex
 describe('DIVE-6678 terms notice, driven', () => {
   const T = 30000
 
-  test('a fixture pane carrying the copy produces exactly one owner notice, in Russian', async () => {
+  test('a fixture pane carrying the copy produces exactly one owner notice, in ru', async () => {
     const base = await startStub()
     const r = fire(base, { pane: PANE_TERMS, transcript: transcript('Ау бля') })
     expect(r.code).toBe(0)

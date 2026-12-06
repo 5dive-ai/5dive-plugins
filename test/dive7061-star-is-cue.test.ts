@@ -20,7 +20,7 @@ describe('optionChoices — a ⭐ option is the cue (DIVE-7061)', () => {
       { marker: '1', label: 'Keep 22', pick: true },
       { marker: '2', label: 'Say over 30', pick: false },
     ]))
-  test('2. a Russian statement pick line with no cue word and a ⭐ option gets buttons', () =>
+  test('2. a Cyrillic statement pick line with no cue word and a ⭐ option gets buttons', () =>
     expect(optionChoices('Я бы оставил 22, так честнее.\n1. ⭐ Оставить 22\n2. Написать больше 30').map(o => o.label))
       .toEqual(['Оставить 22', 'Написать больше 30']))
   const YES = [
@@ -34,7 +34,7 @@ describe('optionChoices — a ⭐ option is the cue (DIVE-7061)', () => {
 describe('optionChoices — no cue and no ⭐ still gets none (DIVE-7061)', () => {
   test('3. an English step list', () =>
     expect(optionChoices('Steps:\n1. pull\n2. restart')).toEqual([]))
-  test('4. a Russian step list', () =>
+  test('4. a Cyrillic step list', () =>
     expect(optionChoices('Сделал так:\n1. Обновил\n2. Перезапустил')).toEqual([]))
   test('a ⭐ over a broken sequence still gets none', () =>
     expect(optionChoices('I\'d keep 22.\n1. ⭐ Keep 22\n3. Say over 30')).toEqual([]))

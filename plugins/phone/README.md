@@ -38,7 +38,7 @@ the owner. Reconnecting needs no new code, provided "Disable adb authorization t
 
 The same policy file as `5dive browser` (`sudo 5dive browser approvals policy set careful`, or
 `sudo 5dive phone approvals policy set careful`). A tap on Send, Post, Pay/Buy or Delete
-(read off the control's own label or id, in English, Russian, German, Spanish and French) and
+(read off the control's own label or id, in English, ru, German, Spanish and French) and
 any step the agent labels with `"kind"`:
 
 - standard (default): paying stops; sending, posting and deleting run and are logged;

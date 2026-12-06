@@ -93,7 +93,7 @@ describe('a group the owner adds later', () => {
 
 describe('the hello tells nobody else to call her', () => {
   const base = { lite: true, lang: 'en' as const, name: 'Olivia', username: 'o_bot', title: 'Family', chatId: '-1', approved: true, announce: false, privacyOn: false, fivedive: true }
-  test('English and Russian, lite and default profile', () => {
+  test('English and ru, lite and default profile', () => {
     expect(groupJoinLines({ ...base, ownerOnly: true })).toEqual(["Hi, I'm Olivia. I answer only the person who added me."])
     expect(groupJoinLines({ ...base, lang: 'ru', ownerOnly: true })).toEqual(['Привет, я Olivia. Я отвечаю только тому, кто меня добавил.'])
     expect(groupJoinLines({ ...base, lite: false, ownerOnly: true })).toEqual(["👋 Hi, I'm Olivia. I answer only the person who added me."])

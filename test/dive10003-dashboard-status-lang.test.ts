@@ -14,12 +14,12 @@ describe('statusInLang', () => {
     expect(statusInLang('Note the pending archive login in the queue', 'Running a command', 'en')).toBe('Note the pending archive login in the queue')
     expect(statusInLang('Reading files', undefined, 'en')).toBe('Reading files')
   })
-  test("a Russian chat never shows the model's English description: the tool's phrase, in Russian", () => {
-    // lodar's chill-gorge shot (DIVE-9861): this exact line under a Russian reply.
+  test("a ru chat never shows the model's English description: the tool's phrase, in ru", () => {
+    // lodar's chill-gorge shot (DIVE-9861): this exact line under a ru reply.
     expect(statusInLang('Note the pending archive login in the queue', 'Running a command', 'ru')).toBe('Выполняю команду')
     expect(statusInLang('Check the archive', 'Working with a helper', 'ru')).toBe('Работаю с помощником')
   })
-  test('every fixed phrase the hook can write has a Russian one', () => {
+  test('every fixed phrase the hook can write has a ru one', () => {
     const tools = ['Read', 'Edit', 'Grep', 'WebFetch', 'WebSearch', 'TodoWrite', 'AskUserQuestion', 'Skill', 'Bash', 'Agent', 'mcp__x__y', 'Whatever']
     for (const t of tools) {
       const phrase = labelFor(t, {}, P)!
@@ -28,7 +28,7 @@ describe('statusInLang', () => {
       expect(/[А-я]/.test(ru)).toBe(true)
     }
   })
-  test('a step the agent already wrote in Russian is shown as written', () => {
+  test('a step the agent already wrote in ru is shown as written', () => {
     expect(statusInLang('Ищу запись 1910 года', 'Running a command', 'ru')).toBe('Ищу запись 1910 года')
   })
   test('an English step with no generic phrase still never shows in English', () => {

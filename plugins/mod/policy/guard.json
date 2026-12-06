@@ -310,6 +310,48 @@
         }
       ],
       "deny": "{found}. The whole frontend tree is over a gigabyte to install and its node grew to 3.3 GB on poke-two on 2026-11-19, the morning every seat froze. A grader reads CI at the graded head (5dive/CLAUDE.md) instead of installing; anything that truly needs the tree runs on 5dive-ci over ssh. Only a recorded seat setting opens this: FIVEDIVE_MOD_GUARD_ALLOW_HEAVY_LOCAL. [{rule}]"
+    },
+    {
+      "id": "public-wording",
+      "rule": "Public 5dive-ai repos never name that country, its language, its cities, a partner or a region-only service, and the words are refused BEFORE a pull request, release or comment is public, because the repos' wording CI only reads it once it is visible (lodar, TG 2026-12-06; DIVE-10006, after 5dive-ai/5dive#1910)",
+      "tools": [
+        "Bash"
+      ],
+      "text_keys": [
+        "command"
+      ],
+      "unless_env": "FIVEDIVE_MOD_GUARD_ALLOW_PUBLIC_WORDING",
+      "file_args": [
+        "--(?:body-file|notes-file)[=\\s]+['\\\"]?([^\\s'\\\";|&)]+)",
+        "(?:^|\\s)-F\\s+['\\\"]?([^\\s'\\\";|&)]+)"
+      ],
+      "checks": [
+        {
+          "id": "named",
+          "find": "(?:\u0072\u0075\u0073\u0073\u0069\u0061)|(?:\u006d\u006f\u0073\u0063\u006f\u0077)|(?:\u043c\u043e\u0441\u043a\u0432)|(?:(?<![\u0430-\u044f\u0451])\u0440\u043e\u0441\u0441\u0438)|(?:(?<![\u0430-\u044f\u0451])\u0440\u0443\u0441\u0441\u043a)|(?:(?<![\\\u0070{\u004c}\\\u0070{\u004e}_])\u0440\u0444(?![\\\u0070{\u004c}\\\u0070{\u004e}_]))|(?:\u006f\u0069\u006e\u006f\u0061)|(?:\u0074\u0069\u006d\u0065\u0077\u0065\u0062)|(?:\u0079\u0061\u006e\u0064\u0065\u0078)|(?:\u044f\u043d\u0434\u0435\u043a\u0441)|(?:\u006d\u006f\u0079\u0073\u006b\u006c\u0061\u0064)|(?:\u043c\u043e\u0439 ?\u0441\u043a\u043b\u0430\u0434)",
+          "flags": "iu",
+          "require_all": [
+            "\\bgh\\s+(?:pr\\s+(?:create|edit|comment|review)|release\\s+(?:create|edit)|issue\\s+(?:create|edit|comment))\\b"
+          ],
+          "unless_any": [
+            "(?:--repo|-R)[=\\s]+['\\\"]?(?:https://github\\.com/)?lodar/"
+          ],
+          "say": "a word public repos never say (\"{match}\") in a public pull request, release or issue"
+        },
+        {
+          "id": "ru-domain",
+          "find": "(?<![\\\u0077.-])[\u0061-\u007a0-9][\u0061-\u007a0-9-]*(?:\\.[\u0061-\u007a0-9-]+)*\\.\u0072\u0075(?![\\\u0077(\\[-]|\\.[\u0061-\u007a])",
+          "flags": "",
+          "require_all": [
+            "\\bgh\\s+(?:pr\\s+(?:create|edit|comment|review)|release\\s+(?:create|edit)|issue\\s+(?:create|edit|comment))\\b"
+          ],
+          "unless_any": [
+            "(?:--repo|-R)[=\\s]+['\\\"]?(?:https://github\\.com/)?lodar/"
+          ],
+          "say": "a .ru site (\"{match}\") in a public pull request, release or issue"
+        }
+      ],
+      "deny": "{found}. Public 5dive-ai repos never name that country, its language, its cities, a partner or a region-only service. For a language write \"more languages\" or \"the owner's language\" (a code like ru and the word Cyrillic are fine); for a partner write \"a partner\"; for a site, example.test. Check a draft first with `python3 scripts/wording-guard.py --text \"<title>\"` in a 5dive-ai/5dive checkout. If the target really is a private lodar/ repo, name it: --repo lodar/<repo>. Only lodar's own word opens this, through the seat's FIVEDIVE_MOD_GUARD_ALLOW_PUBLIC_WORDING setting. [{rule}]"
     }
   ]
 }

@@ -74,14 +74,14 @@ HEARING ON THIS BOX (local only; sudo 5dive voice config set <key> <value>)
                 A code such as ru or en pins it: detection is skipped, and a
                 short note is never heard as the wrong language. Back with auto.
   stt_fast      default 0. 1 decodes greedily (one candidate instead of five):
-                a 20s Russian note went from ~5.2s to ~3.4s with both set,
+                a 20s ru note went from ~5.2s to ~3.4s with both set,
                 slightly less accurate on unclear speech.
 
 MODELS (openrouter only; sudo 5dive voice config set <key> <value>)
 
-  stt_model   default openai/whisper-large-v3-turbo — 99+ languages, Russian
+  stt_model   default openai/whisper-large-v3-turbo — 99+ languages, ru
               among them. meta/muse-voice-transcribe-1.0 is the most accurate
-              option in ENGLISH, but Russian and Ukrainian are NOT among its
+              option in ENGLISH, but ru and Ukrainian are NOT among its
               validated languages and code-switched speech scores badly on it.
               Pick it only if your audio is English.
   tts_model   default microsoft/mai-voice-2-flash — the official successor of
@@ -310,7 +310,7 @@ config_validate() {
       ;;
     *) die "the manifest declares $key with type '$type', which this verb does not know how to set" 2 ;;
   esac
-  # A language whisper is pinned to is a code, not a name: `russian` would be
+  # A language whisper is pinned to is a code, not a name: a language NAME would be
   # sent as-is and every note would fall back to detection (DIVE-5869).
   if [[ "$key" == stt_language && ! "$value" =~ ^(auto|[a-z]{2,3})$ ]]; then
     die "'$value' is not a language code — use a code such as ru, en or uk, or auto to detect it on every note" 2

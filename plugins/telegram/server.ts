@@ -7958,7 +7958,7 @@ if (SEND_ONLY) {
               { scope: { type: 'all_private_chats' } },
             ).catch(() => {})
           })()
-          // DIVE-5121: the lite menu: English for everyone, Russian for ru clients.
+          // DIVE-5121: the lite menu: English for everyone, ru for ru clients.
           if (LITE) void (async () => {
             const account = liteAccountUrl(process.env.TELEGRAM_ACCOUNT_URL) !== null
             for (const lang of ['en', 'ru'] as const) {

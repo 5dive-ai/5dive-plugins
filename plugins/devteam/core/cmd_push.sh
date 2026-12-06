@@ -848,6 +848,17 @@ cmd_push() {
 
   local slug sha; slug=$(_push_repo_slug "$repo")
   sha=$(git rev-parse --short "refs/heads/${branch}")
+
+  # --- PUBLIC WORDING pre-flight (DIVE-10006): see _push_wording_scan. Refused
+  # here, before anything is visible; there is no escape flag, the same list
+  # turns the repo's CI red.
+  local wording_hits wording_title="$pr_title"
+  [[ -n "$wording_title" ]] || wording_title=$(db "SELECT COALESCE(title,'') FROM tasks WHERE id=${id};" 2>/dev/null)
+  if ! wording_hits=$(_push_wording_scan "$repopath" "$slug" "$branch" "$wording_title" "$pr_body_file"); then
+    fail "$E_VALIDATION" "refusing to push '${branch}' to ${slug}: it is a PUBLIC repo and this push names a word public repos never say (DIVE-10006):
+${wording_hits}
+Write \"more languages\" or \"the owner's language\" for a language (a code like ru is fine), \"a partner\" for a partner. A bad COMMIT MESSAGE cannot be fixed on this branch: make a fresh branch from origin/main with one clean commit, point the row's Branch: line at it, and push that. With no --pr-title the pull request takes the row's title, so a hit there is fixed with --pr-title."
+  fi
   # DIVE-2161: the reported state must name the bound the verdict rests on. A flat
   # "ok" over a skipped or cached-bound scan is the same could-not-measure-as-
   # measurement this ticket is about, one line further downstream.
@@ -997,6 +1008,64 @@ _push_subject_type() {
   head="${head%%!*}"     # feat!           ->  feat
   [[ -n "$head" ]] || return 1
   printf '%s' "$head"
+}
+
+# DIVE-10006: A PUBLIC REPO'S WORDS ARE REFUSED BEFORE THEY ARE PUBLIC. The wording
+# check (5dive-ai/5dive scripts/wording-guard.py, run by every public repo's CI)
+# only reads a pull request once it is already visible: #1910 put a country's
+# language name in a public title, body, commit and release that way, and a pushed
+# commit message cannot be taken back without a force-push no seat has. So
+# `5dive push` to a 5dive-ai repo runs the same list first, over the branch name,
+# the pull request's title and body, and the commit messages and added lines that
+# are not yet on any remote ref. It reads the list from 5dive-ai/5dive@main (cached
+# 6 h), the copy CI runs. If the list cannot be fetched it says so and goes on: CI
+# still checks after the push, and a network blip must not stop every push.
+_PUSH_WORDING_URL="${FIVEDIVE_WORDING_GUARD_URL:-https://raw.githubusercontent.com/5dive-ai/5dive/main/scripts/wording-guard.py}"
+
+_push_wording_guard_path() {
+  local cache="${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/5dive/wording-guard.py"
+  if [[ -s "$cache" && -n "$(find "$cache" -mmin -360 2>/dev/null)" ]]; then
+    printf '%s' "$cache"; return 0
+  fi
+  mkdir -p "${cache%/*}" 2>/dev/null
+  local tmp="${cache}.$$"
+  if curl -fsS --max-time 10 -o "$tmp" "$_PUSH_WORDING_URL" 2>/dev/null && grep -q '_DENY_B64' "$tmp" 2>/dev/null; then
+    mv -f "$tmp" "$cache" && { printf '%s' "$cache"; return 0; }
+  fi
+  rm -f "$tmp" 2>/dev/null
+  [[ -s "$cache" ]] && { printf '%s' "$cache"; return 0; }   # a stale list beats none
+  return 1
+}
+
+# _push_wording_scan <repopath> <slug> <branch> <title> <body-file>
+# Prints nothing and returns 0 when clean or not a 5dive-ai repo; on a hit prints
+# one line per place ("commit message: <word>") and returns 1.
+_push_wording_scan() {
+  local repopath="$1" slug="$2" branch="$3" title="$4" bodyf="$5"
+  case "${slug,,}" in 5dive-ai/*) ;; *) return 0 ;; esac
+  local guard
+  if ! guard=$(_push_wording_guard_path); then
+    warn "the public wording check did NOT run before this push to ${slug}: could not fetch ${_PUSH_WORDING_URL}. CI still runs it once the branch is up."
+    return 0
+  fi
+  local msgs added paths body=""
+  msgs=$(git -C "$repopath" log --format='%B' --max-count=200 "refs/heads/${branch}" --not --remotes=origin 2>/dev/null)
+  added=$(git -C "$repopath" log -p --format= --max-count=200 "refs/heads/${branch}" --not --remotes=origin 2>/dev/null \
+            | grep -E '^\+' | grep -vE '^\+\+\+ ') || added=""   # a deletion-only push adds no line: grep exits 1 (set -e)
+  paths=$(git -C "$repopath" log --name-only --format= --max-count=200 "refs/heads/${branch}" --not --remotes=origin 2>/dev/null | sort -u)
+  [[ -n "$bodyf" && -r "$bodyf" ]] && body=$(cat "$bodyf")
+  jq -n --arg branch "$branch" --arg title "$title" --arg body "$body" \
+        --arg msgs "$msgs" --arg added "$added" --arg paths "$paths" \
+        '{"branch name":$branch,"pull request title":$title,"pull request body":$body,"commit message":$msgs,"added line":$added,"file path":$paths}' \
+    | python3 -I -c '
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("wording_guard", sys.argv[1])
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+bad = 0
+for where, text in json.load(sys.stdin).items():
+    for w in sorted(set(m.hits(text or ""))):
+        print("%s: \"%s\"" % (where, w)); bad += 1
+sys.exit(1 if bad else 0)' "$guard"
 }
 
 # _push_mint_pr_title <ident> <repopath> <base> <branch> <task-title>

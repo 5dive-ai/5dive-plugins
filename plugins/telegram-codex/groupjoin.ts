@@ -248,7 +248,7 @@ const hello = (hi: (name: string) => string, reply: string, owner: string, every
     `${hi(name)} ${replyOnly ? reply : ownerOnly ? owner : everyMessage ? every : call}`
 
 /** DIVE-8513: the default profile's join lines in the adder's language (lite
- *  had this since DIVE-5121). English and Russian reuse GROUP_STRINGS' wording;
+ *  had this since DIVE-5121). English and ru reuse GROUP_STRINGS' wording;
  *  the app's menu names are its own translations of "Who can talk to {name}". */
 export const JOIN_STRINGS: Record<JoinLang, JoinText> = {
   en: {

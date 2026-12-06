@@ -1,8 +1,8 @@
 // DIVE-6995: the pick line is a choice cue. Since DIVE-6963 the line before a
 // numbered choice names the agent's own pick, often as a statement with no '?'.
 // A partner agent's 07:00Z voice-settings choice to lodar («Советую …» over three numbered
-// options, in Russian) matched no cue, so it went out as plain text and lodar had
-// to type «1». optionChoices() now counts recommend/suggest/go with and the Russian
+// options, in ru) matched no cue, so it went out as plain text and lodar had
+// to type «1». optionChoices() now counts recommend/suggest/go with and the ru
 // pick words; a numbered STEP list with none of them still gets no buttons.
 import { describe, test, expect } from 'bun:test'
 import { readFileSync } from 'node:fs'
@@ -11,7 +11,7 @@ import { optionChoices } from '../plugins/telegram/tna'
 
 // The partner agent's message is not readable from this seat (its channel log
 // is private to that seat), so this is the same SHAPE as the row records it: a
-// Russian «Советую …» statement, no '?', no other cue word, three numbered options.
+// Cyrillic «Советую …» statement, no '?', no other cue word, three numbered options.
 const PARTNER_0700 = 'В настройках голоса сейчас видно имя OpenRouter. Советую первое: клиенту не нужно знать поставщика.\n1. Убрать имя OpenRouter\n2. Оставить как есть\n3. Показывать только владельцу'
 
 const labels = (t: string) => optionChoices(t).map(o => o.label)
@@ -36,11 +36,11 @@ describe('optionChoices — a pick line is a cue (DIVE-6995)', () => {
 })
 
 describe('optionChoices — negative controls still get none (DIVE-6995)', () => {
-  test('3. a Russian step list with no cue', () =>
+  test('3. a Cyrillic step list with no cue', () =>
     expect(optionChoices('Сделал так:\n1. Обновил\n2. Перезапустил')).toEqual([]))
   test('4. an English step list with no cue', () =>
     expect(optionChoices('Steps:\n1. pull\n2. restart')).toEqual([]))
-  // A Russian word that only CONTAINS a cue stem is not one (lookbehind, not `\b`).
+  // A Cyrillic word that only CONTAINS a cue stem is not one (lookbehind, not `\b`).
   test('a stem inside another word is not a cue', () =>
     expect(optionChoices('Пересоветовался с командой:\n1. Обновил\n2. Перезапустил')).toEqual([]))
   test('a pick line over a broken sequence still gets none', () =>

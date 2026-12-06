@@ -61,7 +61,7 @@ export function ackReactionFor(configured: string | undefined, _lite: boolean): 
   return configured
 }
 
-/** The client's Telegram language → the strings table. Russian, else English. */
+/** The client's Telegram language → the strings table. ru, else English. */
 export function liteLang(code?: string | null): Lang {
   return typeof code === 'string' && code.toLowerCase().startsWith('ru') ? 'ru' : 'en'
 }
@@ -278,7 +278,7 @@ export function tapLang(code: string | null | undefined, chatLang: Lang): Lang {
 }
 
 /** A short duration a client reads: under a minute, minutes, or hours and
- *  minutes. Abbreviated in Russian, so no plural forms are needed. */
+ *  minutes. Abbreviated in ru, so no plural forms are needed. */
 export function liteDuration(lang: Lang, ms: number): string {
   const min = Math.floor(Math.max(0, ms) / 60_000)
   if (min < 1) return lang === 'ru' ? 'меньше минуты' : 'under a minute'

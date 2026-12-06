@@ -127,7 +127,7 @@ describe('DIVE-6714 one notice per wall in the web chat', () => {
     expect(n[0].text).toContain('overloaded')
   })
 
-  test('a Russian message gets the notice in Russian', () => {
+  test('a ru message gets the notice in ru', () => {
     const tp = transcript([inboundEntry('забронируй рейс на пятницу')])
     fire(limit(tp, resetIn(3600)))
     expect(notices()[0].text).toBe('Я достиг лимита использования — вернусь примерно через 1 ч. Тогда и отвечу на ваше сообщение.')

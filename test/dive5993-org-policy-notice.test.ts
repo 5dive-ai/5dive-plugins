@@ -168,8 +168,8 @@ describe('the words', () => {
   })
 })
 
-// DIVE-6599 (lodar, 2026-10-20: "just make it in Russian if your app is in
-// Russian"): the owner's Telegram language picks it; the English stays as it was.
+// DIVE-6599 (lodar, 2026-10-20: the notice in the language the app
+// is in): the owner's Telegram language picks it; the English stays as it was.
 describe('the language', () => {
   const sha = (v: string) => createHash('sha256').update(v).digest('hex')
   const json = (t: string) => t.match(/<pre><code class="language-json">([\s\S]*?)<\/code><\/pre>/)![1]!
@@ -179,7 +179,7 @@ describe('the language', () => {
     expect(orgPolicyText('Ceo', 'en')).toBe(orgPolicyText('Ceo'))
     expect(orgPolicyButton()).toBe('Open claude.ai')
   })
-  test('Russian: the whole guide, the name escaped and in quotes, the same JSON byte for byte, no link', () => {
+  test('ru: the whole guide, the name escaped and in quotes, the same JSON byte for byte, no link', () => {
     const ru = orgPolicyText('Галина <b>', 'ru')
     expect(ru).toContain('Агент «Галина &lt;b&gt;» пока не слышит ваших сообщений.')
     expect(ru).toContain('2. Откройте «Organization settings», затем «Claude Code», затем «Managed settings».')

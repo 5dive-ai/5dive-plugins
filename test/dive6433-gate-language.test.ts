@@ -5,7 +5,7 @@
 // Pins:
 //   1. en copy is byte-identical to the literals server.ts printed before.
 //   2. ru translates the copy and the ack (approved → одобрено).
-//   3. the value `task answer` records is the same for both: a tap on a Russian
+//   3. the value `task answer` records is the same for both: a tap on a ru
 //      button answers the gate exactly like the English one.
 //   4. server.ts reads the tna: copy from TAP_STRINGS and passes the tap language.
 import { describe, test, expect } from 'bun:test'
@@ -35,7 +35,7 @@ describe('en is unchanged', () => {
 })
 
 describe('ru', () => {
-  test('copy and ack are Russian', () => {
+  test('copy and ack are ru', () => {
     const ru = TAP_STRINGS.ru
     expect(ru.gateAnswered(tnaAck('approved', 'ru'))).toBe('Ответ принят: одобрено')
     expect(ru.gateAnsweredEdit(tnaAck('denied', 'ru'))).toBe('✅ ответ: отклонено')

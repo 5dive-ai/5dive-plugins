@@ -126,7 +126,7 @@
           "label": "Hearing model (OpenRouter)",
           "type": "string",
           "default": "openai/whisper-large-v3-turbo",
-          "help": "Used only on OpenRouter. The default understands 99+ languages. meta/muse-voice-transcribe-1.0 is more accurate in English but not validated for Russian or Ukrainian."
+          "help": "Used only on OpenRouter. The default understands 99+ languages. meta/muse-voice-transcribe-1.0 is more accurate in English but not validated for ru or Ukrainian."
         },
         {
           "key": "tts_model",

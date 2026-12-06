@@ -37,7 +37,7 @@
 #
 # WHICH LANGUAGE THE NOTE IS HEARD IN (DIVE-6872, DIVE-7532). whisper guesses
 # the language from the note itself, and guesses wrong: local `base` heard a
-# noisy 2-3 s Russian «да, давай» as "That, that way.", and OpenRouter's
+# noisy 2-3 s Cyrillic «да, давай» as "That, that way.", and OpenRouter's
 # whisper-large-v3-turbo heard a 43 s ENGLISH note as Korean. Told the
 # language, each heard its note word for word. Both backends are told the same
 # language, in this order:
@@ -47,7 +47,7 @@
 #   3. unset: the language of the chat the note came from. A Telegram note sits
 #      in <channel>/inbox/, and the telegram plugin keeps its sender's language
 #      in <channel>/lite-lang (DIVE-5306). That file only says ru or en, and en
-#      means "not Russian" (a German or Ukrainian app writes en too), so only
+#      means "not ru" (a German or Ukrainian app writes en too), so only
 #      a language other than en is passed;
 #   4. otherwise whisper detects it, as it always has.
 set -uo pipefail

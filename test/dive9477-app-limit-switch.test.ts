@@ -112,7 +112,7 @@ describe('the app notice', () => {
     expect(Math.abs(o[0].expiresAt - limit('x').resetsAt * 1000)).toBeLessThan(5_000)
   })
 
-  test('the notice in Russian gets Russian buttons', () => {
+  test('the notice in ru gets ru buttons', () => {
     fire(limit(transcript([inbound('забронируй рейс на пятницу')])), fake5dive({ accounts: 2 }))
     expect(notices()[0].question.options.map((o: { label: string }) => o.label)).toEqual(['Перейти на spare', waitLabel('ru')])
   })
