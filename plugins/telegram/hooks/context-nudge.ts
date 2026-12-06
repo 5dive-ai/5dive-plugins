@@ -19,10 +19,12 @@
 // Normal session: one nudge at 45%. The button makes acting on it one tap.
 //
 // Context % source: the statusline cache (~/.claude/statusline-last.json),
-// which claude refreshes every turn with context_window.used_percentage —
-// the same on-disk payload /status already reads for rate limits. No new
-// plumbing, and it degrades to a clean no-op on older claude builds that
-// don't emit context_window.
+// which claude refreshes every turn with its context_window block — the same
+// on-disk payload /status already reads for rate limits. The % is used tokens
+// over context_window_size (DIVE-9958: never used_percentage, which Claude Code
+// 2.1.334+ measures against the 400k auto-compact window, so 45% meant ~180k on
+// a 1m window). It degrades to a clean no-op on claude builds that don't emit
+// the window size or the token counts.
 
 import { createHash } from 'crypto'
 import { existsSync, readFileSync, writeFileSync } from 'fs'
@@ -36,6 +38,7 @@ import { nudgeFile } from './lib/paths'
 import type { HookPayload } from './lib/types'
 import { isLite, readLiteLang, LITE_STRINGS } from './lib/lite'
 import { localOnly } from './lib/local-only'
+import { contextUsage, type ContextWindowBlock } from './lib/context-usage'
 
 // DIVE-7434: this hook's own deadline, under hooks.json's 8s. Claude Code's
 // timeout did not reap a hook the kernel was throttling (one lived 2:56 h),
@@ -81,7 +84,7 @@ if (localOnly()) process.exit(0)
 // --- Read live context usage from the statusline cache ----------------------
 type StatuslineCache = {
   session_id?: string
-  context_window?: { used_percentage?: number }
+  context_window?: ContextWindowBlock
 }
 const cachePath = join(homedir(), '.claude', 'statusline-last.json')
 if (!existsSync(cachePath)) process.exit(0)
@@ -91,8 +94,9 @@ try {
 } catch {
   process.exit(0)
 }
-const usedPct = cache.context_window?.used_percentage
-if (typeof usedPct !== 'number' || !Number.isFinite(usedPct)) process.exit(0)
+const usage = contextUsage(cache.context_window)
+if (!usage) process.exit(0)
+const usedPct = usage.usedPercentage
 
 // Highest tier the current usage has crossed. Below the first tier → nothing.
 let crossed: { at: number; text: string } | null = null

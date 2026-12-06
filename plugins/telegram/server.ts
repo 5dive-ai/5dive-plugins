@@ -81,6 +81,7 @@ import { unsendableAudio, isAudioFile, voiceFailedNote, voiceFailedError } from 
 import { resolveQuestionTap } from './hooks/lib/question-bridge'
 import { questionLabel } from './hooks/lib/question-bridge'
 import { sweepStaleRelayIn } from './hooks/lib/relay-quarantine'
+import { contextUsage } from './hooks/lib/context-usage'
 import { authStartArgv, LOGIN_ADMIN_TIER } from './hooks/lib/signin'
 import { armSwitchResume, disarmSwitchResume, parseSwitchCallback } from './hooks/lib/limit-switch'
 import { summarizeNeeds, reconcileBanner, armNeedsBanner, retireBannerStore, type BannerState, type NeedSummary } from './banner'
@@ -2582,15 +2583,13 @@ function readContextSnapshot(session: { sessionId: string; cwd: string }): Conte
     const j = JSON.parse(raw)
     const cw = j?.context_window
     if (cw && typeof cw.context_window_size === 'number') {
-      const used = typeof cw.total_input_tokens === 'number' ? cw.total_input_tokens : null
-      const pct = typeof cw.used_percentage === 'number'
-        ? cw.used_percentage
-        : (used !== null ? Math.round((used / cw.context_window_size) * 100) : null)
-      if (used !== null && pct !== null) {
+      // DIVE-9958: the % is counted here, never read from used_percentage —
+      // Claude Code 2.1.334+ measures that against the 400k auto-compact
+      // window, so "46%" sat next to "184.5k / 1m".
+      const usage = contextUsage(cw)
+      if (usage) {
         return {
-          usedTokens: used,
-          windowTokens: cw.context_window_size,
-          usedPercentage: Math.min(100, pct),
+          ...usage,
           modelId: typeof j?.model?.id === 'string' ? j.model.id : undefined,
           modelName: typeof j?.model?.display_name === 'string' ? j.model.display_name : undefined,
           source: 'statusline',
