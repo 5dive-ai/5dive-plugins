@@ -165,10 +165,10 @@ export const OPT_RE = /^opt:(\d+)$/
 const OPTION_LINE_RE = /^\s*(?:[-*>•]\s*)?(⭐\uFE0F?\s*)?([a-zA-Z]|\d{1,2})[).]\s+(\S.*?)\s*$/
 const PICK_STAR_RE = /^⭐\uFE0F?\s*/
 const CHOICE_CUE_RE = /\?|\b(choose|choices?|pick|select|which|option|options|prefer|either|recommend\w*|suggest\w*|go with)\b/i
-// DIVE-6995: the pick line counts as a cue, in Russian too. Since DIVE-6963 the
+// DIVE-6995: the pick line counts as a cue, in ru too. Since DIVE-6963 the
 // line before the list names the agent's own pick, often a statement with no '?'
 // («Советую первый.» / "I recommend the first."), and a partner agent's 3-option choice to
-// lodar went out as plain text. Russian words end on the not-a-letter lookahead
+// lodar went out as plain text. Cyrillic words end on the not-a-letter lookahead
 // DIVE-6859 uses, because JS `\b` is ASCII-only. A step list with none of these
 // words still gets no buttons.
 const CHOICE_CUE_RU_RE = /(?<![\p{L}\p{N}])(совет\p{L}*|рекоменд\p{L}*|предлага\p{L}*|предлож\p{L}*|выб[иое]р\p{L}*|выбра\p{L}*|вариант\p{L}*|какой|какая|какое|какие|какую)(?![\p{L}\p{N}])/iu
@@ -238,8 +238,8 @@ export function optionChoices(text: string): ParsedOption[] {
 // buttons (DIVE-1429: lodar hit that false keyboard three times). The suppress marker
 // (<!-- no-buttons -->) is handled by the caller, which strips it around this check.
 //
-// DIVE-6859: Russian too. «Какой берём?» and «A или B?» got ✅Да/❌Нет. JS `\b` is
-// ASCII-only, so the Russian words end on a not-a-letter lookahead instead. The
+// DIVE-6859: ru too. «Какой берём?» and «A или B?» got ✅Да/❌Нет. JS `\b` is
+// ASCII-only, so the Cyrillic words end on a not-a-letter lookahead instead. The
 // opener is checked at the start of the question AND of its last clause, so a
 // lead-in («Два пути, какой берём?», "Two paths, which one?") is caught as well.
 const WH_OPENER_RE = /^(what|which|who|whom|whose|where|when|why|how)\b/i

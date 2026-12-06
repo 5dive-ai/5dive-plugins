@@ -46,7 +46,7 @@ describe('the greeting', () => {
     expect(liteGreeting('en', null, null)).toBe('Hi!\n\nTell me what you need, and I will get on it.')
     expect(liteGreeting('ru', '  ', undefined)).toBe('Здравствуйте!\n\nНапишите, что нужно сделать, и я возьмусь.')
   })
-  test('Russian frame', () => {
+  test('ru frame', () => {
     expect(liteGreeting('ru', 'Dude', 'Отвечает сообществу')).toBe(
       'Здравствуйте, я Dude.\nОтвечает сообществу.\n\nНапишите, что нужно сделать, и я возьмусь.',
     )

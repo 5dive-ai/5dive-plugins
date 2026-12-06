@@ -1,10 +1,10 @@
 // DIVE-5306: the buttons the bridge writes under an agent's question, and the
 // acks for a tap, follow the human's Telegram language (en + ru). A partner's
-// owners write in Russian and were tapping English Yes/No buttons.
+// owners write in ru and were tapping English Yes/No buttons.
 //
 // Pins:
 //   1. en is byte-identical to the literals server.ts printed before the table.
-//   2. a ru user gets Russian labels and acks.
+//   2. a ru user gets ru labels and acks.
 //   3. what a tap relays to the AGENT is the same English text for both.
 //   4. server.ts reads every one of those labels from TAP_STRINGS, and records
 //      the language on every profile, not only lite.
@@ -40,11 +40,11 @@ describe('en is what the plugin printed before (byte-identical)', () => {
 
 describe('a user whose Telegram language is ru', () => {
   const ru = TAP_STRINGS.ru
-  test('gets Да / Нет on the yes/no keyboard and a Russian ack', () => {
+  test('gets Да / Нет on the yes/no keyboard and a ru ack', () => {
     expect([ru.yes, ru.no]).toEqual(['✅ Да', '❌ Нет'])
     expect([ru.yesAck, ru.noAck]).toEqual(['👍 Да', '👎 Нет'])
   })
-  test('gets Russian permission buttons, keeping the tool name as sent', () => {
+  test('gets ru permission buttons, keeping the tool name as sent', () => {
     expect(ru.permTitle('Bash')).toBe('🔐 Нужно разрешение: Bash')
     expect([ru.allow, ru.deny]).toEqual(['✅ Разрешить', '❌ Запретить'])
   })
@@ -61,7 +61,7 @@ describe('a user whose Telegram language is ru', () => {
 })
 
 describe('which language', () => {
-  test('ru and any ru-* code is Russian; every other code is English', () => {
+  test('ru and any ru-* code is ru; every other code is English', () => {
     for (const c of ['ru', 'RU', 'ru-RU', 'ru-ua']) expect(liteLang(c)).toBe('ru')
     for (const c of ['en', 'en-US', 'de', 'uk', 'be', '', 'xx']) expect(liteLang(c)).toBe('en')
   })

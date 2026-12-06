@@ -23,8 +23,8 @@ VOICE_CONNECTORS_DIR="${VOICE_CONNECTORS_DIR:-/etc/5dive/connectors}"
 VOICE_OPENROUTER_BASE="${VOICE_OPENROUTER_BASE:-https://openrouter.ai/api/v1}"
 
 # Defaults chosen on the 2026-09-13 measurement in the DIVE-4439 body:
-# whisper-large-v3-turbo is $0.011/hr, 99+ languages incl. Russian, 12% WER.
-# Muse is more accurate in English and does NOT validate Russian/Ukrainian, so
+# whisper-large-v3-turbo is $0.011/hr, 99+ languages incl. ru, 12% WER.
+# Muse is more accurate in English and does NOT validate ru/Ukrainian, so
 # it is selectable, never the default.
 VOICE_DEFAULT_STT_MODEL="${VOICE_DEFAULT_STT_MODEL:-openai/whisper-large-v3-turbo}"
 VOICE_DEFAULT_TTS_MODEL="${VOICE_DEFAULT_TTS_MODEL:-microsoft/mai-voice-2-flash}"
@@ -103,7 +103,7 @@ voice_persona_tts_model() { voice_config_get persona_tts_model "$VOICE_DEFAULT_P
 # language on every note and decodes with beam 5, which is what every box does
 # today. An owner whose notes are always in one language can pin it, and can
 # trade a little accuracy for speed with greedy decoding (beam 1). A 20 s
-# Russian note took ~5.2 s on the defaults and ~3.4 s pinned and greedy.
+# ru note took ~5.2 s on the defaults and ~3.4 s pinned and greedy.
 #
 # voice_stt_language — the language code hearing is pinned to, or nothing
 # (auto-detect). `auto` and anything that is not a 2–3 letter code read as unset.
@@ -220,7 +220,7 @@ Vindemiatrix F en-SG-LunaNeural gentle
 Sadachbia M en-SG-WayneNeural lively
 Sadaltager M en-IN-PrabhatNeural knowledgeable
 Sulafat F en-US-JennyNeural warm'
-# Edge voices are per-locale and Russian and Ukrainian have one voice per
+# Edge voices are per-locale and ru and Ukrainian have one voice per
 # gender, so agents there share by gender; that is the pool, not a bug.
 VOICE_EDGE_RU_F=ru-RU-SvetlanaNeural; VOICE_EDGE_RU_M=ru-RU-DmitryNeural
 VOICE_EDGE_UK_F=uk-UA-PolinaNeural;   VOICE_EDGE_UK_M=uk-UA-OstapNeural
@@ -239,9 +239,9 @@ voice_edge_for_base() {
 }
 
 # voice_edge_locale <text> — en|ru|uk from the reply itself: whichever script
-# carries more letters. A client who writes Russian gets replies in Russian, and an
+# carries more letters. A client who writes ru gets replies in ru, and an
 # English voice reading Cyrillic is worse than any voice reading its own
-# language. і ї є ґ exist in Ukrainian and not in Russian.
+# language. і ї є ґ exist in Ukrainian and not in ru.
 voice_edge_locale() {
   local t="$1" cyr lat
   # Every letter in U+0400-U+04FF has exactly one UTF-8 lead byte in D0-D3, so

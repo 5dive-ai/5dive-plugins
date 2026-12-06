@@ -4956,7 +4956,7 @@ if (SEND_ONLY) {
           // all_private_chats menu that would otherwise shadow the default one
           // in DMs (Telegram resolves the most specific scope per chat).
           // DIVE-9659: a lite bot's menu is the lite commands, English for
-          // everyone and Russian for ru clients, in both scopes.
+          // everyone and ru for ru clients, in both scopes.
           if (LITE) {
             const account = liteAccountUrl(process.env.TELEGRAM_ACCOUNT_URL) !== null
             for (const scope of [undefined, { type: 'all_private_chats' as const }]) {

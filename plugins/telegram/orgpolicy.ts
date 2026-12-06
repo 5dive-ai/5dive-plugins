@@ -16,12 +16,12 @@
 // button left, "Open claude.ai", opens the very page step 2 names: it is the
 // admin's shortcut, not a guide the owner has to leave the chat to read.
 //
-// DIVE-6599: in Russian for an owner whose Telegram is in Russian (lodar,
-// 2026-10-20: "just make it in Russian if your app is in Russian"): the chat's
+// DIVE-6599: in ru for an owner whose Telegram is set to ru (lodar,
+// 2026-10-20: the notice in the language the app is in): the chat's
 // language_code, as the bridge's buttons already read it (langOfChat), English
-// when there is none. claude.ai and the 5dive dashboard have no Russian
+// when there is none. claude.ai and the 5dive dashboard have no ru
 // interface, so their menu names stay English, in quotes. The agent's name is
-// in quotes too: Russian would decline it otherwise.
+// in quotes too: ru would decline it otherwise.
 //
 // DIVE-8012: on a partner client's box (TELEGRAM_PROFILE=lite) the bot talks to
 // the partner's client, who has never heard of 5dive and has no 5dive dashboard.

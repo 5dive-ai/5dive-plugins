@@ -61,7 +61,7 @@ describe('the other gates still hold (DIVE-7286)', () => {
     expect(optionChoices('Done:\n1. pulled main\n2. restarted the bot')).toEqual([])
     expect(optionChoices(`Done:\n1. ${'pulled main and rebuilt '.repeat(5)}\n2. restarted`)).toEqual([])
   })
-  test('7. a starred Russian list with no cue word gets buttons', () =>
+  test('7. a starred ru list with no cue word gets buttons', () =>
     expect(optionChoices(`Я бы отправил шутку.\n1. ⭐ ${'длинный черновик ответа '.repeat(5).trim()}\n2. Короткий ответ`).length).toBe(2))
   test('8. nine options get none', () => {
     const nine = Array.from({ length: 9 }, (_, i) => `${i + 1}. ${i === 0 ? '⭐ ' : ''}opt`).join('\n')

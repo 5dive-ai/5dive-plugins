@@ -135,7 +135,7 @@ describe('DIVE-8610 dashboard hook', () => {
     expect(existsSync(join(stateDir(), 'turn-ended'))).toBe(true)
   }, T)
 
-  test('a Russian message gets the line in Russian', () => {
+  test('a ru message gets the line in ru', () => {
     fireDash({ message: CC_LINE, transcript_path: transcript([dashInbound('Подготовь, пожалуйста, договор')]) }, baseEnv())
     expect(notices().map(n => n.text)).toEqual([MODEL_NOTICE.ru])
   }, T)

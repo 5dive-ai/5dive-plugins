@@ -130,15 +130,15 @@ describe('the words', () => {
   })
 })
 
-// DIVE-6599 (lodar, 2026-10-20: "just make it in Russian if your app is in
-// Russian"): the language is the inbound's own; the English stays as it was.
+// DIVE-6599 (lodar, 2026-10-20: the notice in the language the app
+// is in): the language is the inbound's own; the English stays as it was.
 describe('the language', () => {
   const sha = (v: string) => createHash('sha256').update(v).digest('hex')
   test('the English notice is byte-equal to the one before DIVE-6599', () => {
     expect(sha(orgPolicyText())).toBe('87d1de85818f7ce36587e8416b64f263970b0a2708526d86b4ef193a54306744')
     expect(orgPolicyText('en')).toBe(orgPolicyText())
   })
-  test('a Cyrillic inbound, typed or a heard voice note, reads Russian; anything else English', () => {
+  test('a Cyrillic inbound, typed or a heard voice note, reads ru; anything else English', () => {
     expect(noticeLang('привет, ты тут?')).toBe('ru')
     expect(noticeLang('[voice note] привет')).toBe('ru')
     expect(noticeLang('проверь claude.ai пожалуйста')).toBe('ru')
@@ -160,7 +160,7 @@ describe('the language', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
-  test('the Russian notice: the whole guide, the same JSON byte for byte, no link, the personal-account way out', () => {
+  test('the ru notice: the whole guide, the same JSON byte for byte, no link, the personal-account way out', () => {
     const ru = orgPolicyText('ru')
     expect(ru).toContain('Я пока не слышу ваших сообщений здесь.')
     expect(ru).toContain('1. Войдите в claude.ai под аккаунтом администратора.')
@@ -325,7 +325,7 @@ describe.skipIf(!hasTmux)('the real plugin process', () => {
   }
 
   // DIVE-6599: the server hands the inbound's words to the notifier.
-  test('a Russian first message → the notice in Russian', async () => {
+  test('a ru first message → the notice in ru', async () => {
     const r = await runServer(ORG_POLICY, 'Галина, ты меня слышишь?')
     expect(r.events.length).toBe(1)
     expect(r.events[0]!.body).toBe(orgPolicyText('ru'))

@@ -27,14 +27,14 @@ const base: JoinInput = {
   fivedive: true,
 }
 
-describe('a Russian-language owner adds the agent on a regular box', () => {
+describe('a Cyrillic-script owner adds the agent on a regular box', () => {
   const ru = { ...base, lang: 'ru' as const, code: 'ru' }
 
-  test('approved (the owner added it): the hello is Russian, with the wave', () => {
+  test('approved (the owner added it): the hello is ru, with the wave', () => {
     expect(groupJoinLines({ ...ru, approved: true })).toEqual(['👋 Привет, я Olivia. Позовите меня по имени, когда понадоблюсь.'])
   })
 
-  test("waiting (someone else's group): Russian, keeps the group id and the app's menu names in Russian", () => {
+  test("waiting (someone else's group): ru, keeps the group id and the app's menu names in ru", () => {
     const [line] = groupJoinLines({ ...ru, announce: true })
     expect(line).toBe(
       '👋 Привет! Меня добавили в «Family» — id группы: -100123. ' +
@@ -43,14 +43,14 @@ describe('a Russian-language owner adds the agent on a regular box', () => {
     expect(line).not.toMatch(/I'll stay quiet|Who can talk to/)
   })
 
-  test('waiting off 5dive (the OSS fork): Russian, still points at /telegram:access', () => {
+  test('waiting off 5dive (the OSS fork): ru, still points at /telegram:access', () => {
     const [line] = groupJoinLines({ ...ru, announce: true, fivedive: false })
     expect(line).toMatch(CYRILLIC)
     expect(line).toContain('/telegram:access')
     expect(line).toContain('-100123')
   })
 
-  test('privacy on, not admin: the hint is Russian, keeps the warning sign and the @BotFather path', () => {
+  test('privacy on, not admin: the hint is ru, keeps the warning sign and the @BotFather path', () => {
     const lines = groupJoinLines({ ...ru, approved: true, privacyOn: true })
     expect(lines).toEqual([
       '👋 Привет, я Olivia. Чтобы задать вопрос, ответьте на одно из моих сообщений.',

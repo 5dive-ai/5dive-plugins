@@ -150,7 +150,7 @@ describe('what the group is told', () => {
   test('added as an admin (privacy does not apply): the call-by-name hello stays', () => {
     expect(groupJoinLines({ ...base, approved: true, privacyOn: false })).toEqual(["Hi, I'm Olivia. Call me by name when you need me."])
   })
-  test('Russian for an adder whose Telegram language is ru', () => {
+  test('ru for an adder whose Telegram language is ru', () => {
     expect(groupJoinLines({ ...base, lang: 'ru', approved: true })[0]).toStartWith('Привет, я Olivia.')
   })
   test('no lite line names the platform or carries an emoji', () => {

@@ -125,7 +125,7 @@ describe('once per key', () => {
 })
 
 describe('what the owner reads', () => {
-  test('the row\'s words, in plain language, English and Russian', () => {
+  test('the row\'s words, in plain language, English and ru', () => {
     expect(demoNoticeText('en')).toBe("I've used up the free AI that came with your server. Connect your own AI subscription to keep me talking and speaking.")
     expect(demoNoticeText('ru')).toBe('Бесплатный ИИ, который шёл вместе с вашим сервером, закончился. Подключите свою ИИ-подписку, и я снова смогу отвечать и говорить.')
   })

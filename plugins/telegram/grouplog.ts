@@ -10,7 +10,7 @@
 // Two halves, both pure so the gate stays testable:
 //   - nameMentioned(): the bot's display name (getMe first_name) as a whole word,
 //     case-insensitive, in Latin and in Cyrillic whichever script it is written
-//     in, with the Russian case forms (Оливия, Оливии, Оливию, Оливией). DIVE-6684
+//     in, with the Cyrillic case forms (Оливия, Оливии, Оливию, Оливией). DIVE-6684
 //     adds the owner's extra names and matches a Han, kana or Thai name anywhere.
 //   - the group log: every message from an allowed member, append-only JSONL,
 //     one file per group, NEVER pruned (a busy group is a few MB of text a year,
@@ -84,7 +84,7 @@ export function nameKey(word: string): string {
   return s.replace(/(.)\1+/g, '$1')
 }
 
-// Latin name → its usual Russian spelling, only to learn which way it declines
+// Latin name → its usual Cyrillic spelling, only to learn which way it declines
 // (the forms are compared through nameKey, so a different but common spelling
 // still matches). "Olivia" → "оливия", "Anna" → "анна", "Max" → "макс".
 const LAT_TO_CYR: [RegExp, string][] = [
@@ -104,9 +104,9 @@ export function toCyrillic(latin: string): string {
   return [...s].map(ch => LAT_LETTER[ch] ?? ch).join('')
 }
 
-// The Russian case forms of a first name, from its nominative ending. Only the
+// The Cyrillic case forms of a first name, from its nominative ending. Only the
 // name's own forms, so a word that merely shares the stem ("оливки") is not one.
-export function russianForms(nominative: string): string[] {
+export function cyrillicForms(nominative: string): string[] {
   const n = nominative.toLowerCase()
   const stem = n.slice(0, -1)
   const add = (base: string, ends: string[]) => ends.map(e => base + e)
@@ -120,7 +120,7 @@ export function russianForms(nominative: string): string[] {
 }
 
 // The spelling-blind keys of one word as a name: `nom` for itself, `forms` for
-// its Russian case forms too (a Latin word declines as its usual Russian
+// its Cyrillic case forms too (a Latin word declines as its usual ru
 // spelling would). A word written in Latin is only ever its nominative, so the
 // forms of "Liv" ("ливе" → "live") never fire on English words.
 type NameKeys = { nom: string; forms: Set<string> }
@@ -130,7 +130,7 @@ function formKeys(word: string): NameKeys {
   if (!keys) {
     const cyr = CYR.test(word) ? word : toCyrillic(word)
     const nom = nameKey(word)
-    keys = { nom, forms: new Set([nom, ...russianForms(cyr).map(nameKey)]) }
+    keys = { nom, forms: new Set([nom, ...cyrillicForms(cyr).map(nameKey)]) }
     if (formCache.size > 64) formCache.clear()
     formCache.set(word, keys)
   }

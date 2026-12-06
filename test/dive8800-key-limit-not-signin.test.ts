@@ -154,7 +154,7 @@ describe('DIVE-8800 the Stop hook, driven', () => {
     expect(s.some(m => m.text === SIGNIN_NOTICE.client.en || /key limit|openrouter/i.test(m.text))).toBe(false)
   }, T)
 
-  test('in Russian when the chat language is ru', async () => {
+  test('in ru when the chat language is ru', async () => {
     writeFileSync(join(home, 'state', 'lite-lang'), 'ru\n')
     run(STOP, [inbound('привет'), apiError(CAP)], {}, LITE_ENV)
     expect(sent().map(m => m.text)).toEqual([LITE_STRINGS.ru.limitReached(null)])

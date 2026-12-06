@@ -19,12 +19,12 @@
 // 2026-10-12: "give full guide in chat - no links. also suggest to switch to
 // personal account type"). The steps are the 5dive FAQ's channelsEnabled answer.
 //
-// DIVE-6599: the same notice in Russian when the owner writes in Russian (lodar,
-// 2026-10-20: "just make it in Russian if your app is in Russian"). The signal is
+// DIVE-6599: the same notice in ru when the owner writes in ru (lodar,
+// 2026-10-20: the notice in the language the app is in). The signal is
 // the message that set the notice off: the web chat's inbound carries no locale,
-// and a Russian UI's owner writes, or speaks into a heard voice note, in
+// and a ru UI's owner writes, or speaks into a heard voice note, in
 // Cyrillic. No Cyrillic, or an unheard voice note, reads English. claude.ai has
-// no Russian interface and the 5dive dashboard has none either, so their menu
+// no ru interface and the 5dive dashboard has none either, so their menu
 // names stay English, in quotes.
 
 import { existsSync, rmSync, writeFileSync } from 'node:fs'
@@ -52,7 +52,7 @@ const indent = (v: string) => v.split('\n').map(l => `    ${l}`).join('\n')
 
 export type NoticeLang = 'en' | 'ru'
 
-/** Russian when the inbound's letters are mostly Cyrillic, else English. The
+/** ru when the inbound's letters are mostly Cyrillic, else English. The
  *  "[voice note]" tag the box puts on a heard note is not the owner's words. */
 export function noticeLang(text: string): NoticeLang {
   const words = text.replace(/^\s*\[voice note\]/i, '')

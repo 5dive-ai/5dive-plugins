@@ -17,7 +17,7 @@ import {
   callName,
   nameMentioned,
   nameKey,
-  russianForms,
+  cyrillicForms,
   toCyrillic,
   appendGroupLine,
   readGroupLog,
@@ -48,11 +48,11 @@ describe('her name is a mention', () => {
     for (const t of ['Olivia, what did we just decide?', 'what do you think olivia', 'OLIVIA!', 'ok (Olivia) check this'])
       expect(nameMentioned(t, 'Olivia')).toBe(true)
   })
-  test('a Latin name is called in Russian, with its case forms', () => {
+  test('a Latin name is called in ru, with its case forms', () => {
     for (const t of ['Оливия, что решили?', 'спроси Оливию', 'у Оливии есть итог?', 'с Оливией', 'ОЛИВИЯ!'])
       expect(nameMentioned(t, 'Olivia')).toBe(true)
   })
-  test('a Russian name is called in Latin and in its case forms', () => {
+  test('a Cyrillic name is called in Latin and in its case forms', () => {
     expect(nameMentioned('Olivia, total?', 'Оливия')).toBe(true)
     expect(nameMentioned('а ты как думаешь, оливия?', 'Оливия')).toBe(true)
     expect(nameMentioned('напиши Маше', 'Маша')).toBe(true)
@@ -81,11 +81,11 @@ describe('her name is a mention', () => {
     expect(nameMentioned('A plan', 'A')).toBe(false)
     expect(nameMentioned('Olivia', '')).toBe(false)
   })
-  test('the pieces: spelling-blind key, Russian spelling, case forms', () => {
+  test('the pieces: spelling-blind key, Cyrillic spelling, case forms', () => {
     expect(nameKey('Оливия')).toBe(nameKey('Olivia'))
     expect(nameKey('оливы')).not.toBe(nameKey('Оливии'))
     expect(toCyrillic('Olivia')).toBe('оливия')
-    expect(russianForms('оливия')).toEqual(['оливия', 'оливии', 'оливию', 'оливией', 'оливиею', 'оливие'])
+    expect(cyrillicForms('оливия')).toEqual(['оливия', 'оливии', 'оливию', 'оливией', 'оливиею', 'оливие'])
   })
 })
 

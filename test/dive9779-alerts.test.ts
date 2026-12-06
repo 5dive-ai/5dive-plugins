@@ -140,9 +140,9 @@ describe('tap handler (stubbed CLI)', () => {
   })
 })
 
-describe('Russian locale', () => {
+describe('ru locale', () => {
   const rows = parseAlertsList(ENV)!
-  test('every string has a Russian twin, and the screen reads Russian', () => {
+  test('every string has a ru twin, and the screen reads ru', () => {
     expect(Object.keys(ALERTS_STRINGS.ru).sort()).toEqual(Object.keys(ALERTS_STRINGS.en).sort())
     const v = buildAlertsView(rows, 'ru', { details: true, fmtWhen: () => '3 ч' })
     expect(v.text).toContain('Claude (max1) · 10 агентов')

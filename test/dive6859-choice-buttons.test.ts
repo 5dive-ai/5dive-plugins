@@ -12,7 +12,7 @@ import { LITE_INSTRUCTIONS } from '../plugins/telegram/hooks/lib/lite'
 const PLUGINS = join(import.meta.dir, '..', 'plugins')
 const SERVER = readFileSync(join(PLUGINS, 'telegram', 'server.ts'), 'utf8')
 
-describe('yesNoChoice — Russian open questions get no Yes/No (b)', () => {
+describe('yesNoChoice — Cyrillic open questions get no Yes/No (b)', () => {
   const NO = [
     'Какой берём?',
     'Два пути, какой берём?',
@@ -37,7 +37,7 @@ describe('yesNoChoice — Russian open questions get no Yes/No (b)', () => {
   test.each(NO)('no keyboard: %j', q => expect(yesNoChoice(q)).toBe(false))
 })
 
-describe('yesNoChoice — Russian polar questions get Yes/No (b)', () => {
+describe('yesNoChoice — Cyrillic polar questions get Yes/No (b)', () => {
   const YES = [
     'Делаем так?',
     'Готово. Отправляю?',
@@ -53,7 +53,7 @@ describe('yesNoChoice — Russian polar questions get Yes/No (b)', () => {
 describe('the screenshot cases', () => {
   test('«Делаем так?» → Yes/No', () => expect(yesNoChoice('Предлагаю начать с лендинга. Делаем так?')).toBe(true))
   test('«Какой берём?» → no Yes/No', () => expect(yesNoChoice('Есть два варианта. Какой берём?')).toBe(false))
-  test('a numbered Russian choice still gets option buttons', () => {
+  test('a numbered ru choice still gets option buttons', () => {
     const msg = 'Какой берём?\n1. Лендинг\n2. Бот в Telegram'
     expect(optionChoices(msg).map(o => o.label)).toEqual(['Лендинг', 'Бот в Telegram'])
   })

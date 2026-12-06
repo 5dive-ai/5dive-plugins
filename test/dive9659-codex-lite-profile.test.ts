@@ -68,7 +68,7 @@ describe('DIVE-9659: the lite profile is selected on a Codex seat', () => {
     }
   })
 
-  test('the menu is the lite commands only, in English and Russian', () => {
+  test('the menu is the lite commands only, in English and ru', () => {
     for (const lang of ['en', 'ru'] as const) {
       const menu = liteMenu(lang, { account: true }).map(c => c.command)
       expect(menu).toEqual([...LITE_COMMANDS])

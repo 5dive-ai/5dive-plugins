@@ -294,7 +294,7 @@ describe('one message, en and ru', () => {
   test('en is the owner\'s wording', () => {
     expect(adminTierText('en')).toBe('This needs an admin-tier agent. Ask your box admin, or switch this agent to admin in the dashboard.')
   })
-  test('ru is Russian, and both fit a tap toast', () => {
+  test('ru is ru, and both fit a tap toast', () => {
     expect(adminTierText('ru')).toMatch(/[а-яё]/i)
     for (const l of ['en', 'ru'] as const) {
       expect(adminTierText(l).length).toBeLessThanOrEqual(200)

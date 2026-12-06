@@ -309,7 +309,7 @@ describe('lite = the surface the partner agreed', () => {
     expect(liteHelpBody('en', { account: false })).not.toContain('/account')
   })
 
-  test('the client language: Russian for ru*, English otherwise', () => {
+  test('the client language: ru for ru*, English otherwise', () => {
     expect(liteLang('ru')).toBe('ru')
     expect(liteLang('ru-RU')).toBe('ru')
     for (const c of ['en', 'uk', 'de', '', undefined, null]) expect(liteLang(c)).toBe('en')

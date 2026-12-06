@@ -150,7 +150,7 @@ describe('DIVE-9646 web-chat step label on a Codex seat', () => {
 })
 
 describe('DIVE-9646 voice language hint on a Codex seat', () => {
-  test('a Russian Telegram client is ru, any other is en, no code is no change', () => {
+  test('a ru Telegram client is ru, any other is en, no code is no change', () => {
     expect(liteLangOf('ru')).toBe('ru')
     expect(liteLangOf('RU-ru')).toBe('ru')
     expect(liteLangOf('en-GB')).toBe('en')

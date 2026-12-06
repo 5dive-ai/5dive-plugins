@@ -563,8 +563,8 @@ backend=local
 
 # Only read when backend=openrouter.
 # stt_model: openai/whisper-large-v3-turbo is the default — 99+ languages
-#   including Russian. meta/muse-voice-transcribe-1.0 is more accurate in
-#   English and does NOT validate Russian or Ukrainian; pick it deliberately.
+#   including ru. meta/muse-voice-transcribe-1.0 is more accurate in
+#   English and does NOT validate ru or Ukrainian; pick it deliberately.
 # stt_model=openai/whisper-large-v3-turbo
 # tts_model=microsoft/mai-voice-2-flash
 # tts_voice=alloy

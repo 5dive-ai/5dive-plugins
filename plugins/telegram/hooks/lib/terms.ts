@@ -54,7 +54,7 @@ export const TERMS_NOTICE: Record<Lang, string> = {
   ru: 'Claude просит принять его обновлённые условия: войдите на claude.ai под аккаунтом, который вы подключили, примите их и напишите снова.',
 }
 
-/** Russian when the letters are mostly Cyrillic, English when mostly Latin,
+/** ru when the letters are mostly Cyrillic, English when mostly Latin,
  *  null when there are no letters to go by. */
 export function textLang(text: string): Lang | null {
   const cyr = (text.match(/[Ѐ-ӿ]/g) ?? []).length
