@@ -1051,7 +1051,7 @@ _push_wording_scan() {
   local msgs added paths body=""
   msgs=$(git -C "$repopath" log --format='%B' --max-count=200 "refs/heads/${branch}" --not --remotes=origin 2>/dev/null)
   added=$(git -C "$repopath" log -p --format= --max-count=200 "refs/heads/${branch}" --not --remotes=origin 2>/dev/null \
-            | grep -E '^\+' | grep -vE '^\+\+\+ ')
+            | grep -E '^\+' | grep -vE '^\+\+\+ ') || added=""   # a deletion-only push adds no line: grep exits 1 (set -e)
   paths=$(git -C "$repopath" log --name-only --format= --max-count=200 "refs/heads/${branch}" --not --remotes=origin 2>/dev/null | sort -u)
   [[ -n "$bodyf" && -r "$bodyf" ]] && body=$(cat "$bodyf")
   jq -n --arg branch "$branch" --arg title "$title" --arg body "$body" \

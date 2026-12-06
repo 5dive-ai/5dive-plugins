@@ -136,6 +136,14 @@ t "P9 an unfetchable list warns and lets the push go" "WARN" \
         source "$D/core/cmd_push.sh"; _push_wording_scan "$W/repo" 5dive-ai/x feat ok "" ) | cut -c1-4)"
 t "P10 cmd_push refuses on a hit before the dry-run and the push" 1 \
   "$(awk '/PUBLIC WORDING pre-flight/{w=NR} /if \[\[ \$dry -eq 1 \]\]; then/{d=NR} END{print (w && d && w<d) ? 1 : 0}' "$D/core/cmd_push.sh")"
+# P11/P12 (quinn, DIVE-10006 it2): under the bundle's `set -euo pipefail`, a push whose new
+# commits add NO line (a deletion-only scrub) must still reach the scan, not die silently
+# on grep's exit 1 in the added-lines read.
+git -C "$W/repo" update-ref refs/remotes/origin/feat HEAD
+git -C "$W/repo" rm -q a.txt b.txt; git -C "$W/repo" -c user.name=t -c user.email=t@t commit -q -m "fix: drop two files"
+wstrict() { ( set -euo pipefail; wscan "$@"; echo "SCAN-RAN" ); }
+t "P11 a deletion-only push still runs the scan (set -euo pipefail)" 'SCAN-RAN' "$(wstrict 5dive-ai/x feat "fix: drop" "" 2>&1 | tail -1)"
+t "P12 and a title hit on that push is still refused and named" 'pull request title: "Zorblax"' "$(wstrict 5dive-ai/x feat "fix: Zorblax" "" 2>&1 | head -1)"
 rm -rf "$W"
 
 printf '%s passed, %s failed\n' "$PASS" "$FAIL"
