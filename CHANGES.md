@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed — voice 1.11.9: a reply whose OpenRouter key fails is spoken in the free voice (DIVE-9950)
+
+- Mirrors 5dive-voice 1.11.9. When the paid voice fails for a reply (OpenRouter's 402 once a capped key runs low, a revoked key, an outage), that reply is spoken by edge-tts in the agent's own Microsoft voice instead of falling back to text. `backend` stays `openrouter`, so the next reply tries the key again. `fallback_local=0` in the voice config turns it off; an explicit `--backend=openrouter` never falls back.
+
 ### Fixed — telegram-codex 0.5.67: a Codex agent no longer goes silent when a turn stalls (DIVE-9977)
 
 - Box report 2302: a 73-word reply was refused by the chat cap, the rewrite turn started and then the app-server sent nothing for 6+ minutes; three owner messages stayed queued with no answer and no error. Nothing timed out a turn that had started.

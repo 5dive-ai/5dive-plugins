@@ -135,7 +135,9 @@ speak_local() {
   if (( ! ok )); then
     last=$(grep -v '^[[:space:]]*$' "$err" | tail -n1)
     rm -f "$mp3" "$err"
-    echo "5dive voice: edge-tts failed $tries times${last:+ ($last)}. Microsoft's free voice service is failing for now, not broken for good: send this reply as text and try voice again shortly. If it keeps failing, the paid OpenRouter voice is an option: sudo 5dive voice backend openrouter." >&2
+    local tip=" If it keeps failing, the paid OpenRouter voice is an option: sudo 5dive voice backend openrouter."
+    [[ -n "${SPEAK_KEY_FALLBACK:-}" ]] && tip=""
+    echo "5dive voice: edge-tts failed $tries times${last:+ ($last)}. Microsoft's free voice service is failing for now, not broken for good: send this reply as text and try voice again shortly.$tip" >&2
     return 1
   fi
   rm -f "$err"
@@ -181,8 +183,28 @@ speak_openrouter() {
   tts_call "$(voice_tts_model)" "${VOICE_OVERRIDE:-$(voice_tts_voice)}"
 }
 
+# DIVE-9950: a key that fails (OpenRouter's 402 once a capped key has under
+# $0.50 left, a revoked key, an outage) no longer costs the voice note. THIS
+# reply is spoken in the free voice (edge-tts) with the agent's own Microsoft
+# voice; `backend` is not touched, so the next reply tries the key again and is
+# back on it the moment it works. Per reply, never a mode switch. The reply
+# TEXT then goes to Microsoft, as on the free voice: `fallback_local=0` in the
+# voice config turns this off, and an explicit --backend=openrouter (a test of
+# the key) never falls back. One stderr line names the switch, without the key
+# or the text.
+key_fallback_allowed() {
+  [[ -z "$BACKEND_OVERRIDE" ]] || return 1
+  [[ "$(voice_config_get fallback_local 1)" != 0 ]]
+}
+
 case "$BACKEND" in
-  openrouter) speak_openrouter || exit 1 ;;
+  openrouter)
+    if ! speak_openrouter; then
+      key_fallback_allowed || exit 1
+      echo "5dive voice: the OpenRouter voice failed for this reply; speaking it in the free voice (edge-tts) instead. The next reply tries OpenRouter again." >&2
+      VOICE_OVERRIDE="" SPEAK_KEY_FALLBACK=1
+      speak_local || exit 1
+    fi ;;
   local)      speak_local || exit 1 ;;
   *)          echo "5dive voice: unknown backend '$BACKEND'" >&2; exit 2 ;;
 esac
