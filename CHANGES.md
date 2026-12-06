@@ -7,6 +7,11 @@
 - Every web-chat message stamps `~/.claude/channels/dashboard/last-inbound` (epoch seconds, 0600). The browser plugin reads it to send a Connect or take-over ask to the app chat while the owner is talking there (gap 5, 5dive-browser).
 - `test/dive10003-dashboard-status-lang.test.ts`.
 
+### Fixed — voice 1.11.10: an agent speaks in its own persona voice on a box with a shared sign-in (DIVE-10000)
+
+- Mirrors 5dive-voice 1.11.10. Box report 2203: Felix (voice Charon, male) answered in the box default female voice. The persona lookup read `CLAUDE_CONFIG_DIR` first, and every login shell has it pointed at claude's folder (or an auth-profile folder on a shared sign-in), where Felix's persona is not.
+- The persona is now read from `.claude/persona.yaml` in the calling user's own home (from passwd); `CLAUDE_CONFIG_DIR`, then `HOME`, only when that holds none. An explicit `VOICE_PERSONA_FILE` still wins. 5dive-voice `tests/persona-home.test.sh`.
+
 ### Fixed — telegram 0.5.153: the carry-over nudge and /context count against the whole window again (DIVE-9958)
 
 - lodar 2026-12-04: «you started showing me Context's at ~45% - but its only 178.7k / 1m tokens». Claude Code 2.1.334+ measures the statusline's `used_percentage` against the seat's auto-compact window (400k on a 5dive claude seat), so the 45% nudge fired at ~180k and /context printed 46% next to "184.5k / 1m".

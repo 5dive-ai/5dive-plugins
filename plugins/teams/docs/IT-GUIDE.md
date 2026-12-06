@@ -108,3 +108,56 @@ sudo 5dive agent teams admins add <Object ID>
 - `sudo 5dive agent teams disconnect <agent>`: turns it off and deletes the secret from your server. Then remove the app in the Teams admin center and delete the bot's client secret.
 
 **If your company uses Claude Team or Enterprise:** an admin must allow channels for the Claude organisation, or the agent will not receive Teams messages.
+
+## Phone numbers: each agent answers and calls on your Teams number
+
+An agent can have its own phone number in your Teams. Calls to it are answered by the agent's voice, in the caller's language. What callers ask for lands on the agent's task board. The agent can also call out from that number, and people see your company's number.
+
+Everything stays yours. The number, your Azure Communication Services resource and the voice key are in your own accounts. Calls go between Microsoft, OpenAI and your 5dive server only. About 15 minutes once for your company, then 5 per agent.
+
+**What you pay Microsoft and OpenAI (not 5dive)**
+
+- **Teams Phone** licence, if you don't have one. It includes free licences for resource accounts (the "phone accounts" agents use).
+- **A number** for each agent, from one of:
+  - a **Calling Plan** from Microsoft. For calls out, the account needs the **Pay-As-You-Go Calling Plan**.
+  - **Operator Connect**: a local phone company gives the number inside Teams. In Thailand, for example, AIS gives +66 numbers this way. Ask your operator to allow calls **out** from voice applications (resource accounts), not only from people.
+  - **Direct Routing**, through your own phone system.
+- **Azure Communication Services** call minutes, billed to your Azure subscription. A few cents per call.
+- **The voice**: your own OpenAI API key, billed by OpenAI per minute of talk.
+
+**Once for your company** (about 15 minutes)
+
+1. **Register a calling app in your own Microsoft Entra ID** (Azure portal > App registrations > New registration, single tenant). Note its **Application (client) ID**. It is yours, in your tenant: 5dive never holds a consent to it.
+2. **Make it a calling bot**: Azure portal > **Azure Bot** > Create, with that Application ID. Under **Channels** > **Microsoft Teams** > **Calling**, turn calling on and set the webhook to `https://eventgrid.azure.net`.
+3. **Create one Azure Communication Services resource** (Azure portal). All your agents can share it. Note its **immutable resource id** (resource > Overview > JSON view) and its **connection string** (Keys). Pick the data location that matches your Microsoft 365.
+
+**Once per agent** (about 5 minutes)
+
+1. **Create the agent's phone account** in Teams PowerShell, with your calling app's ID:
+   ```
+   New-CsOnlineApplicationInstance -UserPrincipalName ann-phone@yourcompany.com -DisplayName "Ann" -ApplicationId <your calling app's ID>
+   Set-CsOnlineApplicationInstance -Identity ann-phone@yourcompany.com -ApplicationId <your calling app's ID> -AcsResourceId <immutable resource id>
+   Sync-CsOnlineApplicationInstance -ObjectId <its ObjectId> -ApplicationId <your calling app's ID>
+   ```
+   `Get-CsOnlineApplicationInstance` shows its **ObjectId**.
+2. **Give it a licence and a number**: Microsoft 365 admin center > Licenses > **Microsoft Teams Phone Resource Account**. Then the number:
+   ```
+   Set-CsPhoneNumberAssignment -Identity ann-phone@yourcompany.com -PhoneNumber <+number> -PhoneNumberType <CallingPlan|OperatorConnect|DirectRouting>
+   ```
+3. **Connect the agent on your server.** The agent asks you, through a one-time secure link, for the connection string and an OpenAI API key. Then:
+   ```
+   sudo 5dive agent teams phone connect ann --number=+12065550123 --resource-account=<ObjectId> --tenant-id=<your tenant id> --acs-resource-id=<immutable resource id> --task=<the agent's task>
+   ```
+   It lets your Communication Services resource take calls for the number, and prints one web address with a private key in it.
+4. **Send calls to the agent** (Azure portal): your Communication Services resource > **Events** > **+ Event Subscription**. Event type **Incoming Call**, endpoint **Web Hook** = the address from step 3. Under **Filters**, add an advanced filter `data.to.rawId` **String contains** the phone account's ObjectId, so each agent gets only its own calls.
+
+Call the number. The agent answers.
+
+**Check, and turn off**
+
+```
+5dive agent teams phone status ann
+sudo 5dive agent teams phone disconnect ann
+```
+
+Disconnect stops the agent answering. The number stays yours in Teams; delete its Event Grid subscription too.
