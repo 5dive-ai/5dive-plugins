@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Fixed — dashboard 0.5.50: an ask with one button shows that button in the app chat (DIVE-10004)
+
+- An agent's question with a single option (a lone «Done») was dropped to plain text by `parseQuestion`, which wanted 2 to 10. It now takes 1 to 10, as Telegram does; none is still not a question. A box whose 5dive relay predates one-button asks refuses it, and the question then goes as one numbered line, never lost. `test/dive6715-dashboard-chat-parity.test.ts`.
+- 0.5.50, not 0.5.49: DIVE-10003's open PR holds 0.5.49.
+
 ### Fixed — voice 1.11.9: a reply whose OpenRouter key fails is spoken in the free voice (DIVE-9950)
 
 - Mirrors 5dive-voice 1.11.9. When the paid voice fails for a reply (OpenRouter's 402 once a capped key runs low, a revoked key, an outage), that reply is spoken by edge-tts in the agent's own Microsoft voice instead of falling back to text. `backend` stays `openrouter`, so the next reply tries the key again. `fallback_local=0` in the voice config turns it off; an explicit `--backend=openrouter` never falls back.

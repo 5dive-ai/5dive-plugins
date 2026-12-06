@@ -182,7 +182,9 @@ describe('2. AskUserQuestion becomes buttons in the web chat', () => {
   })
 
   test('only a question the buttons can carry is sent as one; the fallback numbers it', () => {
-    expect(parseQuestion({ id: 'q1', options: [{ label: 'A' }] })).toBe(null)
+    // DIVE-10004: one option is a question (a lone button); none is not.
+    expect(parseQuestion({ id: 'q1', options: [{ label: 'A' }] })).toEqual({ id: 'q1', options: [{ label: 'A' }] })
+    expect(parseQuestion({ id: 'q1', options: [] })).toBe(null)
     expect(parseQuestion({ id: 'bad id', options: [{ label: 'A' }, { label: 'B' }] })).toBe(null)
     const q = parseQuestion({ id: 'q1', options: [{ label: 'A', description: 'first' }, { label: 'B' }] })!
     expect(q).toEqual({ id: 'q1', options: [{ label: 'A', description: 'first' }, { label: 'B' }] })
@@ -255,7 +257,7 @@ describe('3. "working: <step>" from the first message to the end of the turn', (
 // The server, through a recording stand-in for the root relay (DIVE-5894), the
 // path a standard seat takes.
 describe('the server sends buttons, takes the tap as the answer, and forwards the status', () => {
-  async function withServer(opts: { refuseAsk?: boolean }, body: (s: { dir: string; st: string; ops: () => string[][]; stdout: () => string }) => Promise<void>) {
+  async function withServer(opts: { refuseAsk?: boolean; refuseOne?: boolean }, body: (s: { dir: string; st: string; ops: () => string[][]; stdout: () => string }) => Promise<void>) {
     const dir = mkdtempSync(join(tmpdir(), 'dash-6715-srv-'))
     const relay = join(dir, 'relay.ts')
     writeFileSync(relay, `import { appendFileSync } from 'node:fs'
@@ -265,6 +267,7 @@ appendFileSync(${JSON.stringify(dir)} + '/ops.log', JSON.stringify(op) + '\\n')
 if (op[0] === 'ping') process.stdout.write('200\\n{"ok":true}')
 else if (op[0] === 'pending') process.stdout.write('200\\n{"pending":[]}')
 else if (op[0] === 'ask' && ${opts.refuseAsk ? 'true' : 'false'}) { process.stderr.write('_dashboard_relay allows only ping, pending, ack or event.'); process.exit(2) }
+else if (op[0] === 'ask' && ${opts.refuseOne ? 'true' : 'false'} && op.length < 7) { process.stderr.write('_dashboard_relay ask takes a chat id, the text, a question id and 2 to 10 label/description pairs.'); process.exit(2) }
 else process.stdout.write('200\\n{"id":7}')
 `)
     const envFile = join(dir, 'connectord.env')
@@ -312,6 +315,25 @@ else process.stdout.write('200\\n{"id":7}')
       writeFileSync(join(st, 'notice-outbox', 'q.json'), JSON.stringify({ source: 'dashboard', chat_id: '41', text: 'Which plan?', question }))
       expect(await until(() => ops().some(o => o[0] === 'ask'))).toBe(true)
       expect(ops().find(o => o[0] === 'ask')).toEqual(['ask', '41', 'Which plan?', 'q1-1', 'Basic', '$5', 'Pro', ''])
+    })
+  }, 30_000)
+
+  // DIVE-10004: a one-button ask goes out with its one button; a relay from
+  // before it (2 to 10 options) still delivers it, as one numbered line.
+  const one = { id: 'q1-2', options: [{ label: 'Done' }] }
+  test('a one-button question goes out with its one button', async () => {
+    await withServer({}, async ({ st, ops }) => {
+      writeFileSync(join(st, 'notice-outbox', 'q.json'), JSON.stringify({ source: 'dashboard', chat_id: '41', text: 'Tap when done', question: one }))
+      expect(await until(() => ops().some(o => o[0] === 'ask'))).toBe(true)
+      expect(ops().find(o => o[0] === 'ask')).toEqual(['ask', '41', 'Tap when done', 'q1-2', 'Done', ''])
+    })
+  }, 30_000)
+
+  test('a relay from before one-button asks sends it as a numbered line', async () => {
+    await withServer({ refuseOne: true }, async ({ st, ops }) => {
+      writeFileSync(join(st, 'notice-outbox', 'q.json'), JSON.stringify({ source: 'dashboard', chat_id: '41', text: 'Tap when done', question: one }))
+      expect(await until(() => ops().some(o => o[0] === 'event'))).toBe(true)
+      expect(ops().find(o => o[0] === 'event')).toEqual(['event', '41', 'Tap when done\n\n1. Done'])
     })
   }, 30_000)
 
