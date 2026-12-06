@@ -20,12 +20,15 @@ const payload = await readPayload<{ tool_name?: string; tool_input?: unknown }>(
 // DIVE-9646: the same hook runs on a Codex seat (fivedive.codex_hooks in the
 // manifest); its tool names are read as the Claude tool they are.
 const label = labelFor(asClaudeTool(payload.tool_name), payload.tool_input, DASHBOARD_TOOL_PREFIX)
+// DIVE-10003: the same tool's fixed phrase (no description read), which the
+// server shows in the chat's language when the description is in another one.
+const generic = labelFor(asClaudeTool(payload.tool_name), {}, DASHBOARD_TOOL_PREFIX)
 if (label) {
   try {
     const file = statusLabelPath()
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
     const tmp = `${file}.tmp.${process.pid}`
-    writeFileSync(tmp, JSON.stringify({ at: Date.now(), label }), { mode: 0o600 })
+    writeFileSync(tmp, JSON.stringify({ at: Date.now(), label, ...(generic && generic !== label ? { generic } : {}) }), { mode: 0o600 })
     renameSync(tmp, file)
   } catch {
     // cosmetic: a lost label just shows the previous one

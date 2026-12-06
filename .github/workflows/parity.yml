@@ -142,6 +142,9 @@ jobs:
       # 5dive. Root: connect writes another user's 0600 file and refuses anyone else.
       - name: teams CLI harness
         run: sudo bash tests/teams_cli_unit.sh
+      # DIVE-9956: `5dive agent teams phone …`, the agent's own Teams phone number.
+      - name: teams phone CLI harness
+        run: sudo bash tests/teams_phone_cli_unit.sh
       # DIVE-4397: the unprivileged-first 5dive reader, and the arms that assert
       # all five telegram forks still route through it. `bun test` does not reach
       # it — the module is driven with an injected exec function from bash, and
