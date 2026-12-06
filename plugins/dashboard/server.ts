@@ -1769,8 +1769,9 @@ async function sendReplyAndVoice(args: ReplyArgs, voice: VoiceReply | null): Pro
     if (link && RELAY) process.stderr.write('dashboard channel: a link cannot cross the relay in a clear chat; sent without it\n')
     res = await postReply(chatId, text, sent, question, false, args.part ?? null, link)
   } catch (err) {
-    if (!question || !RELAY || !/allows only/.test(String(err))) throw err
-    process.stderr.write(`dashboard channel: this relay has no ask op (5dive self-update brings it); question sent as text\n`)
+    // DIVE-10004: a relay from before one-button asks refuses a lone option the same way.
+    if (!question || !RELAY || !/allows only|label\/description pairs/.test(String(err))) throw err
+    process.stderr.write(`dashboard channel: this relay cannot carry this question (5dive self-update brings it); question sent as text\n`)
     res = await postReply(chatId, numberedText(text, question), sent, null, false)
   }
   const j = (await res.json().catch(() => null)) as { id?: number } | null
