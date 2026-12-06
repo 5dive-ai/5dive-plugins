@@ -131,7 +131,7 @@ describe('context-nudge under lite', () => {
     const preload = join(tmp(), 'rec.ts')
     writeFileSync(preload, `globalThis.fetch = (async (_u: string, init: any) => { require('fs').writeFileSync(${JSON.stringify(out)}, String(init.body)); return new Response('{}', { status: 200 }) }) as any\n`)
     mkdirSync(join(home, '.claude'), { recursive: true })
-    writeFileSync(join(home, '.claude', 'statusline-last.json'), JSON.stringify({ session_id: `dive5194-${Math.random()}`, context_window: { used_percentage: 50 } }))
+    writeFileSync(join(home, '.claude', 'statusline-last.json'), JSON.stringify({ session_id: `dive5194-${Math.random()}`, context_window: { total_input_tokens: 500_000, context_window_size: 1_000_000, used_percentage: 50 } }))
     writeFileSync(join(state, 'context-nudge.json'), JSON.stringify({ enabled: true }))
     writeFileSync(join(state, 'access.json'), JSON.stringify({ dmPolicy: 'allowlist', allowFrom: ['42'], groups: {}, pending: {} }))
     if (lang) writeFileSync(join(state, 'lite-lang'), lang)

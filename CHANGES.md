@@ -5,6 +5,11 @@
 - An agent's question with a single option (a lone «Done») was dropped to plain text by `parseQuestion`, which wanted 2 to 10. It now takes 1 to 10, as Telegram does; none is still not a question. A box whose 5dive relay predates one-button asks refuses it, and the question then goes as one numbered line, never lost. `test/dive6715-dashboard-chat-parity.test.ts`.
 - 0.5.50, not 0.5.49: DIVE-10003's open PR holds 0.5.49.
 
+### Fixed — telegram 0.5.153: the carry-over nudge and /context count against the whole window again (DIVE-9958)
+
+- lodar 2026-12-04: «you started showing me Context's at ~45% - but its only 178.7k / 1m tokens». Claude Code 2.1.334+ measures the statusline's `used_percentage` against the seat's auto-compact window (400k on a 5dive claude seat), so the 45% nudge fired at ~180k and /context printed 46% next to "184.5k / 1m".
+- Both now count used tokens / `context_window_size` (`hooks/lib/context-usage.ts`) and never read `used_percentage`: that cache reads 18%, and the nudge stays silent until ~450k. Thresholds unchanged. A seat with no compact window reads the same as before.
+
 ### Fixed — voice 1.11.9: a reply whose OpenRouter key fails is spoken in the free voice (DIVE-9950)
 
 - Mirrors 5dive-voice 1.11.9. When the paid voice fails for a reply (OpenRouter's 402 once a capped key runs low, a revoked key, an outage), that reply is spoken by edge-tts in the agent's own Microsoft voice instead of falling back to text. `backend` stays `openrouter`, so the next reply tries the key again. `fallback_local=0` in the voice config turns it off; an explicit `--backend=openrouter` never falls back.
