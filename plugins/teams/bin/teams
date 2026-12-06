@@ -14,6 +14,8 @@
 #   admins add|remove <entra object id | teams:<id> | telegram:<id>>
 #   admins check on|off                 off = everyone allowed in is equal again
 #   admins members-may <kind,…|none>    widen: kinds a member may do without an admin
+#   phone connect|status|call|disconnect  the agent's own Teams phone number (DIVE-9956,
+#                                       cli/phone.sh)
 #
 # --microsoft (DIVE-7831) does every Microsoft step after ONE sign-in, with
 # Microsoft's own `teams` CLI (pinned, installed once into $MSCLI_PREFIX):
@@ -829,6 +831,8 @@ _teams_main() {
     status) teams_status "$@" ;;
     disconnect) teams_disconnect "$@" ;;
     admins) teams_admins "$@" ;;
+    # DIVE-9956: the agent's own Teams phone number.
+    phone) source "$TEAMS_PLUGIN_ROOT/cli/phone.sh"; teams_phone "$@" ;;
     ""|-h|--help|help)
       cat >&2 <<'USAGE'
 5dive agent teams — an agent as its own contact in Microsoft Teams (plugin teams@5dive-plugins)
@@ -844,10 +848,17 @@ _teams_main() {
   sudo 5dive agent teams admins add|remove <Entra object id>
   sudo 5dive agent teams admins check on|off
   sudo 5dive agent teams admins members-may <root,pay,delete,send,settings,access|none>
+  sudo 5dive agent teams phone connect <agent> --number=<+E.164> --resource-account=<id>
+                                 --tenant-id=<id> --acs-resource-id=<id> [--task=<DIVE-N>]
+                                 [--hook-url=<url> --hook-secret-from-stdin] [--instructions-file=<path>]
+                                 the agent answers its own Teams phone number, and calls out from it
+  5dive agent teams phone status <agent> [--json]
+  5dive agent teams phone call <agent> <+E.164> --brief="<what for>" [--language=<lang>]
+  sudo 5dive agent teams phone disconnect <agent>
 USAGE
       [[ -n "$sub" ]] && return 0
       return "$E_USAGE" ;;
-    *) fail "$E_USAGE" "unknown teams command: $sub (connect|status|disconnect|admins)" ;;
+    *) fail "$E_USAGE" "unknown teams command: $sub (connect|status|disconnect|admins|phone)" ;;
   esac
 }
 
