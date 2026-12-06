@@ -1,5 +1,5 @@
 // DIVE-10003 (DIVE-9861 gap 3): the live step under a reply in the app chat
-// ("Running the tests…") stayed English in a Russian chat. The status-label hook
+// ("Running the tests…") stayed English in a non-English (ru) chat. The status-label hook
 // writes either a fixed phrase (lib/status-label.ts) or the model's own one-line
 // description of a command, which it writes in English whatever the chat is in.
 // The rest of the reply follows the chat's language, so the step does too:

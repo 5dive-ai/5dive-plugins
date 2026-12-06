@@ -14,7 +14,7 @@
 
 ### Fixed — dashboard 0.5.49: the live step in an app chat follows the chat's language, and the app chat says when the owner last wrote (DIVE-10003)
 
-- DIVE-9861 gap 3: in lodar's Russian chat with Felix the step under the reply read «Note the pending archive login in the queue…». The status-label hook writes the model's own English description of a command; the server now shows the step in the language the person last wrote in that chat: a step already in that language as written, else the tool's fixed phrase in Russian (`statuslang.ts`). An English chat is unchanged; Telegram is untouched.
+- DIVE-9861 gap 3: in lodar's non-English (`ru`) chat with Felix the step under the reply read «Note the pending archive login in the queue…». The status-label hook writes the model's own English description of a command; the server now shows the step in the language the person last wrote in that chat: a step already in that language as written, else the tool's fixed phrase in that language (`statuslang.ts`). An English chat is unchanged; Telegram is untouched.
 - The hook also writes `generic`, the tool's fixed phrase, beside the description.
 - Every web-chat message stamps `~/.claude/channels/dashboard/last-inbound` (epoch seconds, 0600). The browser plugin reads it to send a Connect or take-over ask to the app chat while the owner is talking there (gap 5, 5dive-browser).
 - `test/dive10003-dashboard-status-lang.test.ts`.
