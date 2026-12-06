@@ -15,6 +15,22 @@ No 5dive server is on the path. Shut on a local-only (offline) box until its IT 
 - **Session contract**: the same as Telegram. Inbound is `<channel source="teams" chat_id … user user_id chat_type [chat_name] ts>`, with `file_path` for a received file and `via="button"` for a tap. Outbound is `reply` (text, `files`) and `edit_message`. A trailing numbered list (2-8 lines, each under 90 characters) becomes Adaptive Card buttons.
 - **Logs**: `~/.claude/channels/teams/messages.log` (one metadata line per message, never its text) and `lifecycle.log`.
 
+## Phone number (DIVE-9956)
+
+Each agent can answer, and call out from, its own number in the customer's Teams (Teams Phone extensibility, Microsoft GA 2025-09). Every piece is the customer's: the Teams resource account and its number, the Azure Communication Services (ACS) resource linked to it, the OpenAI key for the voice.
+
+```
+Caller ─PSTN─▶ Teams number ─▶ customer's ACS ─Event Grid─▶ teams-phone-<agent>.<box>/p/<token>/incoming
+phone/server.ts ─answer (REST, HMAC)─▶ ACS ─wss, 24 kHz PCM both ways─▶ /p/<token>/media ◀─▶ OpenAI realtime
+file_task / end of call ─▶ the agent's own webhook trigger ─▶ a task on its board
+```
+
+- **Setup**: `sudo 5dive agent teams phone connect|status|call|disconnect <agent>` (`cli/phone.sh`). It links the resource account to ACS (the access-assignment PUT), writes `~/.claude/channels/teams/phone.json` (0600), copies `phone/*.ts` to `/usr/local/lib/5dive-teams-phone` and runs `5dive-teams-phone@<agent>` as the agent, apart from the chat session. IT steps: [docs/IT-GUIDE.md](docs/IT-GUIDE.md), "Phone numbers".
+- **Keys**: `ACS_CONNECTION_STRING` and `OPENAI_API_KEY` arrive by one-time secret link into `/etc/5dive/connectors/teams-phone-<agent>.env`; the webhook secret on stdin. None is an argument.
+- **Locks**: every public URL carries a 48-hex token; ACS callbacks and the media socket must also carry ACS's RS256 JWT for this resource (`phone/jwt.ts`); a call to another resource account on the same ACS is left alone; `/control/call` takes only the local control token. At most 4 calls at once per agent.
+- **Calls out** use the resource account as caller ID (`teamsAppSource`). The line must allow it: a Pay-As-You-Go Calling Plan, or the Operator Connect carrier enabling outbound for voice applications.
+- **Tests**: `test/dive9956-teams-phone.test.ts` (bridge, signing, JWT, against fakes), `sudo bash tests/teams_phone_cli_unit.sh`.
+
 ## Security
 
 - Every request: Bot Framework JWT (RS256, Microsoft's published keys, the key must endorse `msteams`), issuer, audience = this bot, expiry, and the token's `serviceurl` claim must equal the activity's (`auth.ts`).
