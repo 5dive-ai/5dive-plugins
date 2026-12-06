@@ -6,11 +6,14 @@ import type { ChatQuestion } from './hooks/lib/dashboard-chat.ts'
 
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
-/** A question the buttons can carry, or null. Bounds match the relay's `ask` op. */
+/**
+ * A question the buttons can carry, or null. Bounds match the relay's `ask` op.
+ * DIVE-10004: one option is a question too (a lone "Done"), as in Telegram.
+ */
 export function parseQuestion(x: unknown): ChatQuestion | null {
   const q = x as { id?: unknown; options?: unknown } | null
   if (!q || typeof q.id !== 'string' || !ID_RE.test(q.id) || !Array.isArray(q.options)) return null
-  if (q.options.length < 2 || q.options.length > 10) return null
+  if (q.options.length < 1 || q.options.length > 10) return null
   const options: ChatQuestion['options'] = []
   for (const o of q.options as Array<{ label?: unknown; description?: unknown }>) {
     const label = typeof o?.label === 'string' ? o.label.trim() : ''

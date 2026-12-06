@@ -7,6 +7,18 @@
 - devteam: `5dive push` to a 5dive-ai repo runs the same list first, over the branch name, the pull request title and body, and the commit messages, added lines and file paths not yet on any remote ref, and refuses with what to write instead. The list is read from 5dive-ai/5dive@main (cached 6 h); if it cannot be fetched the push goes on with a warning, and CI still checks.
 - Comments, tests and notes across the plugins name the code `ru` or the Cyrillic script instead of the language; the name-forms helper is now `cyrillicForms`. Behaviour is unchanged.
 
+### Fixed — dashboard 0.5.50: an ask with one button shows that button in the app chat (DIVE-10004)
+
+- An agent's question with a single option (a lone «Done») was dropped to plain text by `parseQuestion`, which wanted 2 to 10. It now takes 1 to 10, as Telegram does; none is still not a question. A box whose 5dive relay predates one-button asks refuses it, and the question then goes as one numbered line, never lost. `test/dive6715-dashboard-chat-parity.test.ts`.
+- 0.5.50 follows DIVE-10003's 0.5.49.
+
+### Fixed — dashboard 0.5.49: the live step in an app chat follows the chat's language, and the app chat says when the owner last wrote (DIVE-10003)
+
+- DIVE-9861 gap 3: in lodar's Russian chat with Felix the step under the reply read «Note the pending archive login in the queue…». The status-label hook writes the model's own English description of a command; the server now shows the step in the language the person last wrote in that chat: a step already in that language as written, else the tool's fixed phrase in Russian (`statuslang.ts`). An English chat is unchanged; Telegram is untouched.
+- The hook also writes `generic`, the tool's fixed phrase, beside the description.
+- Every web-chat message stamps `~/.claude/channels/dashboard/last-inbound` (epoch seconds, 0600). The browser plugin reads it to send a Connect or take-over ask to the app chat while the owner is talking there (gap 5, 5dive-browser).
+- `test/dive10003-dashboard-status-lang.test.ts`.
+
 ### Fixed — voice 1.11.10: an agent speaks in its own persona voice on a box with a shared sign-in (DIVE-10000)
 
 - Mirrors 5dive-voice 1.11.10. Box report 2203: Felix (voice Charon, male) answered in the box default female voice. The persona lookup read `CLAUDE_CONFIG_DIR` first, and every login shell has it pointed at claude's folder (or an auth-profile folder on a shared sign-in), where Felix's persona is not.

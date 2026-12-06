@@ -54,6 +54,8 @@ import {
  pendingDeliveryMeta } from './pending-redelivery.ts'
 import { deliveredLive, liveKey, loadLiveDeliveries, recordLiveDelivery, saveLiveDeliveries } from './livedelivery.ts'
 import { codexStatusOn, makeWorkStatus } from './workstatus.ts'
+import { statusInLang } from './statuslang.ts'
+import { textLang } from './hooks/lib/terms.ts'
 import { askRelayOp, numberedText, parseLink, parseQuestion, type ChatLink } from './question.ts'
 import { replyTooLong } from './replycap.ts'
 import { CHAT_ONLY_AGENT_INSTRUCTIONS, chatOnlyAgentArgs, chatOnlyAgentMode, chatOnlyAgentReplyTool } from './chatonlyagent.ts'
@@ -676,8 +678,13 @@ function pollWorkStatus(): void {
     const m = statSync(STATUS_LABEL_FILE).mtimeMs
     if (m !== statusSeen.label) {
       statusSeen.label = m
-      const j = JSON.parse(readFileSync(STATUS_LABEL_FILE, 'utf8')) as { at?: unknown; label?: unknown }
-      if (typeof j.label === 'string' && j.label) workStatus.label(j.label, Number(j.at) || m)
+      const j = JSON.parse(readFileSync(STATUS_LABEL_FILE, 'utf8')) as { at?: unknown; label?: unknown; generic?: unknown }
+      if (typeof j.label === 'string' && j.label) {
+        // DIVE-10003: the step in the language the person writes in this chat.
+        const chat = workStatus.active()
+        const shown = statusInLang(j.label, typeof j.generic === 'string' ? j.generic : null, (chat && chatLangs.get(chat)) || 'en')
+        if (shown) workStatus.label(shown, Number(j.at) || m)
+      }
     }
   } catch {}
   try {
@@ -690,8 +697,26 @@ function pollWorkStatus(): void {
   workStatus.tick()
 }
 
+// DIVE-10003: the language each web chat's person last wrote in (the live step
+// follows it), and when they last wrote at all: the browser plugin reads
+// last-inbound to send a Connect ask to the chat the owner is talking in now,
+// not to Telegram while they are here.
+const chatLangs = new Map<string, 'ru' | 'en'>()
+const LAST_INBOUND_FILE = join(STATE_DIR, 'last-inbound')
+function noteInbound(chatId: string, text: string): void {
+  const lang = textLang(text)
+  if (lang) chatLangs.set(chatId, lang)
+  try {
+    mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 })
+    const tmp = `${LAST_INBOUND_FILE}.tmp.${process.pid}`
+    writeFileSync(tmp, `${Math.floor(Date.now() / 1000)}\n`, { mode: 0o600 })
+    renameSync(tmp, LAST_INBOUND_FILE)
+  } catch {}
+}
+
 let dispatcherInboxSeq = 0
 async function deliverInbound(id: string, text: string, meta: Record<string, unknown>): Promise<void> {
+  noteInbound(String(meta.chat_id ?? 'dashboard'), text)
   if (!DISPATCHER_ADAPTER) {
     const chatId = String(meta.chat_id ?? 'dashboard')
     if (answerLimitOffer(chatId, text)) return
@@ -1744,8 +1769,9 @@ async function sendReplyAndVoice(args: ReplyArgs, voice: VoiceReply | null): Pro
     if (link && RELAY) process.stderr.write('dashboard channel: a link cannot cross the relay in a clear chat; sent without it\n')
     res = await postReply(chatId, text, sent, question, false, args.part ?? null, link)
   } catch (err) {
-    if (!question || !RELAY || !/allows only/.test(String(err))) throw err
-    process.stderr.write(`dashboard channel: this relay has no ask op (5dive self-update brings it); question sent as text\n`)
+    // DIVE-10004: a relay from before one-button asks refuses a lone option the same way.
+    if (!question || !RELAY || !/allows only|label\/description pairs/.test(String(err))) throw err
+    process.stderr.write(`dashboard channel: this relay cannot carry this question (5dive self-update brings it); question sent as text\n`)
     res = await postReply(chatId, numberedText(text, question), sent, null, false)
   }
   const j = (await res.json().catch(() => null)) as { id?: number } | null
