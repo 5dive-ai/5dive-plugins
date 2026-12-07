@@ -19,14 +19,39 @@ export const WAIT_LIMIT_S = 60
 
 export type WaitVerdict = { wait: false } | { wait: true; seconds: number; why: string }
 
-// `sleep 15`, `sleep 0.5`, `sleep 2m`, `sleep 1h`, `sleep 3s` → seconds.
-// An unparseable operand (`sleep $D`) is unbounded.
+// `sleep 15`, `sleep 0.5`, `sleep .5`, `sleep 2m`, `sleep 1h`, `sleep 3s` → seconds.
+// An unparseable operand is unbounded (callers that may see prose use sleepOperand).
 function sleepSeconds(arg: string): number {
-  const m = /^(\d+(?:\.\d+)?)([smhd]?)$/.exec(arg)
+  const m = /^(\d+(?:\.\d*)?|\.\d+)([smhd]?)$/.exec(arg)
   if (!m) return Infinity
   const n = Number(m[1])
   const unit = { '': 1, s: 1, m: 60, h: 3600, d: 86400 }[m[2] as '' | 's' | 'm' | 'h' | 'd']
   return n * unit
+}
+
+// DIVE-10114: the operand after the word `sleep`, in seconds, or null when the
+// word is not a sleep command at all. Only a duration (`15`, `"15"`, `2m`,
+// `infinity`) or a shell expansion (`$D`, `"$D"`, `${D}`, `$(…)`, `` `…` ``)
+// is a sleep; any other operand is a WORD — prose in an argument
+// (`--title "the word sleep inside…"`) or a regex in a heredoc
+// (`r'sleep \d{2,}'`) — and must not read as an endless wait.
+function sleepOperand(raw: string): number | null {
+  if (/^["']?[$`]/.test(raw)) return Infinity // expanded at run time: unbounded
+  const arg = raw.replace(/^["']+/, '') // trailing quotes are already stripped
+  if (/^inf(inity)?$/i.test(arg)) return Infinity // GNU `sleep infinity`
+  const s = sleepSeconds(arg)
+  return Number.isFinite(s) ? s : null
+}
+
+// DIVE-10114: is this `for` a shell loop? A python `for x in y:` or a JS
+// `for (…)` in a heredoc body is not, and pushing it made every later sleep
+// "a sleep inside a loop" with no `done` to pop it.
+function isShellFor(after: string, header: string, hasDo: boolean): boolean {
+  if (!hasDo) return false // a shell `for` with no `do` is a syntax error
+  if (/^\s*\((?!\()/.test(after)) return false // JS `for (` — shell's C-style is `for ((`
+  const firstLine = header.split('\n')[0]
+  if (/:\s*$/.test(firstLine)) return false // python `for x in y:`
+  return true
 }
 
 // How many times a `for` header iterates. Unknown → Infinity.
@@ -76,6 +101,7 @@ export function classifyWait(command: string, toolTimeoutMs?: number): WaitVerdi
       // header runs to the next `do` keyword
       const d = /(?:^|[\s;])do(?=[\s;]|$)/.exec(after)
       const header = d ? after.slice(0, d.index) : after
+      if (!isShellFor(after, header, d !== null)) continue
       stack.push({ iterations: forIterations(header) })
     } else if (kw === 'while' || kw === 'until') {
       stack.push({ iterations: Infinity })
@@ -84,7 +110,8 @@ export function classifyWait(command: string, toolTimeoutMs?: number): WaitVerdi
     } else {
       const arg = /^\s+(\S+)/.exec(after)?.[1]?.replace(/[;&|)'"`]+$/, '')
       if (!arg) continue
-      const s = sleepSeconds(arg)
+      const s = sleepOperand(arg)
+      if (s === null) continue // the word "sleep", not a sleep (DIVE-10114)
       const mult = stack.some((l) => l.iterations === 0) ? 0 : stack.reduce((a, l) => a * l.iterations, 1)
       const add = s === 0 ? 0 : s * mult
       total += add
