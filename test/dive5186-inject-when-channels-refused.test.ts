@@ -212,7 +212,8 @@ describe('the route: inject only when asked AND refused', () => {
 describe('the keystrokes', () => {
   test('typed line, then the payload, then Enter; a second Enter only while OUR text is still there', async () => {
     const calls: string[][] = []
-    const panes = [`❯ ${INJECT_TYPED_LINE} [Pasted text #1]`, '❯ ']
+    // Reads: before typing (empty composer), before Enter (ours), after Enter (still ours → one more), then clear.
+    const panes = ['❯ ', `❯ ${INJECT_TYPED_LINE} [Pasted text #1]`, `❯ ${INJECT_TYPED_LINE} [Pasted text #1]`, '❯ ']
     const inject = makeSessionInjector({
       tmuxBin: 'tmux', socket: '/tmp/s', target: '%3', pauseMs: 0, verifyMs: 0,
       exec: async (_bin, args) => {

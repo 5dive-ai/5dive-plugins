@@ -141,7 +141,7 @@ describe('the keystrokes', () => {
       tmuxBin: 'tmux', socket: '/tmp/s', target: 'agent-x:0', pauseMs: 1, verifyMs: 1,
       exec: async (_bin, args) => {
         calls.push(args)
-        if (args.includes('capture-pane')) return { stdout: captures++ === 0 ? `❯ ${teams.INJECT_TYPED_LINE} <channel` : '❯ ' }
+        if (args.includes('capture-pane')) return { stdout: captures++ < 3 ? `❯ ${teams.INJECT_TYPED_LINE} <channel` : '❯ ' }
         return { stdout: '' }
       },
     })

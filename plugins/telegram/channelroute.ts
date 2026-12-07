@@ -370,6 +370,30 @@ export function composerHoldsInjection(raw: string): boolean {
   return t.startsWith(INJECT_TYPED_LINE.slice(0, 24)) || /^\[Pasted text #\d+/.test(t)
 }
 
+// ---- a dialog where the composer should be (DIVE-10124) -------------------------
+
+// Claude Code draws a choice dialog in place of the composer, and its selection
+// cursor is the same ❯ glyph: so a dialog is open when the LAST ❯ line on the
+// pane is a numbered option ("❯ 1. Not now"). Position, not presence: a dialog
+// quoted in the transcript sits ABOVE the composer, whose ❯ line is the last.
+// Keystrokes sent now go into the dialog: its Enter picks an option and our
+// text is gone (DIVE-10124: Claude Code 2.1.337's "Turn on the plugin …? It was
+// installed while this session was open" ate a web-chat message; DIVE-5255:
+// the first-boot auto-mode question ate a first "hi").
+export function paneDialogOpen(raw: string): boolean {
+  return /^\d+\.\s/.test(composerText(raw))
+}
+
+// Thrown when a dialog still holds the pane after the wait and one Escape, or
+// when one opened while we typed. Nothing was submitted: the caller keeps the
+// message (the dashboard leaves it unacked, so it is offered again).
+export class PaneDialogOpen extends Error {
+  constructor(what: string) {
+    super(`a dialog is open in the session pane (${what}); the message was not submitted`)
+    this.name = 'PaneDialogOpen'
+  }
+}
+
 // ---- the keystrokes -----------------------------------------------------------
 
 type Exec = (bin: string, args: string[]) => Promise<{ stdout: string }>
@@ -381,6 +405,11 @@ type Exec = (bin: string, args: string[]) => Promise<{ stdout: string }>
 // the payload is ONE line (DIVE-4642: a multi-line composer eats the Enter), and
 // the Enter is verified and retried (DIVE-4242) — only while the composer still
 // visibly holds OUR text, so a stray Enter never lands on anything else.
+// DIVE-10124: nothing is typed while a dialog holds the pane. The injector waits
+// up to dialogWaitMs for it to close; on a seat whose messages arrive this way
+// nobody else is at the keyboard, so a dialog still open then gets ONE Escape
+// (cancel: "Not now"/no, the way a person would leave it) and the message goes
+// in after it. No Enter is pressed while a dialog shows, before or after typing.
 export function makeSessionInjector(opts: {
   tmuxBin: string
   socket: string
@@ -388,20 +417,45 @@ export function makeSessionInjector(opts: {
   exec: Exec
   pauseMs?: number
   verifyMs?: number
+  dialogWaitMs?: number
+  dialogPollMs?: number
+  log?: (line: string) => void
 }): (text: string) => Promise<void> {
   let chain: Promise<void> = Promise.resolve()
   const pauseMs = opts.pauseMs ?? 300
   const verifyMs = opts.verifyMs ?? 700
+  const dialogWaitMs = opts.dialogWaitMs ?? 20_000
+  const dialogPollMs = opts.dialogPollMs ?? 1_000
+  const log = opts.log ?? (() => {})
   const tmux = (...args: string[]) => opts.exec(opts.tmuxBin, [...(opts.socket ? ['-S', opts.socket] : []), ...args])
   const pause = (ms: number) => new Promise(r => setTimeout(r, ms))
+  const dialogUp = async () => paneDialogOpen((await tmux('capture-pane', '-e', '-p', '-t', opts.target)).stdout)
+  const clearDialog = async () => {
+    if (!(await dialogUp())) return
+    log(`a dialog is open in the session pane; holding the message up to ${Math.round(dialogWaitMs / 1000)}s`)
+    const until = Date.now() + dialogWaitMs
+    while (Date.now() < until) {
+      await pause(dialogPollMs)
+      if (!(await dialogUp())) { log('the dialog closed; delivering the held message'); return }
+    }
+    // Read again right before the key: an Escape that lands on a closed dialog
+    // would interrupt a running turn instead.
+    if (!(await dialogUp())) { log('the dialog closed; delivering the held message'); return }
+    await tmux('send-keys', '-t', opts.target, 'Escape')
+    await pause(verifyMs)
+    if (await dialogUp()) throw new PaneDialogOpen('still open after the wait and one Escape')
+    log('the dialog was still open; pressed Escape to close it, delivering the held message')
+  }
   return (text: string) => {
     if (!opts.target) return Promise.reject(new Error('no tmux pane for this session'))
     const line = oneLine(text)
     const run = chain.then(async () => {
+      await clearDialog()
       await tmux('send-keys', '-t', opts.target, '-l', '--', `${INJECT_TYPED_LINE} `)
       await pause(pauseMs)
       await tmux('send-keys', '-t', opts.target, '-l', '--', line)
       await pause(pauseMs)
+      if (await dialogUp()) throw new PaneDialogOpen('it opened while the message was typed')
       await tmux('send-keys', '-t', opts.target, 'Enter')
       for (let retry = 0; retry < 2; retry++) {
         await pause(verifyMs)
