@@ -250,6 +250,9 @@ export interface RouteProbe {
   describe(): string
   // The last gate decision Claude Code logged for this process (DIVE-5993).
   decision(): ChannelDecision
+  // DIVE-10106: our own MCP log file and the parent Claude Code's cwd, once found.
+  logFile(): string | null
+  cwd(): string | null
 }
 
 // Stateful, cached probe. Re-reads the log at most every `recheckMs`, and only
@@ -312,7 +315,34 @@ export function makeRouteProbe(opts: {
       refresh()
       return asked ? decision : 'unknown'
     },
+    logFile() {
+      refresh()
+      return logPath
+    },
+    cwd() {
+      return parent?.cwd ?? null
+    },
   }
+}
+
+// DIVE-10106: how many channel notifications Claude Code took in after `marker`.
+// A bound session logs `notifications/claude/channel (<n> chars)` for each one it
+// delivers (2.1.337, the handler's first line), but only once its own channel
+// check passes: while it still "waits for your organization's policy" (a sign-in
+// the org refuses never loads one) the handler returns before that line and the
+// message is dropped with no word. Sent more than logged = dropped.
+export function channelDeliveries(text: string, marker: string): number {
+  const at = text.indexOf(marker)
+  if (at < 0) return -1
+  let n = 0
+  for (const line of text.slice(at).split('\n')) {
+    if (!line.includes('notifications/claude/channel (')) continue
+    try {
+      const msg = (JSON.parse(line) as { debug?: unknown }).debug
+      if (typeof msg === 'string' && msg.startsWith('notifications/claude/channel (')) n++
+    } catch {}
+  }
+  return n
 }
 
 // ---- did the Enter take? ------------------------------------------------------

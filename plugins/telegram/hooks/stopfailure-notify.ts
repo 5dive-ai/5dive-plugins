@@ -29,7 +29,7 @@ import { cliRead, readSwitchAccount, switchCallbackData, switchLabel } from './l
 import { isLite, readLiteLang, readAllowance, liteLimitText, liteAccountUrl, readChannelEnv, recordOpsDetail, LITE_STRINGS } from './lib/lite'
 import { inboundLang, TERMS_NOTICE } from './lib/terms'
 import { classifyFailure, failureMessage, resolveResetEpoch, CREDIT_NOTICE } from './lib/failure'
-import { endedOnSigninRefusal, endedOnKeyLimit, isSigninPayload, KEY_LIMIT_NOTICE, SIGNIN_NOTICE } from './lib/signin'
+import { endedOnSigninRefusal, endedOnKeyLimit, endedOnOrgRefusal, isOrgRefusalPayload, isSigninPayload, KEY_LIMIT_NOTICE, ORG_REFUSAL_NOTICE, SIGNIN_NOTICE } from './lib/signin'
 import { RESUME_LOCK_TTL_MS, resumeLogDir as makeResumeLogDir, tryAcquireResumeLock } from './lib/resume-lock'
 import { onDemoAccount, readDemoKey, isKeyLimitText, claimDemoNotice, releaseDemoNotice, demoNoticeText, demoNoticeButtons, demoNoticeMarkup, demoAccountUrl } from './lib/demo-key'
 
@@ -87,9 +87,15 @@ let isTransientApiError = kind.isTransientApiError
 const isKeyLimit =
   !isTermsNotAccepted && !isOutOfCredit && !isRateLimit &&
   (isKeyLimitText(raw) || endedOnKeyLimit(entries))
-const isSigninRefused =
+// DIVE-10106: the company switched the sign-in off (oauth_org_not_allowed). Same
+// path as a sign-in refusal (one stamp, one DM), its own words: /login cannot fix it.
+const isOrgRefused =
   !isTermsNotAccepted && !isOutOfCredit && !isRateLimit && !isTransientApiError && !isKeyLimit &&
-  (isSigninPayload(payload) || endedOnSigninRefusal(entries))
+  (isOrgRefusalPayload(payload) || endedOnOrgRefusal(entries))
+const isSigninRefused = isOrgRefused || (
+  !isTermsNotAccepted && !isOutOfCredit && !isRateLimit && !isTransientApiError && !isKeyLimit &&
+  (isSigninPayload(payload) || endedOnSigninRefusal(entries)))
+const SIGNIN_LINES = isOrgRefused ? ORG_REFUSAL_NOTICE : SIGNIN_NOTICE
 
 // Memoized active-account cache for resolveActiveAccount(). Declared here at
 // module top — NOT next to its function below — because resolveActiveAccount is
@@ -175,7 +181,7 @@ if (isTermsNotAccepted) {
   text = KEY_LIMIT_NOTICE[inboundLang(entries) ?? readLiteLang()]
 } else if (isSigninRefused) {
   // DIVE-7835: never the raw "Please run /login"; /login here signs in this agent's own account.
-  text = SIGNIN_NOTICE.owner[inboundLang(entries) ?? readLiteLang()]
+  text = SIGNIN_LINES.owner[inboundLang(entries) ?? readLiteLang()]
 } else if (isTransientApiError) {
   // Transient server-side blip — an Overloaded/5xx, or a 429 "temporarily
   // limiting requests" that's explicitly NOT a usage limit. It self-clears on
@@ -221,7 +227,7 @@ if (LITE && isTermsNotAccepted) {
   // DIVE-7835: the client signs in again from their account page (no /login there).
   recordOpsDetail('stopfailure', `sign-in refused: ${msg}`)
   const lang = readLiteLang()
-  text = SIGNIN_NOTICE.client[inboundLang(entries) ?? lang]
+  text = SIGNIN_LINES.client[inboundLang(entries) ?? lang]
   const accountUrl = liteAccountUrl(readChannelEnv('TELEGRAM_ACCOUNT_URL'))
   if (accountUrl) markup = { inline_keyboard: [[{ text: LITE_STRINGS[lang].accountButton, url: accountUrl }]] }
 } else if (LITE) {

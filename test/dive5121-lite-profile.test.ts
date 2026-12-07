@@ -178,6 +178,8 @@ describe('no profile set = the plugin as it is today', () => {
       /^\s*if \(!LITE\) ackStatus\.noteReply\($/,
       // DIVE-8012: the org-policy notice takes the profile as data (orgpolicy.ts).
       /^\s*const text = orgPolicyText\(bot\.botInfo\?\.first_name \?\? '', lang, LITE\)$/,
+      // DIVE-10106: the sign-in drop notice takes the profile as data (signinwatch.ts).
+      /^\s*const text = dropNoticeText\(kind, langOfChat\(chat\), LITE\)$/,
     ]
     const odd = uses.filter(l => !shapes.some(re => re.test(l)))
     expect(odd).toEqual([])
@@ -185,7 +187,8 @@ describe('no profile set = the plugin as it is today', () => {
     // DIVE-5419: 16 — the status-edit guard on the reply.
     // DIVE-6859: 15 — lite gets the Yes/No pair, so its guard is gone.
     // DIVE-8012: 16 — the org-policy notice's `lang, LITE)`.
-    expect(uses).toHaveLength(16)
+    // DIVE-10106: 17 — the sign-in drop notice's `langOfChat(chat), LITE)`.
+    expect(uses).toHaveLength(17)
   })
 
   test('the lite front door is registered only under LITE, ahead of every other update handler', () => {

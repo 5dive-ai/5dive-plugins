@@ -1,5 +1,13 @@
 ## Unreleased
 
+### Fixed — telegram 0.5.156: a message Claude Code drops because the AI sign-in is refused gets an answer from the bot (DIVE-10106)
+
+- lodar 2026-12-07: a company admin switched off Claude subscription access for Claude Code, and the agent's Telegram went silent with no word. Claude Code 2.1.337 then never loads the org policy ("--channels waiting for your organization's policy · Messages are dropped until it loads"): it logs "Channel notifications registered" and drops each message before its own `notifications/claude/channel (<n> chars)` line, so no turn runs and the StopFailure hook never fires.
+- The bridge now counts that line before and 15 s after each message it hands over (`signinwatch.ts`). Not taken in: it reads why from the seat's newest transcripts (the newest assistant entry) and tells the sender itself, once per 3 h per chat, kept on disk (`signin-drop-notified.json`). A delivered message clears it. The company's refusal (`oauth_org_not_allowed`) says the admin switched the sign-in off and both fixes (another AI from the agent's card, or the admin); another sign-in refusal gets the /login line; no refusal on record gets "my AI hasn't loaded its account settings" with /restart. A partner client's box never names 5dive.
+- The StopFailure hook tells a turn the company refused the same way, instead of "The agent stopped with an error" (`hooks/lib/signin.ts`: `isOrgRefusalText`, `ORG_REFUSAL_NOTICE`).
+- `test/dive10106-signin-drop.test.ts`.
+- 0.5.156 follows DIVE-10114's 0.5.155.
+
 ### Fixed — telegram 0.5.155: the wait guard no longer refuses a call that only mentions the word sleep (DIVE-10114)
 
 - teal-fox 2026-12-06/07 and main on poke-two: a python heredoc scanning for a regex, a `--title "…the word sleep inside…"` argument and a heredoc that only wrote a `.mts` file were refused as "a wait, with no end". Any operand after the word counted as an endless sleep, and a python/JS `for` opened a loop no `done` closed.
