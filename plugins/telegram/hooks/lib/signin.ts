@@ -62,6 +62,52 @@ export function endedOnSigninRefusal(entries: TranscriptEntry[]): boolean {
   return !!e && isSigninRefusalText(entryText(e), typeof e.error === 'string' ? e.error : null)
 }
 
+// DIVE-10106 (lodar 2026-12-07): the company's Claude admin switched off Claude
+// subscription access for Claude Code. Claude Code 2.1.337 ends the turn with a
+// synthetic API error, `error: "oauth_org_not_allowed"`, text "Your organization
+// has disabled Claude subscription access for Claude Code · Use an Anthropic API
+// key instead, or ask your admin to enable access" (read off a refused seat's
+// transcript, 2026-12-05). /login cannot fix it: the same account is refused
+// again. The fix is the org admin, or another AI. Same words the CLI's auth probe
+// reads as stale (5dive-cli cmd_auth.sh, DIVE-5098).
+const ORG_REFUSAL_RE = /disabled claude subscription access|not allowed for (?:this|your) organi[sz]ation|oauth_org_not_allowed|oauth_not_allowed_for_organi[sz]ation/i
+
+/** One line of Claude Code's: did the company switch this sign-in off? */
+export function isOrgRefusalText(text: string | null | undefined, error?: string | null): boolean {
+  return error === 'oauth_org_not_allowed' || ORG_REFUSAL_RE.test(text ?? '')
+}
+
+/** The turn ended on the company's refusal (the newest assistant entry is that API error). */
+export function endedOnOrgRefusal(entries: TranscriptEntry[]): boolean {
+  const e = endingApiError(entries)
+  return !!e && isOrgRefusalText(entryText(e), typeof e.error === 'string' ? e.error : null)
+}
+
+/** A StopFailure payload whose own fields carry the company's refusal. */
+export function isOrgRefusalPayload(payload: SigninPayload): boolean {
+  const err = typeof payload.error === 'string' ? payload.error : null
+  return isOrgRefusalText(null, err) ||
+    [payload.error_details, payload.message, payload.reason, payload.last_assistant_message]
+      .some(v => typeof v === 'string' && isOrgRefusalText(v))
+}
+
+/**
+ * DIVE-10106: the line the chat gets when the company switched the sign-in off.
+ * `owner`: a 5dive box, where the app's agent card reconnects the AI. `client`:
+ * a partner's client (lite profile), who never hears "5dive" (DIVE-8012) and
+ * changes the AI from their account page.
+ */
+export const ORG_REFUSAL_NOTICE: Record<'owner' | 'client', Record<Lang, string>> = {
+  owner: {
+    en: "I can't answer right now: your company's Claude admin switched off my AI sign-in.\n\nTo fix it, connect a different AI for me in the 5dive app (My team, then my card), or ask your Claude admin to turn Claude Code access back on.",
+    ru: 'Я сейчас не могу ответить: администратор Claude в вашей компании отключил мой вход в ИИ.\n\nЧтобы это исправить, подключите мне другой ИИ в приложении 5dive (Моя команда, затем моя карточка) или попросите администратора Claude снова включить доступ к Claude Code.',
+  },
+  client: {
+    en: "I can't answer right now: your company's Claude admin switched off my AI sign-in.\n\nTo fix it, connect a different AI for me in your account, or ask your Claude admin to turn Claude Code access back on.",
+    ru: 'Я сейчас не могу ответить: администратор Claude в вашей компании отключил мой вход в ИИ.\n\nЧтобы это исправить, подключите мне другой ИИ в личном кабинете или попросите администратора Claude снова включить доступ к Claude Code.',
+  },
+}
+
 /** DIVE-8800: the turn ended on an OpenRouter key's own cap ("Key limit exceeded"). */
 export function endedOnKeyLimit(entries: TranscriptEntry[]): boolean {
   const e = endingApiError(entries)
