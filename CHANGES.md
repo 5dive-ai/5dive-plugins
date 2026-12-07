@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Fixed — telegram 0.5.155: the wait guard no longer refuses a call that only mentions the word sleep (DIVE-10114)
+
+- teal-fox 2026-12-06/07 and main on poke-two: a python heredoc scanning for a regex, a `--title "…the word sleep inside…"` argument and a heredoc that only wrote a `.mts` file were refused as "a wait, with no end". Any operand after the word counted as an endless sleep, and a python/JS `for` opened a loop no `done` closed.
+- `sleep X` now counts only when X is a duration (`15`, `"15"`, `.5`, `2m`, `infinity`) or an expansion (`$D`, `"$D"`, `${D}`, `$(…)`, backticks); any other word is skipped. A `for` with no `do`, a JS `for (` and a python `for … :` are not shell loops. Every real wait the guard refused before still refuses. `test/dive9613-wait-loop-guard.test.ts`.
+- 0.5.155 follows DIVE-10106's 0.5.154.
+
 ### Added — mod 0.6.7 and devteam 0.4.8: a banned word is refused before a public pull request or push, not after (DIVE-10006)
 
 - lodar 2026-12-06, on a public pull request and release that named a country's language: public repos never name it. The repos' wording check only runs once a pull request is already visible, and a pushed commit message cannot be taken back.
