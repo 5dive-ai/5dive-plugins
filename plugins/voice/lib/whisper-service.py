@@ -2,12 +2,17 @@
 # Warm faster-whisper HTTP server. Loads the model once at startup and handles
 # transcribe requests over HTTP — much faster than spawning the CLI per call.
 #
-# POST /transcribe   {"path": "/abs/path", "language": "en"?, "beam_size": 1?}
+# POST /transcribe   {"path": "/abs/path", "language": "en"?, "beam_size": 1?,
+#                     "initial_prompt": "5dive, Felix"?}
 # GET  /health       {"ok": true, "model": "...", "threads": N, "accepts": [...]}
 #
 # `language` skips detection and `beam_size` 1 is greedy decoding; both are the
 # owner's opt-in (stt_language / stt_fast, DIVE-5869). Unset, whisper detects
 # the language and searches 5 beams, as it always has.
+#
+# `initial_prompt` is the box's own words, which no sound-alike can guess:
+# 5dive and the agents' names (DIVE-10107; base heard "5dive" as "Five Guys").
+# 5dive-transcribe sends it; a caller that sends none decodes as before.
 import json
 import os
 import sys
@@ -49,8 +54,10 @@ print(f"[whisper] ready on {HOST}:{PORT}", flush=True)
 # The request fields this build honours. `5dive voice` reads it from /health to
 # tell an owner whose running service predates them that fast mode is not on
 # until the service restarts onto new code.
-ACCEPTS = ["path", "language", "beam_size"]
+ACCEPTS = ["path", "language", "beam_size", "initial_prompt"]
 DEFAULT_BEAM_SIZE = 5
+# A long prompt slows decoding and can surface in the transcript (DIVE-10107).
+MAX_PROMPT_CHARS = 200
 try:
     from faster_whisper.tokenizer import _LANGUAGE_CODES as LANGUAGES
 except Exception:  # a faster-whisper that moved the table: skip the check
@@ -96,11 +103,16 @@ class Handler(BaseHTTPRequestHandler):
             # with detection instead, and leave the reason in the journal.
             sys.stderr.write(f"[whisper] unknown language {language!r}: detecting instead\n")
             language = None
+        prompt = data.get("initial_prompt")
+        if prompt is not None and not isinstance(prompt, str):
+            return self._json(400, {"error": "initial_prompt must be a string"})
+        prompt = (prompt or "").strip()[:MAX_PROMPT_CHARS] or None
         try:
             segments, info = model.transcribe(
                 path,
                 language=language,
                 beam_size=beam_size,
+                initial_prompt=prompt,
                 vad_filter=True,
             )
             out_segments = []

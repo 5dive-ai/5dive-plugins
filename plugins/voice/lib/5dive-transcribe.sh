@@ -50,6 +50,13 @@
 #      means "not ru" (a German or Ukrainian app writes en too), so only
 #      a language other than en is passed;
 #   4. otherwise whisper detects it, as it always has.
+#
+# THE BOX'S OWN WORDS (DIVE-10107). Nothing in a note's sound tells whisper how
+# to spell "5dive" or an agent's name: local `base` heard "5dive" as "Five
+# Guys". Both backends are handed a short list of them as a prompt, "5dive"
+# then each agent's name, oldest first, under 200 characters: a longer prompt
+# slows base and can surface in the transcript. OpenRouter gets it as `prompt`,
+# and a model that refuses it is asked once more without it.
 set -uo pipefail
 
 # shellcheck source=/dev/null
@@ -121,12 +128,30 @@ note_language() {
   return 0
 }
 
+# stt_vocabulary — "5dive, Felix, Maya": the words a note is likeliest to hold
+# that whisper cannot spell from sound. The names are the box's agent seats
+# (agent-<name> in passwd, readable by every seat that hears a note); the lead
+# seat `claude` is skipped. Stops before a name would pass the cap.
+STT_VOCABULARY_MAX=200
+stt_vocabulary() {
+  local words="5dive" seat word
+  while read -r seat _; do
+    [[ "$seat" =~ ^agent-([a-z][a-z0-9_-]{0,31})$ ]] || continue
+    word="${BASH_REMATCH[1]^}"
+    [[ ", ${words}," == *", ${word},"* ]] && continue
+    (( ${#words} + ${#word} + 2 <= STT_VOCABULARY_MAX )) || break
+    words+=", ${word}"
+  done < <(voice_box_seats 2>/dev/null)
+  printf '%s\n' "$words"
+}
+
 transcribe_openrouter() {
   voice_require_cmd ffmpeg || return 1
   voice_require_cmd jq || return 1
-  local model wav resp lang errf rc=1
+  local model wav resp lang prompt errf rc=1
   model=$(voice_stt_model)
   lang=$(note_language)
+  prompt=$(stt_vocabulary)
   wav="$(mktemp --suffix=.wav /tmp/5dive-transcribe.XXXXXX)"
   # Mono 16-bit 16 kHz PCM: what every model on the endpoint accepts, and the
   # ONLY thing meta/muse-voice-transcribe-1.0 accepts. Converting unconditionally
@@ -136,21 +161,31 @@ transcribe_openrouter() {
   fi
   local fields=(-F "model=${model}" -F "response_format=json" -F "file=@${wav};type=audio/wav")
   # The language rides as the standard `language` field whenever one is known
-  # (DIVE-7532; same order as local, see note_language). A model that refuses
-  # the field (HTTP 400/422) is asked once more without it, so a pin never
-  # costs the owner a note; any other failure is reported as it is.
-  if [[ -n "$lang" ]]; then
+  # (DIVE-7532; same order as local, see note_language), and the box's words as
+  # `prompt` (DIVE-10107). A model that refuses a field (HTTP 400/422) is asked
+  # again without the prompt, then without the language, so neither ever costs
+  # the owner a note; any other failure is reported as it is.
+  local -a extra
+  while :; do
+    extra=()
+    [[ -n "$lang" ]] && extra+=(-F "language=${lang}")
+    [[ -n "$prompt" ]] && extra+=(--form-string "prompt=${prompt}")
     errf="$(mktemp /tmp/5dive-transcribe.XXXXXX)"
-    resp=$(voice_openrouter_curl /audio/transcriptions "${fields[@]}" -F "language=${lang}" 2>"$errf"); rc=$?
-    if (( rc != 0 )) && grep -qE 'returned HTTP (400|422):' "$errf"; then
-      echo "5dive voice: OpenRouter refused language=${lang} for ${model}; hearing the note again without it." >&2
-      lang=""
-    else
-      cat "$errf" >&2
+    resp=$(voice_openrouter_curl /audio/transcriptions "${fields[@]}" "${extra[@]}" 2>"$errf"); rc=$?
+    if (( rc != 0 && ${#extra[@]} > 0 )) && grep -qE 'returned HTTP (400|422):' "$errf"; then
+      rm -f "$errf"
+      if [[ -n "$prompt" ]]; then
+        echo "5dive voice: OpenRouter refused the prompt for ${model}; hearing the note again without it." >&2
+        prompt=""
+      else
+        echo "5dive voice: OpenRouter refused language=${lang} for ${model}; hearing the note again without it." >&2
+        lang=""
+      fi
+      continue
     fi
-    rm -f "$errf"
-  fi
-  [[ -z "$lang" ]] && { resp=$(voice_openrouter_curl /audio/transcriptions "${fields[@]}"); rc=$?; }
+    cat "$errf" >&2; rm -f "$errf"
+    break
+  done
   rm -f "$wav"
   (( rc == 0 )) || return 1
   if (( JSON_OUT )); then printf '%s\n' "$resp"
@@ -166,9 +201,12 @@ transcribe_local() {
   cp -- "$SRC" "$staged" || { rm -f "$staged"; LOCAL_FAIL="could not stage the file for whisper-service"; return 1; }
   # A language rides the request only when one is known (DIVE-6872, see
   # note_language), and greedy decoding only when the owner turned it on
-  # (DIVE-5869); with neither, the body is `{path}` exactly as before.
+  # (DIVE-5869). The box's words always ride (DIVE-10107); a service started
+  # on older code ignores the field and hears the note as before.
   payload=$(jq -nc --arg p "$staged" --arg l "$(note_language)" --arg f "$(voice_stt_fast)" \
-    '{path:$p} + (if $l != "" then {language:$l} else {} end) + (if $f == "1" then {beam_size:1} else {} end)')
+    --arg v "$(stt_vocabulary)" \
+    '{path:$p} + (if $l != "" then {language:$l} else {} end) + (if $f == "1" then {beam_size:1} else {} end)
+     + (if $v != "" then {initial_prompt:$v} else {} end)')
   # The wait scales with the note (DIVE-5750). CPU whisper runs at about 0.4x
   # real time, so a fixed 120s cut off every note over ~5 minutes while the
   # service was still working on it, and threw the finished transcript away.
