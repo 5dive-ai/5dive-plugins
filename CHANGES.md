@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Fixed — telegram 0.5.157, dashboard 0.5.51, teams 0.7.1: a message typed into the agent's screen while a Claude Code dialog is open is no longer lost (DIVE-10124)
+
+- DIVE-10123 real-prod e2e, 2026-12-07: a fresh demo-AI agent's setup installed browser@5dive-browser while its session was open, and Claude Code 2.1.337 asked "Turn on the plugin …? It was installed while this session was open". The next web-chat message was typed into that dialog: its Enter chose "Not now", the text was gone, and the row was acked as delivered, so a restart did not bring it back. DIVE-5255's first-boot question was the same class.
+- The pane injector (`channelroute.ts`, the three copies kept identical) now reads the pane first. A dialog is open when the last ❯ line is a numbered option (`paneDialogOpen`). It then types nothing and presses no Enter: it waits up to 20 s for the dialog to close, then presses Escape once (cancel, the way a person would leave it; nobody else is at this seat's keyboard), and types the message after it. A dialog that survives the Escape, or opens while the message is typed, throws `PaneDialogOpen` with nothing submitted. Each step is logged (lifecycle.log on dashboard and teams, stderr on telegram).
+- Dashboard: a held message is thrown instead of falling back to the notification a refused seat drops, so the pending row stays unacked and is offered again.
+- `test/dive10124-inject-waits-out-a-dialog.test.ts` (all three modules, plus a real tmux pane that opens with a dialog).
+
 ### Fixed — telegram 0.5.156: a message Claude Code drops because the AI sign-in is refused gets an answer from the bot (DIVE-10106)
 
 - lodar 2026-12-07: a company admin switched off Claude subscription access for Claude Code, and the agent's Telegram went silent with no word. Claude Code 2.1.337 then never loads the org policy ("--channels waiting for your organization's policy · Messages are dropped until it loads"): it logs "Channel notifications registered" and drops each message before its own `notifications/claude/channel (<n> chars)` line, so no turn runs and the StopFailure hook never fires.

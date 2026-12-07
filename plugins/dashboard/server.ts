@@ -41,7 +41,7 @@ import { DEFAULT_TIMINGS, startGrokDispatcher, tmuxPane } from './grokdispatch.t
 import { AGY_DEFAULT_TIMINGS, startAgyDispatcher } from './agydispatch.ts'
 import { openclawTurn, openclawTurnTimeoutS, startOpenclawDispatcher } from './openclawdispatch.ts'
 import { cliTurn, cliTurnTimeoutS, readerActive, startCliDispatcher } from './clidispatch.ts'
-import { makeRouteProbe, makeSessionInjector, formatInjection } from './channelroute.ts'
+import { makeRouteProbe, makeSessionInjector, formatInjection, PaneDialogOpen } from './channelroute.ts'
 import { makeOrgPolicyNotifier, orgPolicyText } from './orgpolicy.ts'
 import { replyTool, voicePlan, voiceSkippedNote, voiceFailedOnce } from './voicereply.ts'
 import { VOICE_LABS_FILE_DEFAULT, appendVoiceTiming, makeVoiceClock, readVoiceLabs, splitFirstSentence, voiceTimingLine, type VoiceLab, type VoicePart } from './voicefast.ts'
@@ -547,6 +547,13 @@ async function deliverToSession(text: string, meta: Record<string, unknown>): Pr
       await injectIntoSession(formatInjection(text, attrs))
       return
     } catch (err) {
+      // DIVE-10124: a dialog held the pane and nothing was submitted. The
+      // notification would be dropped unheard (this seat refused channels) and
+      // the row acked as delivered; thrown, it stays unacked and is offered again.
+      if (err instanceof PaneDialogOpen) {
+        recordLifecycle(STATE_DIR, 'delivery', 'dashboard', `inbound held, not delivered: ${err.message}`)
+        throw err
+      }
       process.stderr.write(`dashboard channel: session inject failed, falling back to the channel notification: ${err}\n`)
     }
   }
@@ -565,6 +572,7 @@ function injectIntoSession(text: string): Promise<void> {
       socket: (process.env.TMUX ?? '').split(',')[0] ?? '',
       target: process.env.TMUX_PANE || (user.startsWith('agent-') ? `${user}:0` : ''),
       exec: (bin, args) => execFileP(bin, args),
+      log: line => recordLifecycle(STATE_DIR, 'delivery', 'dashboard', line),
     })
   }
   return sessionInjector(text)

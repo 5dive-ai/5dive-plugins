@@ -346,6 +346,7 @@ function injectIntoSession(text: string): Promise<void> {
       socket: (process.env.TMUX ?? '').split(',')[0] ?? '',
       target: process.env.TMUX_PANE || (user.startsWith('agent-') ? `${user}:0` : ''),
       exec: (bin, args) => execFileP(bin, args),
+      log: line => process.stderr.write(`telegram channel: ${line}\n`),
     })
   }
   return sessionInjector(text)
