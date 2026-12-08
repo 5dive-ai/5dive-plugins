@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Changed — dashboard 0.5.52: encrypted chat envelope v2, a post-quantum layer in every message key (DIVE-10188)
+
+- `plugins/dashboard/e2e.ts` gains envelope v2: each recipient's wrap key also takes an ML-KEM-768 shared secret (`HKDF(ECDH || ML-KEM, …)`, the KEM ciphertext and key bound in the info), so envelopes recorded today stay closed once P-256 falls. v1 is unchanged and still opens.
+- ML-KEM is handed in by the caller (`Kem`, @noble/post-quantum 0.7.1's `ml_kem768`), so the file stays import-free and byte-identical in the 5dive app and the CLI's root verb, which seal and open; this plugin only carries envelopes (`parseEnvelope` already took any numeric version).
+- `docs/chat-e2e.md`: the v2 wrap, ML-KEM keys riding inside the sealed roster (`sync.kem`, `roster.devices[].kem`, `boxKem`), v2 only when every recipient has a key.
+- `test/dive6876-chat-e2e-envelope.test.ts` passes unchanged (v1 arms); the v2 arms live with the code that seals: 5dive `tests/chat_e2e_unit.sh` and the app's `chat-e2e-v2.test.ts`.
+
 ### Fixed — telegram 0.5.157, dashboard 0.5.51, teams 0.7.1: a message typed into the agent's screen while a Claude Code dialog is open is no longer lost (DIVE-10124)
 
 - DIVE-10123 real-prod e2e, 2026-12-07: a fresh demo-AI agent's setup installed browser@5dive-browser while its session was open, and Claude Code 2.1.337 asked "Turn on the plugin …? It was installed while this session was open". The next web-chat message was typed into that dialog: its Enter chose "Not now", the text was gone, and the row was acked as delivered, so a restart did not bring it back. DIVE-5255's first-boot question was the same class.

@@ -1,4 +1,4 @@
-# Encrypted web chat on a self-hosted server (protocol v1)
+# Encrypted web chat on a self-hosted server (protocol v1, v2)
 
 DIVE-6875 designed it; DIVE-6876 lands the box side in the `dashboard` plugin.
 The relay (our API and its database) carries only ciphertext for a server where
@@ -32,6 +32,34 @@ body; it is wrapped once per recipient under
   swap the body under the others' wraps (`E6` in the envelope test).
 - A reader takes the sender's key from its OWN list, never from the envelope or the API.
 
+## Envelope v2: a post-quantum layer (DIVE-10188)
+
+Someone who records envelopes today could read every v1 message the day P-256
+falls to a quantum computer. v2 adds ML-KEM-768 (FIPS 203) to every wrap:
+
+```
+k: { <recipient id>: { iv, w, e } }   // e = ML-KEM-768 ciphertext (1088 bytes) to that recipient's ML-KEM key
+wrap key = HKDF(ECDH(sender, recipient) || ML-KEM secret, salt,
+                "5dive-chat-e2e-v2 wrap|<from>|<to>|<conv>|" || SHA-256(recipient ML-KEM key || e))
+```
+
+- `h.v` is `2`; everything else is v1's (body, AADs, body hash in the wrap).
+  Reading a v2 message needs both P-256 and ML-KEM broken.
+- **ML-KEM keys ride inside the sealed roster, never through the API.** A device
+  sends its ML-KEM public key in a sealed `sync` (`kem`); root keeps it in
+  `roster.json` (`kem`, a new list revision) and seals the list with every key:
+  `devices: [{id, pub, owner?, kem?}]` plus `boxKem`. Root's own ML-KEM seed is
+  `box.kem` (0600), made the first time it is needed.
+- **A sender writes v2 only when every recipient has an ML-KEM key**, else v1: one
+  classic wrap would leave that message as open as v1. Readers open v1 and v2, so
+  history stays readable, and an older reader is never sent v2 (it sent no key).
+- ML-KEM is @noble/post-quantum 0.7.1's `ml_kem768`, handed in by the caller
+  (`Kem`): the app pins the npm package, the CLI vendors the same build
+  (`chat-e2e-mlkem.js`, sha256-pinned). This envelope file stays import-free.
+- ML-KEM never refuses a bad ciphertext (it answers another secret), so a tampered
+  `e` shows up as the wrap failing to decrypt: it fails closed like any bit flip.
+- The API accepts `h.v` 1 or 2 and still marks the row `metadata.e2e = {v:1}`.
+
 ## What is inside
 
 The body of every message is an envelope; the API sees `metadata.e2e = {v:1}`.
@@ -44,8 +72,8 @@ freely (below):
 | `msg` | box | `text`, `agent` (root writes it: the agent that sealed it), `files?`, `question?: {id, options}` |
 | `status` | box | `label` (the "working: …" line), `agent` |
 | `approve` / `revoke` | owner device | `device`, `pub` (approve only), `rev`: the list revision `n` it was made against |
-| `sync` | device | nothing: "send me the current list" |
-| `roster` | box (root only) | `n`, `devices: [{id, pub, owner?}]` |
+| `sync` | device | "send me the current list"; `kem?`: the device's ML-KEM public key (v2) |
+| `roster` | box (root only) | `n`, `devices: [{id, pub, owner?, kem?}]`, `boxKem?` (v2) |
 
 - **Files** travel as their own envelopes under a meaningless name (`*.e2e` on the
   way out). The message id of a file envelope is the parent's plus `#f<index>`,
@@ -146,7 +174,7 @@ chat's file cap (20 MB) applies to the envelope: about 14 MB of file.
 
 ## Known v1 limits (for the outside review)
 
-- Static-static keys: no forward secrecy. A stolen box key reads the ciphertext the
+- Static-static keys: no forward secrecy (v2 too: its ML-KEM keys are static as well). A stolen box key reads the ciphertext the
   relay kept. No healing after a compromise.
 - The web app is served by us; a changed app could leak a browser key.
 - Chats from before the switch-on stay readable to us until deleted.
