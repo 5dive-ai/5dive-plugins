@@ -1,5 +1,26 @@
 ## Unreleased
 
+### Fixed — telegram 0.5.157, dashboard 0.5.51, teams 0.7.1: a message typed into the agent's screen while a Claude Code dialog is open is no longer lost (DIVE-10124)
+
+- DIVE-10123 real-prod e2e, 2026-12-07: a fresh demo-AI agent's setup installed browser@5dive-browser while its session was open, and Claude Code 2.1.337 asked "Turn on the plugin …? It was installed while this session was open". The next web-chat message was typed into that dialog: its Enter chose "Not now", the text was gone, and the row was acked as delivered, so a restart did not bring it back. DIVE-5255's first-boot question was the same class.
+- The pane injector (`channelroute.ts`, the three copies kept identical) now reads the pane first. A dialog is open when the last ❯ line is a numbered option (`paneDialogOpen`). It then types nothing and presses no Enter: it waits up to 20 s for the dialog to close, then presses Escape once (cancel, the way a person would leave it; nobody else is at this seat's keyboard), and types the message after it. A dialog that survives the Escape, or opens while the message is typed, throws `PaneDialogOpen` with nothing submitted. Each step is logged (lifecycle.log on dashboard and teams, stderr on telegram).
+- Dashboard: a held message is thrown instead of falling back to the notification a refused seat drops, so the pending row stays unacked and is offered again.
+- `test/dive10124-inject-waits-out-a-dialog.test.ts` (all three modules, plus a real tmux pane that opens with a dialog).
+
+### Fixed — telegram 0.5.156: a message Claude Code drops because the AI sign-in is refused gets an answer from the bot (DIVE-10106)
+
+- lodar 2026-12-07: a company admin switched off Claude subscription access for Claude Code, and the agent's Telegram went silent with no word. Claude Code 2.1.337 then never loads the org policy ("--channels waiting for your organization's policy · Messages are dropped until it loads"): it logs "Channel notifications registered" and drops each message before its own `notifications/claude/channel (<n> chars)` line, so no turn runs and the StopFailure hook never fires.
+- The bridge now counts that line before and 15 s after each message it hands over (`signinwatch.ts`). Not taken in: it reads why from the seat's newest transcripts (the newest assistant entry) and tells the sender itself, once per 3 h per chat, kept on disk (`signin-drop-notified.json`). A delivered message clears it. The company's refusal (`oauth_org_not_allowed`) says the admin switched the sign-in off and both fixes (another AI from the agent's card, or the admin); another sign-in refusal gets the /login line; no refusal on record gets "my AI hasn't loaded its account settings" with /restart. A partner client's box never names 5dive.
+- The StopFailure hook tells a turn the company refused the same way, instead of "The agent stopped with an error" (`hooks/lib/signin.ts`: `isOrgRefusalText`, `ORG_REFUSAL_NOTICE`).
+- `test/dive10106-signin-drop.test.ts`.
+- 0.5.156 follows DIVE-10114's 0.5.155.
+
+### Fixed — telegram 0.5.155: the wait guard no longer refuses a call that only mentions the word sleep (DIVE-10114)
+
+- teal-fox 2026-12-06/07 and main on poke-two: a python heredoc scanning for a regex, a `--title "…the word sleep inside…"` argument and a heredoc that only wrote a `.mts` file were refused as "a wait, with no end". Any operand after the word counted as an endless sleep, and a python/JS `for` opened a loop no `done` closed.
+- `sleep X` now counts only when X is a duration (`15`, `"15"`, `.5`, `2m`, `infinity`) or an expansion (`$D`, `"$D"`, `${D}`, `$(…)`, backticks); any other word is skipped. A `for` with no `do`, a JS `for (` and a python `for … :` are not shell loops. Every real wait the guard refused before still refuses. `test/dive9613-wait-loop-guard.test.ts`.
+- 0.5.155 follows DIVE-10106's 0.5.154.
+
 ### Fixed — voice 1.11.11: hearing is told the box's own words, so "5dive" and the agents' names come through (DIVE-10107)
 
 - Mirrors 5dive-voice 1.11.11. Box report 2420: four short dashboard voice notes in a row came out garbled on local whisper `base`, and "5dive" was heard as "Five Guys". Nothing in a note's sound spells our brand or an agent's name.

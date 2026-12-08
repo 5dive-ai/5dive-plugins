@@ -125,3 +125,56 @@ describe('classifyWait', () => {
     expect(wait('')).toBe(false)
   })
 })
+
+// DIVE-10114: the word "sleep" in an argument, or a python/JS `for` in a
+// heredoc body, read as an endless wait and refused calls that never wait.
+describe('DIVE-10114: the word sleep and a non-shell for are not waits', () => {
+  const wait = (c: string, t?: number) => classifyWait(c, t).wait
+  // (a) teal-fox 2026-12-06: a python heredoc scanning transcripts.
+  const PY_SCAN = String.raw`sudo python3 - <<'EOF'
+import glob, re
+for f in glob.glob('/home/*/.claude/projects/*/*.jsonl'):
+    s = open(f).read()
+    if re.search(r'sleep \\d{2,}',s): print(f)
+EOF`
+  // (b) teal-fox 2026-12-07: the word in a --title argument.
+  const LEDGER = '~/bin/5dive-bug-ledger check --cmd "x" --err "y" --title "the word sleep inside a regex string"'
+  // main 2026-12-07 (DIVE-10101): a heredoc that only WRITES a .mts file.
+  const MTS = String.raw`cat > /tmp/scan.mts <<'EOF'
+for (const f of files) {
+  if (/sleep \d/.test(f)) n++
+}
+const pat = 'sleep \\d'
+EOF`
+
+  test('accept 1: (a), (b) and the .mts heredoc are not waits', () => {
+    expect(classifyWait(PY_SCAN)).toEqual({ wait: false })
+    expect(classifyWait(LEDGER)).toEqual({ wait: false })
+    expect(classifyWait(MTS)).toEqual({ wait: false })
+  })
+  test('the hook lets (a), (b) and the .mts heredoc run on a paired seat', () => {
+    for (const command of [PY_SCAN, LEDGER, MTS]) expect(run(paired, { command }).denied).toBe(false)
+  })
+  test('a python/JS for does not make a later short sleep "inside a loop"', () => {
+    expect(wait(`${PY_SCAN}\nsleep 30`)).toBe(false)
+    expect(wait(`${MTS}\nsleep 30`)).toBe(false)
+  })
+  test('accept 2: real waits still refuse — durations, expansions, sleep infinity', () => {
+    expect(classifyWait('for i in $(seq 1 38); do gh pr view 1; sleep 15; done')).toMatchObject({ wait: true, seconds: 570 })
+    expect(classifyWait('while true; do x; sleep $D; done')).toMatchObject({ wait: true, seconds: Infinity })
+    expect(wait('while true; do x; sleep "$D"; done')).toBe(true)
+    expect(wait('while true; do x; sleep ${D}; done')).toBe(true)
+    expect(wait('sleep $(( 2 * 60 ))')).toBe(true)
+    expect(wait('sleep `cat delay`')).toBe(true)
+    expect(wait('sleep 120')).toBe(true)
+    expect(wait('sleep "120"')).toBe(true)
+    expect(wait('sleep infinity')).toBe(true)
+    expect(wait('while true; do x; sleep .5; done')).toBe(true)
+    expect(wait("bash -c 'for i in $(seq 1 30); do x; sleep 15)'")).toBe(true)
+    expect(wait('gh run watch 123')).toBe(true)
+  })
+  test('a real shell loop after a heredoc still counts', () => {
+    expect(wait(`${MTS}\nfor i in $(seq 1 10); do x; sleep 10; done`)).toBe(true)
+    expect(wait(`${PY_SCAN}\nwhile ! curl -sf x; do sleep 2; done`)).toBe(true)
+  })
+})

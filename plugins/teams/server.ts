@@ -447,6 +447,7 @@ function injectIntoSession(text: string): Promise<void> {
       socket: (process.env.TMUX ?? '').split(',')[0] ?? '',
       target: process.env.TMUX_PANE || (user.startsWith('agent-') ? `${user}:0` : ''),
       exec: (bin, args) => execFileP(bin, args),
+      log: line => recordLifecycle(STATE_DIR, 'delivery', 'teams', line),
     })
   }
   return sessionInjector(text)

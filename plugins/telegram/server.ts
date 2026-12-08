@@ -96,6 +96,7 @@ import { parseAccessTap, resolveTarget, planTap, applyAdd, applyRemove, ownerIds
 import { tapContent, tapMeta, tapLogEntry } from './buttontap.ts'
 import { makeRouteProbe, makeSessionInjector, formatInjection } from './channelroute.ts'
 import { makeOrgPolicyNotifier, orgPolicyButton, orgPolicyText, ORG_SETTINGS_URL } from './orgpolicy.ts'
+import { makeDropWatch, dropNoticeText } from './signinwatch.ts'
 import { taskStateLines, cardGateAction, resolveCardTap, deliveryUrl, isParked, resultSummary, stripMarkdown, fitCard, DASHBOARD_TASKS_URL, GANS_RE, GRESEND_RE, TWAKE_RE } from './taskcard.ts'
 import { patchSettingsFile } from './settingsfile.ts'
 import { patchEffortFile, effectiveEffort } from './settingsfile.ts'
@@ -286,6 +287,26 @@ const inboundRoute = makeRouteProbe({
 })
 let lastRouteNoted = ''
 
+// DIVE-10106: a bound session that never takes a message in (Claude Code waits for
+// an org policy a refused sign-in never loads) drops it with no word. The bridge
+// tells the sender why and how to fix it, once per window per chat (signinwatch.ts).
+const dropWatch = makeDropWatch({
+  dir: STATE_DIR,
+  marker: ROUTE_MARKER,
+  probe: inboundRoute,
+  projectsRoot: join(homedir(), '.claude', 'projects'),
+  send: async (chat, kind) => {
+    // In the sender's Telegram language; a partner's client never hears "5dive" (DIVE-8012).
+    const text = dropNoticeText(kind, langOfChat(chat), LITE)
+    const sent = await bot.api.sendMessage(Number(chat), text)
+    try {
+      const me = (process.env.USER ?? '').replace(/^agent-/, '') || botUsername || 'me'
+      msglogAppend(MSGLOG_DIR, chat, { ts: new Date().toISOString(), dir: 'out', user: me, text, message_id: String(sent.message_id) })
+    } catch {}
+  },
+  log: line => process.stderr.write(line + '\n'),
+})
+
 type ChannelInbound = { content: string; meta: Record<string, string> }
 
 async function deliverInbound(params: ChannelInbound): Promise<void> {
@@ -309,7 +330,9 @@ async function deliverInbound(params: ChannelInbound): Promise<void> {
       process.stderr.write(`telegram channel: session inject failed, falling back to the channel notification: ${err}\n`)
     }
   }
+  const watchDrop = dropWatch.arm(params.meta.chat_id ?? '')
   await mcp.notification({ method: 'notifications/claude/channel', params })
+  void watchDrop().catch(() => {})
 }
 
 // Type one inbound into the seat's pane and submit it (channelroute.ts: the
@@ -323,6 +346,7 @@ function injectIntoSession(text: string): Promise<void> {
       socket: (process.env.TMUX ?? '').split(',')[0] ?? '',
       target: process.env.TMUX_PANE || (user.startsWith('agent-') ? `${user}:0` : ''),
       exec: (bin, args) => execFileP(bin, args),
+      log: line => process.stderr.write(`telegram channel: ${line}\n`),
     })
   }
   return sessionInjector(text)
