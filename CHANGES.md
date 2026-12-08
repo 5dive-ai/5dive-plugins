@@ -21,6 +21,11 @@
 - `sleep X` now counts only when X is a duration (`15`, `"15"`, `.5`, `2m`, `infinity`) or an expansion (`$D`, `"$D"`, `${D}`, `$(…)`, backticks); any other word is skipped. A `for` with no `do`, a JS `for (` and a python `for … :` are not shell loops. Every real wait the guard refused before still refuses. `test/dive9613-wait-loop-guard.test.ts`.
 - 0.5.155 follows DIVE-10106's 0.5.154.
 
+### Fixed — voice 1.11.11: hearing is told the box's own words, so "5dive" and the agents' names come through (DIVE-10107)
+
+- Mirrors 5dive-voice 1.11.11. Box report 2420: four short dashboard voice notes in a row came out garbled on local whisper `base`, and "5dive" was heard as "Five Guys". Nothing in a note's sound spells our brand or an agent's name.
+- `5dive-transcribe` now sends whisper-service an `initial_prompt`: "5dive", then each `agent-*` seat's name, oldest first, under 200 characters (the lead seat `claude` is left out). `whisper-service` passes it to faster-whisper, cuts it at 200 and lists it in `/health`'s `accepts`; a service on older code ignores the field. OpenRouter gets the same text as `prompt`, and a model that refuses it is asked once more without it, keeping the language. Measured on base: 5dive spelled right in 5 of 5 test notes with it, 0 of 5 without; median time unchanged. 5dive-voice `tests/stt-vocabulary.test.sh`.
+
 ### Added — mod 0.6.7 and devteam 0.4.8: a banned word is refused before a public pull request or push, not after (DIVE-10006)
 
 - lodar 2026-12-06, on a public pull request and release that named a country's language: public repos never name it. The repos' wording check only runs once a pull request is already visible, and a pushed commit message cannot be taken back.
