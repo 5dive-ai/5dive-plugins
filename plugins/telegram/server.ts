@@ -133,6 +133,7 @@ import { replyTooLong } from './replycap.ts'
 import { TAP_STRINGS, tapLang, liteStatusText, liteDuration } from './hooks/lib/lite.ts'
 import { onDemoAccount, readDemoKey, claimDemoNotice, releaseDemoNotice, rearmDemoNotice, pruneDemoStamps, demoNoticeText, demoNoticeButtons, demoNoticeMarkup, demoAccountUrl } from './hooks/lib/demo-key.ts'
 import { fetchPhoto, type PhotoFetched } from './photofetch.ts'
+import { loginNoLinkText } from './loginfail.ts' // DIVE-10411
 
 // Plugin version is sourced from .claude-plugin/plugin.json — the same
 // manifest the Claude Code plugin system reads, so /status can never
@@ -4729,7 +4730,8 @@ const commandHandlers: Record<string, CommandHandler> = {
     }
     if (!s || !s.url) {
       await authCancel(sid)
-      await ctx.reply(`Login didn't produce an auth link in time — tap /login to retry.`)
+      // DIVE-10411: a session that ended in error carries the reason; say it.
+      await ctx.reply(loginNoLinkText(s) ?? `Login didn't produce an auth link in time — tap /login to retry.`)
       return
     }
     const codeLine = s.code ? `\n\nDevice code: ${s.code}` : ''

@@ -40,6 +40,7 @@ import { join, sep } from 'path'
 import { installLifecycle } from './lifecycle.ts'
 import { protectTelegramViewerLinks } from './viewer-link.ts'
 import { createPollGuard, touchLastPoll } from './pollguard.ts'
+import { loginNoLinkText } from './loginfail.ts' // DIVE-10411
 
 const PLUGIN_VERSION = (() => {
   try {
@@ -1347,7 +1348,7 @@ async function handleSlashCommand(ctx: Context, text: string): Promise<boolean> 
         }
         if (!s?.url) {
           await run5dive(['agent', 'auth', 'cancel', sid, '--json'], 5000)
-          await bot.api.sendMessage(chat_id, 'No auth link in time — tap /login to retry.')
+          await bot.api.sendMessage(chat_id, loginNoLinkText(s) ?? 'No auth link in time — tap /login to retry.')
           return true
         }
         const codeLine = s.code ? `\n\nDevice code: ${s.code}` : ''

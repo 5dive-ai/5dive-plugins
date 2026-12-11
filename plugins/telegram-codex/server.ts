@@ -65,6 +65,7 @@ import { fetchPhoto, type PhotoFetched } from './photofetch.ts'
 import { UNHANDLED_TAP_TOAST, approvalTargets, claimApprovalAnswer, forwardableTap, unknownTapInbound } from './taps.ts'
 import { speakToFile, voicesReply } from './voice-reply.ts'
 import { replyTooLong } from './replycap.ts'
+import { loginNoLinkText } from './loginfail.ts' // DIVE-10411
 import { routeOwnerTap, cardGateButtons, proposeAccess, handleUsersShared, tryGateReply, type OwnerTapDeps, type TapCtx, type PrivResult } from './owner-taps.ts'
 import type { AccessLike } from './accessreq.ts'
 import {
@@ -2290,7 +2291,7 @@ async function handleSlashCommand(ctx: Context, text: string): Promise<boolean> 
         }
         if (!s?.url) {
           await run5dive(['agent', 'auth', 'cancel', sid, '--json'], 5000)
-          await bot.api.sendMessage(chat_id, 'No auth link in time — tap /login to retry.')
+          await bot.api.sendMessage(chat_id, loginNoLinkText(s) ?? 'No auth link in time — tap /login to retry.')
           return true
         }
         const codeLine = s.code ? `\n\nDevice code: ${s.code}` : ''

@@ -44,6 +44,7 @@ import { createPollGuard, touchLastPoll } from './pollguard.ts'
 import { writePending, previewOf, pendingNotice } from './pending-inbound.ts'
 import { PLAN_ON, planUsedUp, planUsedUpText, claimPlanNotice, clearPlanNotice, optInBoxShowing, optOutSelected } from './plan-limit.ts'
 import { replyTooLong } from './replycap.ts'
+import { loginNoLinkText } from './loginfail.ts' // DIVE-10411
 import {
   siblingYounger, writeHandoffRequest, readHandoffRequest, clearHandoffRequest,
   writeHandoffQueue, takeHandoffQueue,
@@ -1543,7 +1544,7 @@ async function handleSlashCommand(ctx: Context, text: string): Promise<boolean> 
         }
         if (!s?.url) {
           await run5dive(['agent', 'auth', 'cancel', sid, '--json'], 5000)
-          await bot.api.sendMessage(chat_id, 'No auth link in time — tap /login to retry.')
+          await bot.api.sendMessage(chat_id, loginNoLinkText(s) ?? 'No auth link in time — tap /login to retry.')
           return true
         }
         const codeLine = s.code ? `\n\nDevice code: ${s.code}` : ''

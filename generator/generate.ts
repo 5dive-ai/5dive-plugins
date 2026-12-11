@@ -57,6 +57,7 @@ const COPY_FILES = [
   'slot-handoff.ts', // DIVE-7460: poll-slot handoff to a newer sibling of the same session — copied byte-exact
   'pollguard.ts', // DIVE-7825: the bounded long poll + bot.lastpoll — no tokens, copied byte-exact
   'replycap.ts', // DIVE-7811: the chat reply word cap — no tokens, copied byte-exact (the drift test lists every copy)
+  'loginfail.ts', // DIVE-10411: why /login got no sign-in link — no tokens, copied byte-exact
   'plan-limit.ts', // DIVE-7565: Grok's used-up-plan words + the opt-in box; switched off in every other runtime by the plan-limit-off block
   'pair.ts',
   'package.json',

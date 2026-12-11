@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Fixed — telegram 0.5.159, telegram-codex 0.5.68, telegram-grok 0.5.42, telegram-agy 0.5.42, telegram-opencode 0.5.20: /login says why the sign-in link never came (DIVE-10411)
+
+- lodar, 2026-12-11, /login on a self-hosted box: "Login didn't produce an auth link in time". The auth session had already ended in `error`, and `5dive agent auth poll` carried the reason (the login screen's last lines, or "login process exited before printing an OAuth URL"), but every bridge dropped it and printed the timeout line.
+- New `loginfail.ts` (pure, byte-identical in all five bridges; added to the generator's copy list): `error` → "⚠️ Login failed: <reason>" with the retry hint, the reason stripped of terminal codes and cut to 300 characters; `expired` → the reason if any, else "the login session expired". The timeout line stays only for a real 90 s wait with the session still waiting for its link.
+- `test/dive10411-login-fail-reason.test.ts`: 19 arms (each state; the reason cleanup; every bridge imports the helper, carries the same copy, and its reply is the reason on error and its timeout line on a real timeout).
+
 ### Added — telegram 0.5.158: the agent can change a group's photo, name and description when its owner asks (DIVE-10354)
 
 - Box report 2800: an owner asked their lead agent to set a logo it had made as the group photo. Its bot was a group admin, but the plugin had no tool for it.
