@@ -74,7 +74,7 @@ describe('DIVE-7835 sign-in matcher', () => {
   test('/login on a standard seat says where to sign in instead of only "needs admin"', () => {
     const src = readFileSync(join(ROOT, 'server.ts'), 'utf8')
     expect(src).toMatch(/def\.name === 'login' \? LOGIN_ADMIN_TIER\[lang\] : adminTierText\(lang\)/)
-    expect(src).toMatch(/read5diveJson\(authStartArgv\(type, authProfile\), 15000\)/)
+    expect(src).toMatch(/readAuthJson\(authStartArgv\(type, authProfile\), 15000\)/)
     expect(src).toMatch(/const started = await authStart\(type, authProfile\)/)
     expect(LOGIN_ADMIN_TIER.en).not.toMatch(/\/login/)
   })
