@@ -1,5 +1,13 @@
 ## Unreleased
 
+### Added — telegram 0.5.158: the agent can change a group's photo, name and description when its owner asks (DIVE-10354)
+
+- Box report 2800: an owner asked their lead agent to set a logo it had made as the group photo. Its bot was a group admin, but the plugin had no tool for it.
+- New tool `set_group` {chat_id, photo_path?, title?, description?, request_chat_id?, request_message_id}: `setChatPhoto` (a local .jpg/.png, max 10MB, under reply's file rules), `setChatTitle`, `setChatDescription`.
+- Owner-only in code: the call names the message that asked, and the bridge checks it delivered that message from an owner within the last hour (`AskLedger`, recorded in `deliverInbound`). A guest or member's ask is refused with nothing changed.
+- Groups only (a DM chat_id is refused before any call). It checks the bot's own admin rights first: without "Change group info" it says "make me an admin with Change group info" instead of a raw 400.
+- `plugins/telegram/groupset.ts`, `test/dive10354-set-group.test.ts`.
+
 ### Fixed — devteam 0.4.9: `5dive push` works again on a customer's server (DIVE-10386)
 
 - Reports 2837/2839: on a customer box installed since CLI v0.143.0, every `5dive push` refused with "PII content scan COULD NOT RUN — no scanner payload on this host". DIVE-9307 moved the guard-home staging out of the public installer into ops, which stages it on 5dive's own hosts only (the denylist is 5dive's own PII and means nothing for a customer's repo), so no new customer box has one.

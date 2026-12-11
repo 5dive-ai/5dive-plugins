@@ -104,6 +104,7 @@ import { admitOnJoin, nextOwners, groupJoinLines, ownerOnlyDrops, ASK_OWNER, gro
 import { fenceUntrusted, relayInVerdict } from './untrusted.ts'
 import { notAllowlistedMessage } from './chatguard.ts'
 import { replyContextMeta } from './replyctx.ts'
+import { AskLedger, checkOwnerAsked, parseGroupSetArgs, canChangeInfo, isGroupType, NEED_ADMIN, PHOTO_MAX_BYTES } from './groupset.ts'
 import { makeGreetClaims, botIdOf, bootGreetTargets, connectGreetedChats, BOOT_GREET_DELAY_MS, WIRED_RECENTLY_MS, GREET_WINDOW_MS, CONNECT_GREETED_FILE } from './bootgreet.ts'
 import { makeFirstReplier, firstReplyOwners, isFirstJobPayload, lastHumanChatId, FIRST_REPLY_FILE, FIRST_REPLY_POLL_MS } from './firstreply.ts'
 import { parseAlertsList, parseAlertsTap, buildAlertsView, handleAlertsTap, ALERTS_STRINGS } from './alerts.ts'
@@ -309,7 +310,12 @@ const dropWatch = makeDropWatch({
 
 type ChannelInbound = { content: string; meta: Record<string, string> }
 
+// DIVE-10354: every delivered inbound, with its sender_role, so set_group can
+// check in code that the message asking for a group change came from an owner.
+const askLedger = new AskLedger()
+
 async function deliverInbound(params: ChannelInbound): Promise<void> {
+  askLedger.record(params.meta.chat_id, params.meta.message_id, params.meta.sender_role, Date.now())
   let route = inboundRoute.route()
   // A message that beats Claude Code's gate decision at boot waits for it
   // (bounded) rather than guessing — a wrong guess is a lost or a doubled message.
@@ -1786,6 +1792,22 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
         required: ['chat_id', 'message_id', 'text'],
       },
     },
+    {
+      name: 'set_group',
+      description: "Change a Telegram group's photo, title (name) or description. OWNER ONLY: use it only when your owner (sender_role=owner) asked, and pass the chat_id and message_id of their message as request_chat_id and request_message_id; a request from a guest or group member is refused. Groups only, never a private chat. Your bot must be a group admin with \"Change group info\"; if it is not, the error says so: pass that on to your owner.",
+      inputSchema: {
+        type: 'object',
+        properties: {
+          chat_id: { type: 'string', description: 'The group to change.' },
+          photo_path: { type: 'string', description: 'Absolute path to a .jpg or .png image (max 10MB) to set as the group photo.' },
+          title: { type: 'string', description: 'New group name, 1-128 characters.' },
+          description: { type: 'string', description: 'New group description, up to 255 characters. Empty clears it.' },
+          request_chat_id: { type: 'string', description: "chat_id of your owner's message that asked for this. Defaults to chat_id." },
+          request_message_id: { type: 'string', description: "message_id of your owner's message that asked for this." },
+        },
+        required: ['chat_id', 'request_message_id'],
+      },
+    },
   ],
 }))
 
@@ -1866,6 +1888,54 @@ function rememberOptions(message_id: number, labels: string[]): void {
     if (oldest != null) optionLabelsByMsg.delete(oldest)
   }
   optionLabelsByMsg.set(message_id, labels)
+}
+
+// DIVE-10354: set_group. Every check runs before the first Telegram call, so a
+// refused call changes nothing. Pure rules live in groupset.ts.
+async function setGroup(raw: Record<string, unknown>): Promise<string> {
+  const a = parseGroupSetArgs(raw)
+  if ('error' in a) throw new Error(a.error)
+  const refused = checkOwnerAsked(askLedger, a.request_chat_id, a.request_message_id, Date.now())
+  if (refused) throw new Error(refused)
+  assertAllowedChat(a.chat_id)
+  const chat = await bot.api.getChat(a.chat_id)
+  if (!isGroupType(chat.type)) throw new Error('set_group works on groups only, and this chat is not a group')
+  const botId = botIdOf(TOKEN)
+  if (!botId) throw new Error('cannot read this bot\'s id from its token')
+  const me = await bot.api.getChatMember(a.chat_id, Number(botId)).catch(() => undefined)
+  if (!canChangeInfo(me as { status?: string; can_change_info?: boolean } | undefined)) throw new Error(NEED_ADMIN)
+  if (a.photo_path) {
+    assertSendable(a.photo_path)
+    const st = statSync(a.photo_path)
+    if (!st.isFile()) throw new Error(`not a file: ${a.photo_path}`)
+    if (st.size > PHOTO_MAX_BYTES) {
+      throw new Error(`photo too large: ${(st.size / 1024 / 1024).toFixed(1)}MB, max 10MB`)
+    }
+  }
+  const done: string[] = []
+  try {
+    if (a.photo_path) {
+      await bot.api.setChatPhoto(a.chat_id, new InputFile(a.photo_path))
+      done.push('photo')
+    }
+    if (a.title !== undefined && a.title !== ('title' in chat ? chat.title : undefined)) {
+      await bot.api.setChatTitle(a.chat_id, a.title)
+      done.push('title')
+    }
+    if (a.description !== undefined) {
+      await bot.api.setChatDescription(a.chat_id, a.description).catch((err: unknown) => {
+        // Telegram answers 400 "chat description is not modified" for the same text.
+        if (!/not modified/i.test(String(err))) throw err
+      })
+      done.push('description')
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    const so = done.length ? ` (changed before it failed: ${done.join(', ')})` : ' (nothing was changed)'
+    if (/not enough rights|CHAT_ADMIN_REQUIRED|have no rights/i.test(msg)) throw new Error(NEED_ADMIN + so)
+    throw new Error(msg + so)
+  }
+  return done.length ? `group updated: ${done.join(', ')}` : 'nothing to change: the group already has that name'
 }
 
 mcp.setRequestHandler(CallToolRequestSchema, async req => {
@@ -2246,6 +2316,9 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
         return {
           content: [{ type: 'text', text: editNames ? `${editedLine} · ${editNames}` : editedLine }],
         }
+      }
+      case 'set_group': {
+        return { content: [{ type: 'text', text: await setGroup(args) }] }
       }
       default:
         return {
