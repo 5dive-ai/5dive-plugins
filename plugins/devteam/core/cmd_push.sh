@@ -431,6 +431,41 @@ _push_pii_payload() {
   return 1
 }
 
+# _push_pii_required — DIVE-10386. Returns 0 when this host is one of OURS: it
+# carries ANY trace of the guard staging (the guard home, the staged source
+# tree, ops' deployed copy or its cron, or an explicit marker file). Returns 1
+# on a host that never had any of it — a customer's box.
+#
+# WHY: since DIVE-9307 (CLI v0.143.0) install.sh no longer stages the guard home
+# — ops does, on our own hosts only. The denylist is OUR PII and means nothing
+# for a customer's repo, so a customer box has no payload by design, and the
+# fail-closed refusal below refused every push they made (reports 2837/2839).
+#
+# WHAT IT MUST NEVER DO (DIVE-2264): turn a MISSING payload on one of our hosts
+# into a pass. Any one trace keeps the refusal; a host has to have none of them
+# for the scan to be skipped. The traces are directories and files only root
+# writes, and the root pass (`_push_do`, over `sudo -n`) never sees the caller's
+# PII_* overrides: sudo strips them, so they cannot skip the deciding pass.
+#
+# Overrides, for the harness: PII_GUARD_TRACES (colon-separated paths) replaces
+# the list; with PII_GUARD_HOME set (exclusive, as in _push_pii_payload) and no
+# PII_GUARD_TRACES, that home is the only trace.
+_push_pii_required() {
+  local t list
+  if [[ -n "${PII_GUARD_TRACES+x}" ]]; then
+    list="$PII_GUARD_TRACES"
+  elif [[ -n "${PII_GUARD_HOME:-}" ]]; then
+    list="$PII_GUARD_HOME"
+  else
+    list="/usr/local/share/5dive/pii-guard:${XDG_DATA_HOME:-${HOME:-/nonexistent}/.local/share}/5dive/pii-guard:/usr/local/lib/5dive/pii-guard-src:/usr/local/lib/5dive/ops-pii-guard:/etc/cron.d/5dive-pii-guard-sync:/etc/5dive/pii-scan-required"
+  fi
+  local IFS=:
+  for t in $list; do
+    [[ -n "$t" && -e "$t" ]] && return 0
+  done
+  return 1
+}
+
 # _push_pii_scan <repo-path> <repo-url> <branch> [mode] — DIVE-2268. Fail-closed
 # CONTENT scan of what this push actually adds: the commit messages of the range
 # AND the ADDED LINES of its diff, fed to the denylist scanner. Refuses on a hit.
@@ -459,13 +494,23 @@ _push_pii_payload() {
 #     credential, so an unbounded range is NORMAL here: warn and defer. A MISSING
 #     PAYLOAD is not deferred in either mode — root will not find it either.
 # Sets _PUSH_PII_SCAN_BOUND to fresh|unrelated|empty|cached|unavailable.
+# DIVE-10386: on a host that is not ours (_push_pii_required) and has no payload,
+# sets _PUSH_PII_SKIPPED=1 and returns 0 WITHOUT scanning — it still resolves the
+# range, because the push reads _PUSH_PII_SCAN_BOUND=empty (DIVE-9177), but never
+# refuses on a bound it only needed for scanning.
 _push_pii_scan() {
   local repopath="$1" repourl="$2" branch="$3" mode="${4:-authoritative}"
   local -a G=(git -C "$repopath" -c "safe.directory=$repopath")
   _PUSH_PII_SCAN_BOUND=unavailable
+  _PUSH_PII_SKIPPED=0
 
   if ! _push_pii_payload; then
-    fail "$E_GENERIC" "PII content scan COULD NOT RUN — no scanner payload on this host (looked for pii-scan.sh + pii-denylist.txt in \$PII_GUARD_HOME, /usr/local/share/5dive/pii-guard, the per-user guard home, and /usr/local/lib/5dive/pii-guard-src). A push that cannot be scanned is NOT a clean push, so it is refused rather than reported green (DIVE-2268/2264). Re-run the installer, or 'scripts/install-pii-push-guard.sh --sync' from a 5dive-cli checkout, to stage it"
+    if ! _push_pii_required; then
+      _PUSH_PII_SKIPPED=1
+      [[ "$mode" == preflight ]] && echo "[5dive] privacy check skipped: it is 5dive's own check for 5dive's own servers, and this server never had it." >&2
+    else
+      fail "$E_GENERIC" "PII content scan COULD NOT RUN — no scanner payload on this host (looked for pii-scan.sh + pii-denylist.txt in \$PII_GUARD_HOME, /usr/local/share/5dive/pii-guard, the per-user guard home, and /usr/local/lib/5dive/pii-guard-src). A push that cannot be scanned is NOT a clean push, so it is refused rather than reported green (DIVE-2268/2264). Re-run the guard staging (ops: pii-guard/sync.sh, as root) to restore it. This host carries a trace of that staging, so it is one of 5dive's own and the scan is required here (DIVE-10386)"
+    fi
   fi
 
   local base="" rangespec="" diffbase="" scope=""
@@ -495,12 +540,15 @@ _push_pii_scan() {
       _PUSH_PII_SCAN_BOUND=cached
       rangespec="${base}..refs/heads/${branch}"; diffbase="$base"
       scope="what '${branch}' adds over the CACHED ${_PUSH_RB_CREF} — that bound MAY BE STALE (${_PUSH_RB_WHY})"
-      warn "PII content scan: could not fetch ${repourl} (${_PUSH_RB_WHY}) — bounding the scan with the cached ${_PUSH_RB_CREF} instead. A stale bound widens the range (more scanned) or narrows it (less scanned); only a fresh fetch bounds it authoritatively. (DIVE-2268)" ;;
+      [[ "$_PUSH_PII_SKIPPED" == 1 ]] || warn "PII content scan: could not fetch ${repourl} (${_PUSH_RB_WHY}) — bounding the scan with the cached ${_PUSH_RB_CREF} instead. A stale bound widens the range (more scanned) or narrows it (less scanned); only a fresh fetch bounds it authoritatively. (DIVE-2268)" ;;
     *)
       local diag="the PII content scan could not determine WHICH commits '${branch}' adds to $(_push_repo_slug "$repourl") — fetching that repo's main failed (${_PUSH_RB_WHY}) and this work tree has no cached refs/remotes/origin/main to fall back on. Without a bound there is no set of ADDED lines to scan, and scanning the branch's entire history would re-report accepted-of-record history as new exposure (DIVE-1997/2114)."
+      [[ "$_PUSH_PII_SKIPPED" == 1 ]] && return 0
       [[ "$mode" == preflight ]] && { warn "PII content scan SKIPPED here — ${diag} It is re-run authoritatively inside the push as root, which fetches with the App credential. (DIVE-2268)"; return 0; }
       fail "$E_GENERIC" "PII content scan COULD NOT RUN — ${diag} This is NOT a pass. Give this tree a fetchable origin/main and retry" ;;
   esac
+  # DIVE-10386: the bound is resolved (the push reads it); nothing to scan with.
+  [[ "$_PUSH_PII_SKIPPED" == 1 ]] && return 0
   if [[ -z "$diffbase" ]]; then
     fail "$E_GENERIC" "PII content scan COULD NOT RUN — no diff base for ${rangespec} (git could not name the empty tree). This is NOT a pass (DIVE-2268)"
   fi
@@ -876,11 +924,15 @@ Write \"more languages\" or \"the owner's language\" for a language (a code like
   # skipped, or bounded by a possibly-stale cached ref, is could-not-measure
   # rendered as measured.
   local pii_state
+  if [[ "${_PUSH_PII_SKIPPED:-0}" == 1 ]]; then
+    pii_state="skipped — not a 5dive server (DIVE-10386)"
+  else
   case "${_PUSH_PII_SCAN_BOUND:-}" in
     unavailable) pii_state="NOT RUN here — range bound unavailable; enforced at push time" ;;
     cached)      pii_state="clean against a CACHED bound, may be stale" ;;
     *)           pii_state="clean" ;;
   esac
+  fi
 
   if [[ $dry -eq 1 ]]; then
     # DIVE-1970: the dry-run names WHERE the target came from, not just what it

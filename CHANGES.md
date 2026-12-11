@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Fixed — devteam 0.4.9: `5dive push` works again on a customer's server (DIVE-10386)
+
+- Reports 2837/2839: on a customer box installed since CLI v0.143.0, every `5dive push` refused with "PII content scan COULD NOT RUN — no scanner payload on this host". DIVE-9307 moved the guard-home staging out of the public installer into ops, which stages it on 5dive's own hosts only (the denylist is 5dive's own PII and means nothing for a customer's repo), so no new customer box has one.
+- `_push_pii_required` (new) says whether a host is one of ours: any one trace of the staging — the guard home, the per-user guard home, `/usr/local/lib/5dive/pii-guard-src`, ops' `/usr/local/lib/5dive/ops-pii-guard` or its cron file, or an explicit `/etc/5dive/pii-scan-required` marker. With no payload AND no trace, the scan is skipped with one notice line and the dry-run says "skipped", never "clean". With any trace and no payload it still refuses (DIVE-2264); with a payload it scans as before. The range bound is still resolved on a skip, since the first push into an empty repo reads it (DIVE-9177).
+- The root pass runs over `sudo -n`, which strips the `PII_*` overrides, so a caller cannot skip the deciding pass on one of our hosts.
+- `tests/devteam/push_unit.sh`: 14 new arms (no home and no marker proceeds and says so once; a marker with no payload refuses; a payload still refuses a hit; the authoritative pass on each kind of host; the default trace list; a mutation arm). 161 pass; 11 of them are red on the pre-fix `cmd_push.sh`.
+
 ### Changed — dashboard 0.5.52: encrypted chat envelope v2, a post-quantum layer in every message key (DIVE-10188)
 
 - `plugins/dashboard/e2e.ts` gains envelope v2: each recipient's wrap key also takes an ML-KEM-768 shared secret (`HKDF(ECDH || ML-KEM, …)`, the KEM ciphertext and key bound in the info), so envelopes recorded today stay closed once P-256 falls. v1 is unchanged and still opens.

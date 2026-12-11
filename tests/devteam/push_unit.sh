@@ -1204,13 +1204,65 @@ out=$( PII_GUARD_HOME="$ALWAYS_CLEAN" pii_push DIVE-2270 ); rc=$?
   && ok_t "2268 MUTATION: an always-clean SCANNER lets the dirty push through (the arm grades the verdict)" \
   || bad_t "2268 MUTATION: an always-clean SCANNER lets the dirty push through (the arm grades the verdict)" "rc=$rc :: $out"
 
-# --- FAIL CLOSED 1: no scanner payload. Not "skip", not "clean" — refuse, and
-# name what is missing. This is DIVE-2264's lesson at a new site.
-out=$( PII_GUARD_HOME="$TMP/no-such-guard-home" pii_push DIVE-2268 ); rc=$?
+# --- FAIL CLOSED 1: no scanner payload on one of OUR hosts. Not "skip", not
+# "clean" — refuse, and name what is missing. This is DIVE-2264's lesson at a new
+# site. DIVE-10386: "ours" = the guard home (or any staging trace) EXISTS; the
+# payload inside it is what went missing. An EMPTY home is exactly that state.
+EMPTY_HOME_10386="$TMP/empty-guard-home"; mkdir -p "$EMPTY_HOME_10386"
+out=$( PII_GUARD_HOME="$EMPTY_HOME_10386" pii_push DIVE-2268 ); rc=$?
 { [[ $rc -ne 0 ]] && grep -q "PII content scan COULD NOT RUN" <<<"$out" \
     && grep -qi "not a clean push" <<<"$out"; } \
   && ok_t "2268 FAIL CLOSED: a missing scanner payload REFUSES, it does not report clean" \
   || bad_t "2268 FAIL CLOSED: a missing scanner payload REFUSES, it does not report clean" "rc=$rc :: $out"
+
+# --- DIVE-10386 (reports 2837/2839): a CUSTOMER box. Since CLI v0.143.0 no
+# install stages a guard home there — the denylist is 5dive's own PII and only
+# ops stages it, on 5dive's own hosts. With no payload AND no trace of staging,
+# the push proceeds and says, in one line, that the check was skipped.
+NO_HOME_10386="$TMP/no-such-guard-home"
+# (1) no home, no marker: the DIRTY fixture proceeds — nothing could scan it —
+# and the skip is announced and named in the dry-run, never reported "clean".
+out=$( PII_GUARD_HOME="$NO_HOME_10386" pii_push DIVE-2270 ); rc=$?
+{ [[ $rc -eq 0 ]] && grep -q "dry-run: would push" <<<"$out"; } \
+  && ok_t "10386 (1): no guard home and no marker -> the push proceeds" \
+  || bad_t "10386 (1): no guard home and no marker -> the push proceeds" "rc=$rc :: $out"
+[[ $(grep -c "privacy check skipped" <<<"$out") -eq 1 ]] \
+  && ok_t "10386 (1): it prints exactly ONE skip notice line" \
+  || bad_t "10386 (1): it prints exactly ONE skip notice line" "$out"
+{ grep -q "PII content scan skipped" <<<"$out" && ! grep -q "PII content scan clean" <<<"$out"; } \
+  && ok_t "10386 (1): the dry-run says SKIPPED, never clean" \
+  || bad_t "10386 (1): the dry-run says SKIPPED, never clean" "$out"
+# (2) a marker present (an explicit trace, no home dir at all) and no payload:
+# still refuses as today.
+MARKER_10386="$TMP/pii-scan-required"; : > "$MARKER_10386"
+out=$( PII_GUARD_HOME="$NO_HOME_10386" PII_GUARD_TRACES="$TMP/absent-trace:$MARKER_10386" pii_push DIVE-2268 ); rc=$?
+{ [[ $rc -ne 0 ]] && grep -q "PII content scan COULD NOT RUN" <<<"$out"; } \
+  && ok_t "10386 (2): a staging marker with the payload missing STILL refuses" \
+  || bad_t "10386 (2): a staging marker with the payload missing STILL refuses" "rc=$rc :: $out"
+# (3) payload present: it scans, and a denylist hit still refuses — the
+# DIVE-2270 arm above, re-run here so this block grades all three states.
+out=$(pii_push DIVE-2270); rc=$?
+{ [[ $rc -ne 0 ]] && grep -q "PII content scan REFUSED this push" <<<"$out"; } \
+  && ok_t "10386 (3): with the payload present a denylist hit still refuses" \
+  || bad_t "10386 (3): with the payload present a denylist hit still refuses" "rc=$rc :: $out"
+# The host list (no overrides) holds the guard home, the per-user home, the
+# staged source, ops' copy + cron and the marker file. Graded hermetically
+# through the per-user home: a HOME of our own choosing with it present -> ours.
+FAKEHOME_10386="$TMP/fakehome"; mkdir -p "$FAKEHOME_10386/.local/share/5dive/pii-guard"
+( unset PII_GUARD_HOME PII_GUARD_TRACES XDG_DATA_HOME; HOME="$FAKEHOME_10386"; _push_pii_required ) \
+  && ok_t "10386: with no overrides, a per-user guard home marks the host as ours" \
+  || bad_t "10386: with no overrides, a per-user guard home marks the host as ours" "returned non-zero"
+for t_10386 in /usr/local/share/5dive/pii-guard /usr/local/lib/5dive/pii-guard-src /usr/local/lib/5dive/ops-pii-guard /etc/cron.d/5dive-pii-guard-sync /etc/5dive/pii-scan-required; do
+  grep -qF "$t_10386" <<<"$(declare -f _push_pii_required)" \
+    && ok_t "10386: the default trace list names $t_10386" \
+    || bad_t "10386: the default trace list names $t_10386" "missing from _push_pii_required"
+done
+# MUTATION: a _push_pii_required that never says "ours" turns arm (2) green —
+# so arm (2) is graded by the trace check, not by something else refusing.
+out=$( _push_pii_required() { return 1; }; PII_GUARD_HOME="$NO_HOME_10386" PII_GUARD_TRACES="$MARKER_10386" pii_push DIVE-2268 ); rc=$?
+[[ $rc -eq 0 ]] \
+  && ok_t "10386 MUTATION: with the trace check neutralised, arm (2) passes (the arm is load-bearing)" \
+  || bad_t "10386 MUTATION: with the trace check neutralised, arm (2) passes (the arm is load-bearing)" "rc=$rc :: $out"
 
 # --- FAIL CLOSED 2: the scanner exits a code that is neither 0 (clean) nor 1
 # (hit). 2 is "denylist not found". A caller that read any non-zero as "found" or
@@ -1255,6 +1307,16 @@ out=$( _push_pii_scan "$PII_NOBASE" "$UNFETCHABLE_2268" feature-nb preflight 2>&
 { [[ $rc -eq 0 ]] && grep -q "PII content scan SKIPPED here" <<<"$out"; } \
   && ok_t "2268: the pre-flight SKIPS an unbounded range and SAYS so (it is re-run as root)" \
   || bad_t "2268: the pre-flight SKIPS an unbounded range and SAYS so (it is re-run as root)" "rc=$rc :: $out"
+# DIVE-10386. The authoritative pass skips too, on a box that is not ours — an unbounded
+# range is a reason to refuse a SCAN, and there is no scan to bound.
+out=$( PII_GUARD_HOME="$NO_HOME_10386" _push_pii_scan "$PII_NOBASE" "$UNFETCHABLE_2268" feature-nb authoritative 2>&1 ); rc=$?
+[[ $rc -eq 0 ]] \
+  && ok_t "10386: the authoritative pass on a customer box does not refuse on an unbounded range" \
+  || bad_t "10386: the authoritative pass on a customer box does not refuse on an unbounded range" "rc=$rc :: $out"
+out=$( PII_GUARD_HOME="$EMPTY_HOME_10386" _push_pii_scan "$PII_NOBASE" "$UNFETCHABLE_2268" feature-nb authoritative 2>&1 ); rc=$?
+{ [[ $rc -ne 0 ]] && grep -q "no scanner payload" <<<"$out"; } \
+  && ok_t "10386: the authoritative pass on OUR host with no payload still refuses" \
+  || bad_t "10386: the authoritative pass on OUR host with no payload still refuses" "rc=$rc :: $out"
 
 # --- the shared bound resolver (DIVE-2268 extracted it from _push_author_scan;
 # a second scan resolving its own bound is a second bound to keep in step).
