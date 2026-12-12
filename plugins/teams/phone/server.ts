@@ -86,8 +86,9 @@ type Session = {
   interpret?: { party: string; ownerLanguage: string; theirLanguage: string; adding: boolean; joined: boolean; failed?: string; playUntil: number }
 }
 
-export function makePhone(cfg: PhoneConfig, deps: { fetch?: typeof fetch; WebSocketImpl?: any; now?: () => number } = {}) {
+export function makePhone(cfg: PhoneConfig, deps: { fetch?: typeof fetch; WebSocketImpl?: any; now?: () => number; later?: (fn: () => void, ms: number) => void } = {}) {
   const f = deps.fetch ?? fetch
+  const later = deps.later ?? ((fn: () => void, ms: number) => { setTimeout(fn, ms) })
   const WS = deps.WebSocketImpl ?? WebSocket
   const acs: Acs = parseConnectionString(cfg.acs_connection_string)
   const base = cfg.public_url.replace(/\/+$/, '')
@@ -217,7 +218,7 @@ export function makePhone(cfg: PhoneConfig, deps: { fetch?: typeof fetch; WebSoc
     ip.failed = why
     log(`interpreter: ${ip.party} did not join: ${why}`)
     voices.get(s.id)?.say(`Say only this, in ${ip.ownerLanguage}, in one short sentence: the other number did not join the call, so you are hanging up.`)
-    setTimeout(() => { if (s.callConnectionId && !s.ended) void hangUp(acs, s.callConnectionId, f).catch(e => log(`hang up: ${e}`)) }, 7000)
+    later(() => { if (s.callConnectionId && !s.ended) void hangUp(acs, s.callConnectionId, f).catch(e => log(`hang up: ${e}`)) }, 7000)
   }
 
   async function onCallbacks(body: unknown, sid: string | null) {
