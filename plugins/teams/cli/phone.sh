@@ -9,6 +9,7 @@
 #           [--voice=<name>] [--task=<DIVE-N>]
 #   status <agent> [--json]
 #   call <agent> <+E.164> --brief="<what the call is for>" [--language=<lang>]
+#   interpret <agent> <+E.164> --owner=<+E.164> --their-language=<lang> [--owner-language=<lang>]
 #   disconnect <agent>
 #
 # Two keys, the firm's own, arrive only through a one-time secret link into
@@ -268,6 +269,40 @@ phone_call() {
   fi
 }
 
+# Interpreter (DIVE-10455): call the owner, then bring the other side into
+# the same call; the voice only translates between them. The record of what
+# was said both ways lands on the board when the call ends.
+phone_interpret() {
+  local agent="" to="" owner="" ol="" tl="" a
+  for a in "$@"; do
+    case "$a" in
+      --owner=*) owner="${a#*=}" ;;
+      --owner-language=*) ol="${a#*=}" ;;
+      --their-language=*) tl="${a#*=}" ;;
+      -*) fail "$E_USAGE" "unknown flag: $a" ;;
+      *) if [[ -z "$agent" ]]; then agent="$a"; elif [[ -z "$to" ]]; then to="$a"; else fail "$E_USAGE" "one number at a time"; fi ;;
+    esac
+  done
+  [[ -n "$agent" && -n "$to" && -n "$owner" && -n "$tl" ]] || fail "$E_USAGE" "usage: 5dive agent teams phone interpret <agent> <+E.164 to call> --owner=<owner's +E.164> --their-language=<language> [--owner-language=English]"
+  [[ -n "$ol" ]] || ol=English
+  _name_ok "$agent" || fail "$E_VALIDATION" "not an agent name: $agent"
+  [[ "$to" =~ ^\+[1-9][0-9]{6,14}$ && "$owner" =~ ^\+[1-9][0-9]{6,14}$ ]] || fail "$E_VALIDATION" "both numbers must be in +E.164 form, e.g. +66212345678"
+  local cfg; cfg=$(_phone_cfg "$agent")
+  [[ -r "$cfg" ]] || fail "$E_NOT_FOUND" "$agent has no Teams phone line here (or run it as $agent): 5dive agent teams phone connect"
+  local port ctok; port=$(jq -r '.port // empty' "$cfg"); ctok=$(jq -r '.control_token // empty' "$cfg")
+  [[ "$port" =~ ^[0-9]+$ && -n "$ctok" ]] || fail "$E_VALIDATION" "$agent's phone settings are incomplete: rerun phone connect"
+  local body res
+  body=$(jq -cn --arg o "$owner" --arg to "$to" --arg ol "$ol" --arg tl "$tl" '{owner:$o, to:$to, owner_language:$ol, their_language:$tl}')
+  res=$(curl -sS -m 20 -X POST "http://127.0.0.1:$port/control/interpret" -H "content-type: application/json" \
+        -H @<(printf 'x-control-token: %s\n' "$ctok") --data-binary "$body" 2>&1) \
+    || fail "$E_VALIDATION" "the phone line is not answering: systemctl status 5dive-teams-phone@$agent"
+  if jq -e '.ok == true' <<<"$res" >/dev/null 2>&1; then
+    echo "Calling the owner at $owner now, then $to. $agent interprets $ol ⇄ $tl; what was said lands on its task board when the call ends."
+  else
+    fail "$E_VALIDATION" "the call did not start: $(jq -r '.error.message // .' <<<"$res" 2>/dev/null || echo "$res")"
+  fi
+}
+
 phone_disconnect() {
   local agent="${1:-}"
   [[ -n "$agent" ]] || fail "$E_USAGE" "usage: 5dive agent teams phone disconnect <agent>"
@@ -286,7 +321,8 @@ teams_phone() {
     connect) phone_connect "$@" ;;
     status) phone_status "$@" ;;
     call) phone_call "$@" ;;
+    interpret) phone_interpret "$@" ;;
     disconnect) phone_disconnect "$@" ;;
-    *) fail "$E_USAGE" "usage: 5dive agent teams phone connect|status|call|disconnect <agent> …" ;;
+    *) fail "$E_USAGE" "usage: 5dive agent teams phone connect|status|call|interpret|disconnect <agent> …" ;;
   esac
 }

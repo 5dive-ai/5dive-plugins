@@ -1,5 +1,13 @@
 ## Unreleased
 
+### Added — teams 0.8.0: the agent interprets a phone call between its owner and someone who speaks another language (DIVE-10455)
+
+- Slice 2 of Interpreter mode (slice 1, the app's Call screen, was DIVE-10072). `5dive agent teams phone interpret <agent> <+number> --owner=<+number> --their-language=<lang> [--owner-language=English]`: the agent's Teams number rings the owner, then brings the other side into the same call, and its voice translates both ways.
+- The interpreter is its own OpenAI realtime session on the firm's key: no tools, none of the agent's phone instructions, so nothing said on the call can file a task, hang up or make it answer. A tool call is refused on the socket. Translations finish even when someone talks over them (`interrupt_response: false`, no StopAudio), and the call's audio is dropped while its own translation plays plus 400 ms, so it never translates itself.
+- The end-of-call task is the record both ways (🗣 heard / → translated), so the owner keeps what was agreed. If the other side does not pick up, or Microsoft refuses to add them, the owner hears it in their language, the line hangs up after 7 s, and the record says why.
+- Same live-arm residual as DIVE-9956 (no test tenant; lodar 2026-12-06: the first client's tenant is the e2e). Added to its unverified list: the `participants:add` body for a phone number on a Teams resource-account call, and whether ACS's mixed stream carries the bot's own audio (the echo gate covers it either way).
+- `test/dive10455-teams-phone-interpret.test.ts`: 10 arms against fakes of ACS and OpenAI. Mutations, each red: no echo gate, barge-in stopping a translation, tools run in interpret mode, the other side added twice, the session minted with the agent's own setup. `tests/teams_phone_cli_unit.sh`: 3 new arms for the verb.
+
 ### Fixed — browser 1.109.2 mirror: a slow page is read as far as it got, and a page still drawing is waited for (DIVE-10483)
 
 - `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser#213 (1.109.2); it also carries 1.104.0 to 1.109.1, which this copy had not taken yet. On a served browser, a page whose DOMContentLoaded came after the 30 s goto timeout exited 69 with nothing (box report 3016); it now comes back with what had loaded, `partial: true`, exit 76. A page still blank after the settle is looked at again every 500 ms for up to 10 s. A failed read leaves no empty artifacts directory, and the browser's reason is one plain line.

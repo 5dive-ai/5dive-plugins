@@ -117,6 +117,22 @@ export function createCall(acs: Acs, resourceAccountOid: string, to: string, cal
     createCallBody(resourceAccountOid, to, callbackUri, mediaUrl, ctx), f)
 }
 
+// Bring one more phone into a live call (DIVE-10455, the interpreter: the
+// owner's leg is up, now ring the person they want to talk to). Same caller
+// ID as the call itself: the resource account's number.
+export function addParticipantBody(to: string, operationContext: string) {
+  return {
+    participantToAdd: { kind: 'phoneNumber', rawId: `4:${to}`, phoneNumber: { value: to } },
+    operationContext,
+    invitationTimeoutInSeconds: 60,
+  }
+}
+
+export function addParticipant(acs: Acs, callConnectionId: string, to: string, ctx: string, f?: Fetch) {
+  return acsRequest(acs, 'POST', `/calling/callConnections/${encodeURIComponent(callConnectionId)}/participants:add?api-version=${API_VERSION}`,
+    addParticipantBody(to, ctx), f)
+}
+
 export function hangUp(acs: Acs, callConnectionId: string, f?: Fetch) {
   return acsRequest(acs, 'POST', `/calling/callConnections/${encodeURIComponent(callConnectionId)}:terminate?api-version=${API_VERSION}`, {}, f)
 }
