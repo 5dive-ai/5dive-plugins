@@ -13,6 +13,7 @@ const CT = 'b'.repeat(40)
 const OWNER = '+66812345678'
 const SUPPLIER = '+8613800138000'
 const HOOK = 'https://box.5dive.com/hooks/phone-x'
+const TERMINATE = 'https://fixture-acs.communication.azure.com/calling/callConnections/conn-1:terminate?api-version=2026-03-12'
 
 function cfg(): PhoneConfig {
   return {
@@ -44,12 +45,21 @@ function rig(opts: { addFails?: boolean } = {}) {
     send(m: string) { this.sent.push(m) }
     close() {}
   }
-  const p = makePhone(cfg(), { fetch: fetchImpl, WebSocketImpl: FakeWS, now: () => clock })
+  // Timers run on the same virtual clock: wait(ms) fires whatever falls due.
+  const timers: Array<{ at: number; fn: () => void }> = []
+  const later = (fn: () => void, ms: number) => { timers.push({ at: clock + ms, fn }) }
+  const p = makePhone(cfg(), { fetch: fetchImpl, WebSocketImpl: FakeWS, now: () => clock, later })
   const tick = (ms: number) => { clock += ms }
+  const wait = async (ms: number) => {
+    clock += ms
+    for (const t of timers.filter(t => t.at <= clock)) { timers.splice(timers.indexOf(t), 1); t.fn() }
+    await new Promise(res => setTimeout(res, 5))
+  }
+  const terminates = () => calls.filter(c => c.url.includes(':terminate'))
   const control = (path: string, body: any) => p.fetchHandler(new Request(`http://127.0.0.1${path}`, {
     method: 'POST', body: JSON.stringify(body), headers: { 'x-control-token': CT },
   }))
-  return { p, calls, sockets, tick, control }
+  return { p, calls, sockets, tick, wait, terminates, control }
 }
 
 const ask = { owner: OWNER, to: SUPPLIER, owner_language: 'English', their_language: 'Chinese' }
@@ -197,7 +207,13 @@ describe('interpreter call', () => {
     const said = JSON.parse(rt.sent.at(-1))
     expect(said.response.conversation).toBe('none')
     expect(said.response.instructions).toContain('did not join')
-    await r.p.onCallbacks(cb('CallDisconnected'), sid)
+    await r.wait(6999)                                      // the owner hears the line first
+    expect(r.terminates()).toHaveLength(0)
+    await r.wait(1)                                         // then the agent hangs up, once
+    expect(r.terminates().map(c => c.url)).toEqual([TERMINATE])
+    await r.wait(60_000)
+    expect(r.terminates()).toHaveLength(1)
+    await r.p.onCallbacks(cb('CallDisconnected'), sid)      // Microsoft confirms the hang-up
     await new Promise(res => setTimeout(res, 5))
     const text = JSON.parse(r.calls.find(c => c.url === HOOK)!.init.body).text
     expect(text).toContain(`${SUPPLIER} never joined: Call not answered.`)
@@ -208,8 +224,27 @@ describe('interpreter call', () => {
     await r.control('/control/interpret', ask)
     const sid = [...r.p.sessions.keys()][0]
     await r.p.onCallbacks(cb('CallConnected'), sid)
+    await r.wait(6999)
+    expect(r.terminates()).toHaveLength(0)
+    await r.wait(1)
+    expect(r.terminates().map(c => c.url)).toEqual([TERMINATE])
+    await r.wait(60_000)
+    expect(r.terminates()).toHaveLength(1)
     await r.p.onCallbacks(cb('CallDisconnected'), sid)
     await new Promise(res => setTimeout(res, 5))
+    const text = JSON.parse(r.calls.find(c => c.url === HOOK)!.init.body).text
+    expect(text).toContain('never joined: outbound calls are not allowed for this account')
+  })
+
+  test('a call that already ended is never hung up again', async () => {
+    const r = rig({ addFails: true })
+    await r.control('/control/interpret', ask)
+    const sid = [...r.p.sessions.keys()][0]
+    await r.p.onCallbacks(cb('CallConnected'), sid)
+    await r.wait(3000)
+    await r.p.onCallbacks(cb('CallDisconnected'), sid)      // the owner put the phone down first
+    await r.wait(60_000)
+    expect(r.terminates()).toHaveLength(0)
     const text = JSON.parse(r.calls.find(c => c.url === HOOK)!.init.body).text
     expect(text).toContain('never joined: outbound calls are not allowed for this account')
   })
