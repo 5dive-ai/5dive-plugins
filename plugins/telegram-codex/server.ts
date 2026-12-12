@@ -65,6 +65,7 @@ import { fetchPhoto, type PhotoFetched } from './photofetch.ts'
 import { UNHANDLED_TAP_TOAST, approvalTargets, claimApprovalAnswer, forwardableTap, unknownTapInbound } from './taps.ts'
 import { speakToFile, voicesReply } from './voice-reply.ts'
 import { replyTooLong } from './replycap.ts'
+import { loginNoLinkText } from './loginfail.ts' // DIVE-10411
 import { routeOwnerTap, cardGateButtons, proposeAccess, handleUsersShared, tryGateReply, type OwnerTapDeps, type TapCtx, type PrivResult } from './owner-taps.ts'
 import type { AccessLike } from './accessreq.ts'
 import {
@@ -1599,6 +1600,31 @@ function run5dive(args: string[], timeout = 8000): Promise<{ ok: boolean; data?:
   })
 }
 
+// DIVE-10411: sudo FIRST for the sign-in verbs. The auth session is root-owned;
+// run as this seat, `agent auth poll` could not update it and still answered
+// {ok:true, state:pending_url}, so exec5dive never escalated and /login timed
+// out on every box. The bare binary runs only once sudo has refused this seat.
+function run5diveSudoFirst(args: string[], timeout = 8000): Promise<{ ok: boolean; data?: any; error?: { message?: string } }> {
+  const cp = require('child_process')
+  const opts = { timeout, maxBuffer: 16 * 1024 * 1024 }
+  const parse = (err: any, stdout: string, resolve: (v: any) => void, reject: (e: any) => void) => {
+    if (err && !stdout) return reject(err)
+    try { resolve(JSON.parse(stdout)) } catch (e) { reject(e) }
+  }
+  return new Promise((resolve, reject) => {
+    const plain = () => cp.execFile('5dive', args, opts, (e: any, out: string) => parse(e, out ?? '', resolve, reject))
+    if (SUDO_DENIED_5DIVE) return plain()
+    cp.execFile('sudo', ['-n', '5dive', ...args], opts, (e2: any, out2: string) => {
+      if (e2 && SUDO_DENIAL_RE.test(`${String(e2?.stderr ?? '')}\n${String(e2?.message ?? '')}`)) {
+        console.error('[5dive] sudo refused this seat (`sudo -n 5dive ' + args.join(' ') + '`) — not spawning sudo again (DIVE-4397).')
+        SUDO_DENIED_5DIVE = true
+        return plain()
+      }
+      parse(e2, out2 ?? '', resolve, reject)
+    })
+  })
+}
+
 // DIVE-950: the DIVE-518/519 `mintGateProof` helper is REMOVED. Its --proof token
 // (evidence-form b) was agent-forgeable — `5dive gate-proof` mint is require_root
 // only, so any sudo-capable agent could mint a valid token and self-clear a gate.
@@ -2026,7 +2052,7 @@ async function digestCommand(arg: string): Promise<string> {
 // openclaw self-poll (CLI completes on its own); antigravity is v2 (deferred).
 type AuthState = { state?: string; url?: string; code?: string; error?: string; type?: string }
 async function authPollFork(sid: string): Promise<AuthState | null> {
-  const j = await run5dive(['agent', 'auth', 'poll', sid, '--json'], 8000)
+  const j = await run5diveSudoFirst(['agent', 'auth', 'poll', sid, '--json'], 8000)
   return j?.ok && j.data ? (j.data as AuthState) : null
 }
 async function pollAuthUntilFork(
@@ -2061,7 +2087,7 @@ async function reportLoginFork(sid: string, chatId: string, s: AuthState | null,
   } else if (s?.state === 'error') {
     await bot.api.sendMessage(chatId, `⚠️ Login failed: ${s.error ?? 'unknown error'}. Tap /login to retry.`).catch(() => {})
   } else {
-    await run5dive(['agent', 'auth', 'cancel', sid, '--json'], 5000)
+    await run5diveSudoFirst(['agent', 'auth', 'cancel', sid, '--json'], 5000)
     await bot.api.sendMessage(chatId, '⏱️ Login timed out — tap /login to start over.').catch(() => {})
   }
 }
@@ -2277,7 +2303,7 @@ async function handleSlashCommand(ctx: Context, text: string): Promise<boolean> 
           return true
         }
         await bot.api.sendMessage(chat_id, `🔐 Starting ${type} login…`)
-        const started = await run5dive(['agent', 'auth', 'start', type, '--json'], 15000)
+        const started = await run5diveSudoFirst(['agent', 'auth', 'start', type, '--json'], 15000)
         const sid = started?.data?.sessionId
         if (!sid) {
           await bot.api.sendMessage(chat_id, `Couldn't start login: ${started?.error?.message ?? 'failed'}.`)
@@ -2289,8 +2315,8 @@ async function handleSlashCommand(ctx: Context, text: string): Promise<boolean> 
           return true
         }
         if (!s?.url) {
-          await run5dive(['agent', 'auth', 'cancel', sid, '--json'], 5000)
-          await bot.api.sendMessage(chat_id, 'No auth link in time — tap /login to retry.')
+          await run5diveSudoFirst(['agent', 'auth', 'cancel', sid, '--json'], 5000)
+          await bot.api.sendMessage(chat_id, loginNoLinkText(s) ?? 'No auth link in time — tap /login to retry.')
           return true
         }
         const codeLine = s.code ? `\n\nDevice code: ${s.code}` : ''

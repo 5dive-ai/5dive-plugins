@@ -133,6 +133,7 @@ import { replyTooLong } from './replycap.ts'
 import { TAP_STRINGS, tapLang, liteStatusText, liteDuration } from './hooks/lib/lite.ts'
 import { onDemoAccount, readDemoKey, claimDemoNotice, releaseDemoNotice, rearmDemoNotice, pruneDemoStamps, demoNoticeText, demoNoticeButtons, demoNoticeMarkup, demoAccountUrl } from './hooks/lib/demo-key.ts'
 import { fetchPhoto, type PhotoFetched } from './photofetch.ts'
+import { loginNoLinkText } from './loginfail.ts' // DIVE-10411
 
 // Plugin version is sourced from .claude-plugin/plugin.json — the same
 // manifest the Claude Code plugin system reads, so /status can never
@@ -3859,23 +3860,31 @@ type AuthState = { state?: string; url?: string; code?: string; error?: string; 
 
 // Thin wrappers over `sudo -n 5dive agent auth …`. read5diveJson fail-softs to
 // null and re-parses stdout on non-zero exit.
+// DIVE-10411: privileged FIRST. The auth session is root-owned; run as the seat,
+// `auth poll` could not update it and still answered ok:true pending_url, so the
+// unprivileged-first runner never escalated and /login timed out on every box.
+// A seat sudo refuses falls back to the bare binary (LOGIN_ADMIN_TIER, as before).
+async function readAuthJson(args: string[], timeout: number = CLI_READ_MS): Promise<any | null> {
+  const r = await fiveRunner().runSudoFirst(args, { timeout, maxBuffer: JSON_MAXBUFFER })
+  try { return JSON.parse(r.stdout) } catch { return null }
+}
 // DIVE-7835: the seat's own account (authStartArgv), so a revoked one is what gets signed in again.
 async function authStart(type: string, authProfile?: string): Promise<{ sessionId?: string; error?: string }> {
-  const j = await read5diveJson(authStartArgv(type, authProfile), 15000)
+  const j = await readAuthJson(authStartArgv(type, authProfile), 15000)
   if (j?.ok && j.data?.sessionId) return { sessionId: String(j.data.sessionId) }
   return { error: j?.error?.message ?? 'auth start failed' }
 }
 async function authPoll(sid: string): Promise<AuthState | null> {
-  const j = await read5diveJson(['agent', 'auth', 'poll', sid, '--json'])
+  const j = await readAuthJson(['agent', 'auth', 'poll', sid, '--json'])
   return j?.ok && j.data ? (j.data as AuthState) : null
 }
 async function authSubmit(sid: string, code: string): Promise<AuthState | null> {
-  const j = await read5diveJson(['agent', 'auth', 'submit', sid, `--code=${code}`, '--json'], 10000)
+  const j = await readAuthJson(['agent', 'auth', 'submit', sid, `--code=${code}`, '--json'], 10000)
   if (j?.ok && j.data) return j.data as AuthState
   return j?.error ? { error: j.error.message } : null
 }
 async function authCancel(sid: string): Promise<void> {
-  await read5diveJson(['agent', 'auth', 'cancel', sid, '--json'])
+  await readAuthJson(['agent', 'auth', 'cancel', sid, '--json'])
 }
 
 // Poll `auth poll` on a backoff until `done` is satisfied, a terminal state is
@@ -4729,7 +4738,8 @@ const commandHandlers: Record<string, CommandHandler> = {
     }
     if (!s || !s.url) {
       await authCancel(sid)
-      await ctx.reply(`Login didn't produce an auth link in time — tap /login to retry.`)
+      // DIVE-10411: a session that ended in error carries the reason; say it.
+      await ctx.reply(loginNoLinkText(s) ?? `Login didn't produce an auth link in time — tap /login to retry.`)
       return
     }
     const codeLine = s.code ? `\n\nDevice code: ${s.code}` : ''

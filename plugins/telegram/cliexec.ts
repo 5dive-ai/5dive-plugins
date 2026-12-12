@@ -70,6 +70,13 @@ export type RunOutcome = {
 
 export type FiveRunner = {
   run(args: string[], opts?: unknown, accept?: (stdout: string) => boolean): Promise<RunOutcome>
+  /**
+   * DIVE-10411: sudo FIRST, the bare binary only once sudo has refused this seat.
+   * For verbs whose unprivileged answer is a lie rather than a no: `agent auth
+   * poll` run as the seat cannot write the root-owned session and still printed
+   * {ok:true, state:pending_url}, so `run` never escalated and /login timed out.
+   */
+  runSudoFirst(args: string[], opts?: unknown): Promise<RunOutcome>
   /** true once sudo has refused us; no further sudo spawn will happen */
   sudoDenied(): boolean
 }
@@ -122,6 +129,29 @@ export function createFiveRunner(o: FiveRunnerOpts): FiveRunner {
         }
         const salvaged = stdoutOf(e) || stdoutOf(plainErr)
         return { ok: false, stdout: salvaged, via: salvaged ? 'sudo' : 'none', sudoSpawned: true, error: e }
+      }
+    },
+    async runSudoFirst(args, opts) {
+      const spawned = !denied
+      if (!denied) {
+        try {
+          const { stdout } = await o.execFile(o.sudoBin, ['-n', sudoArg, ...args], opts)
+          return { ok: true, stdout, via: 'sudo', sudoSpawned: true }
+        } catch (e) {
+          if (!isSudoDenial(e)) {
+            // root ran and said no (or exited non-zero with an envelope): that
+            // answer stands — the seat's own uid can only know less.
+            return { ok: false, stdout: stdoutOf(e), via: stdoutOf(e) ? 'sudo' : 'none', sudoSpawned: true, error: e }
+          }
+          denied = true
+          o.onSudoDenied?.(args, String((e as { stderr?: unknown })?.stderr ?? ''))
+        }
+      }
+      try {
+        const { stdout } = await o.execFile(o.fiveBin, args, opts)
+        return { ok: true, stdout, via: 'plain', sudoSpawned: spawned }
+      } catch (e) {
+        return { ok: false, stdout: stdoutOf(e), via: stdoutOf(e) ? 'plain' : 'none', sudoSpawned: spawned, error: e }
       }
     },
   }
