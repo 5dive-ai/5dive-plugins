@@ -1,6 +1,6 @@
 {
   "name": "@5dive/telegram-codex-mcp",
-  "version": "0.5.69",
+  "version": "0.5.70",
   "description": "Telegram bridge for OpenAI Codex CLI, delivered as a stdio MCP server: wait for messages, reply, edit, react, and download attachments from a Telegram bot.",
   "license": "Apache-2.0",
   "type": "module",
@@ -54,6 +54,7 @@
     "tna.ts",
     "loginfail.ts",
     "loginconfirm.ts",
+    "update.ts",
     "access-core.ts",
     "banner.ts",
     "viewer-link.ts",
