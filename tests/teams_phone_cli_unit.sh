@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# DIVE-9956 — `5dive agent teams phone connect|status|call|disconnect`, against
+# DIVE-9956 — `5dive agent teams phone connect|status|call|interpret|disconnect`, against
 # a stubbed 5dive, bun and systemctl. Root, as connect writes another user's
 # 0600 file and refuses anyone else: sudo bash tests/teams_phone_cli_unit.sh
 #
@@ -142,6 +142,14 @@ out=$(bash "$BIN" phone call max 66212345678 --brief=x 2>&1); rc=$?
 [[ $rc -eq 3 ]] && ok "call refuses a number without +" || bad "call number (rc=$rc)" "$out"
 out=$(bash "$BIN" phone call max +66212345678 2>&1); rc=$?
 [[ $rc -eq 2 ]] && ok "call needs a brief" || bad "call brief (rc=$rc)" "$out"
+# interpret (DIVE-10455): the owner's number, the other side's and both languages.
+out=$(bash "$BIN" phone interpret max +8613800138000 --owner=+66812345678 --their-language=Chinese 2>&1); rc=$?
+[[ $rc -eq 0 && "$out" == *"English ⇄ Chinese"* ]] && grep -q '^/control/interpret {"owner":"+66812345678","to":"+8613800138000","owner_language":"English","their_language":"Chinese"}' "$W/srv.log" \
+  && ok "interpret hands both numbers and both languages to the line (owner's defaults to English)" || bad "interpret (rc=$rc)" "$out$(cat "$W/srv.log" 2>/dev/null)"
+out=$(bash "$BIN" phone interpret max +8613800138000 --their-language=Chinese 2>&1); rc=$?
+[[ $rc -eq 2 ]] && ok "interpret needs the owner's number" || bad "interpret owner (rc=$rc)" "$out"
+out=$(bash "$BIN" phone interpret max +8613800138000 --owner=66812345678 --their-language=Chinese 2>&1); rc=$?
+[[ $rc -eq 3 ]] && ok "interpret refuses an owner number without +" || bad "interpret owner number (rc=$rc)" "$out"
 kill "$SRV" 2>/dev/null; SRV=""
 
 touch "$W/local-only"

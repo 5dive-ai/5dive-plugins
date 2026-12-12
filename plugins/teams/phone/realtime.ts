@@ -64,6 +64,50 @@ ${language ? `Speak ${language} on this call.` : "Speak the language of the pers
 Open by saying who you are calling for and why, in one sentence.`
 }
 
+// ---- interpreter (DIVE-10455): the owner and the person they called are
+// both on the line, and the voice only translates between them. Same OpenAI
+// key and voice as the agent's calls; no tools and none of the agent's own
+// instructions, so nothing said on the call can file a task, hang up or make
+// the voice answer for itself.
+const LANG = /^[\p{L}][\p{L} ()'.-]{0,39}$/u
+export const isLanguage = (s: unknown): s is string => typeof s === 'string' && LANG.test(s.trim())
+
+export function interpretInstructions(ownerLanguage: string, theirLanguage: string) {
+  return `You are a phone interpreter between two people on this call. You are not a participant.
+One speaks ${ownerLanguage}; the other speaks ${theirLanguage}.
+When you hear ${ownerLanguage}, say the same thing in ${theirLanguage}. When you hear ${theirLanguage}, say the same thing in ${ownerLanguage}.
+Translate everything faithfully and completely, in the first person, as the speaker said it: numbers, prices, dates and names exactly.
+Never answer a question yourself, never add advice, greetings or comments, never summarise. If you could not hear it, say only "Sorry, please repeat" in the speaker's language.`
+}
+
+export function interpretSession(o: { ownerLanguage: string; theirLanguage: string; voice?: string; model?: string }) {
+  return {
+    type: 'session.update',
+    session: {
+      type: 'realtime',
+      model: o.model || DEFAULT_MODEL,
+      instructions: interpretInstructions(o.ownerLanguage, o.theirLanguage),
+      audio: {
+        input: {
+          format: { type: 'audio/pcm', rate: 24000 },
+          transcription: { model: 'gpt-4o-mini-transcribe' },
+          // A translation is finished even when someone starts talking over it.
+          turn_detection: { type: 'server_vad', interrupt_response: false, silence_duration_ms: 700 },
+        },
+        output: { format: { type: 'audio/pcm', rate: 24000 }, voice: o.voice || DEFAULT_VOICE },
+      },
+      tools: [],
+      tool_choice: 'none',
+    },
+  }
+}
+
+// One spoken line the bridge needs said that is not a translation (the call
+// is connecting, the other side did not pick up). Out of band: it does not
+// join the conversation the interpreter translates from.
+export const sayLine = (instructions: string) =>
+  JSON.stringify({ type: 'response.create', response: { conversation: 'none', instructions, tools: [] } })
+
 export const appendAudio = (b64: string) => JSON.stringify({ type: 'input_audio_buffer.append', audio: b64 })
 export const startResponse = () => JSON.stringify({ type: 'response.create' })
 export const toolOutput = (callId: string, output: string) => [
@@ -108,10 +152,12 @@ export function readRealtime(raw: string): RtEvent {
 // What was said, kept for the end-of-call task. Capped: the newest words win.
 export class Transcript {
   lines: string[] = []
+  // The interpreter's record reads as heard → translated.
+  constructor(private labels = { agent: 'Agent: ', caller: 'Caller: ' }) {}
   add(who: 'agent' | 'caller', text: string) {
     const t = text.replace(/\s+/g, ' ').trim()
     if (!t) return
-    this.lines.push(`${who === 'agent' ? 'Agent' : 'Caller'}: ${t}`)
+    this.lines.push(`${who === 'agent' ? this.labels.agent : this.labels.caller}${t}`)
     while (this.lines.join('\n').length > MAX_TRANSCRIPT && this.lines.length > 1) this.lines.shift()
   }
   text() { return this.lines.join('\n') }

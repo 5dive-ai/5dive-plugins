@@ -1,7 +1,7 @@
 {
   "name": "teams",
   "description": "Microsoft Teams channel: each agent is its own contact in your company's Teams, and can have its own Teams phone number it answers and calls out from. Messages and calls go between Microsoft and your own server only. DMs, files both ways, and tap buttons for questions. Works on Claude Code (a Claude plan, or your own AI server) and Codex.",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "author": {
     "name": "5dive",
     "email": "support@5dive.com"
