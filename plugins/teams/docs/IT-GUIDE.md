@@ -111,7 +111,7 @@ sudo 5dive agent teams admins add <Object ID>
 
 ## Phone numbers: each agent answers and calls on your Teams number
 
-An agent can have its own phone number in your Teams. Calls to it are answered by the agent's voice, in the caller's language. What callers ask for lands on the agent's task board. The agent can also call out from that number, and people see your company's number.
+An agent can have its own phone number in your Teams. Calls to it are answered by the agent's voice, in the caller's language. What callers ask for lands on the agent's task board. The agent can also call out from that number, and people see your company's number. It can also interpret a phone call: it rings you, brings in the person you want to talk to, and translates both ways; what was said lands on its task board.
 
 Everything stays yours. The number, your Azure Communication Services resource and the voice key are in your own accounts. Calls go between Microsoft, OpenAI and your 5dive server only. About 15 minutes once for your company, then 5 per agent.
 
