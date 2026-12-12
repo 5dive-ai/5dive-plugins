@@ -7,6 +7,7 @@ own servers as that server (its box token in `/etc/5dive/connectord.env`).
 |---|---|
 | `5dive partner hire <pack> [--as=<name>]` | on a partner's server: a client's agent hires a colleague from the partner's catalogue. No root. |
 | `5dive first-job …` | the owner's first job at hire: the agent answers it, the reply waits in Telegram, it shows as a done task, the API is told. Root; the 5dive API and running units reach it through core's `5dive agent first-job` / `agent _first_job_run`, which forward here. |
+| `5dive calls allowance\|place\|status` | the phone call minutes a plan includes (Market Publishers: 30 a week), placed on 5dive's phone account: minutes left, place one call (its words on stdin), read it until it ends. Root and admin seats run it; a team member gets `lead_only` and hands the call request to its lead. |
 | `5dive handover status` | the pre-sale handover: what the owner told 5dive before buying goes to their first hire once. Core's heartbeat runs `handover _tick` (root) until it is done. |
 | `5dive team update <team> [--allow-downgrade]` | a premium team bought from 5dive to its newest version: asks 5dive for the buyer's newest signed file and hands it to core's `5dive team import`, which checks and applies it. Root. Core's `team update` forwards to this plugin's `premium-team update`. |
 | `lib/push-notify.sh` | not a command: the phone push an agent's hooks send when it fails. 5dive's install copies it, root-owned, to `/usr/local/lib/5dive/push-notify.sh`, the path the agents' sudoers grants name. |
@@ -34,3 +35,7 @@ with core's `cmd_team import` called as `5dive team import` (DIVE-9330). `tools/
 is the CLI's `packaging/premium-team/build.sh` (the reference producer of premium team files;
 5dive's API makes the real ones with a port of it), with only its header updated.
 `tests/hosted_premium_team_unit.sh` pins both.
+
+`bin/calls` is DIVE-10442's `src/cmd_calls.sh` (5dive-ai/5dive#1952, closed unmerged: core stays
+lean) moved here with the same answers (DIVE-10481). Core gives standard seats no grant for it, so
+it runs from the team lead; `tests/hosted_calls_unit.sh` pins it.

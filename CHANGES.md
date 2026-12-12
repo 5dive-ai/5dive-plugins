@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Added — hosted 0.6.0: `5dive calls`, the call minutes a plan includes (DIVE-10481)
+
+- Market Publishers' all-in plan includes 30 call minutes a week on 5dive's phone account (api#1018). `5dive calls allowance|place|status` is how an agent on that server uses them: minutes left, place one call (only its six named string fields reach the API), read it until it ends. The phone key stays on the API.
+- Built as DIVE-10442 in the core CLI (5dive#1952), closed unmerged by lodar: "we ship to people who self host and our call was to keep core lean and composable". Moved here unchanged in name and answers; core gets no lines. A self-hosted server never has this plugin, so there `5dive calls` is an unknown command.
+- Who can call: root and admin seats. A plugin verb cannot give standard seats a sudo grant, and that grant would be a core line, so a team member gets `lead_only` ("calls run from your team lead on this server") and hands the request to its lead (decided on DIVE-10481, 12-12).
+- `tests/hosted_calls_unit.sh`: DIVE-10442's arms against a mock API (allowance, place with field filtering, every API answer, bad stdin and ids send nothing, no box identity), plus lead_only for a seat that cannot read the identity, the bearer never on argv, and the wiring (plugin.json verb, executable, marketplace). Runs in `parity.yml`.
+
 ### Fixed — telegram 0.5.160, telegram-codex 0.5.69, telegram-grok 0.5.43, telegram-agy 0.5.43, telegram-opencode 0.5.21: after /login, the owner hears it worked (DIVE-10412)
 
 - lodar, 2026-12-12, /login on a self-hosted box: "stuck on Submitting… not showing it was successful" — "but it worked". `5dive agent auth poll` writes state ok and then restarts the agent's own unit to load the new token. Since DIVE-10411 that poll runs as a child of the bridge, inside that unit, so the restart killed the bridge before the poll returned ok, and the ✅ line was never sent.

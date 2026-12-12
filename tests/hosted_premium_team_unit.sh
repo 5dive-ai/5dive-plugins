@@ -21,7 +21,7 @@
 #            payload's sha256 matches the label (what core's verifier checks); it
 #            refuses a key the certificate does not approve, a certificate for
 #            another kind, and a gzip that is not a team.
-#   W1-W2    wiring: the manifest declares premium-team (0.5.0); no core
+#   W1-W2    wiring: the manifest declares premium-team (0.6.0); no core
 #            internals are called.
 #   NC1      NEGATIVE CONTROL: an update that applies a 403 answer is CAUGHT by O1b.
 # Run: bash tests/hosted_premium_team_unit.sh   (no root, no network)
@@ -154,8 +154,8 @@ bash "$BUILD" --bundle="$B/packs/boss.tar.gz" --key="$K/team.pem" --trust="$TMP/
 (( rc != 0 )) && grep -q 'not a team bundle' "$TMP/b2c.err" && ok_t 'B2c one agent pack is not taken for a team' || bad_t 'B2c' "rc=$rc $(cat "$TMP/b2c.err")"
 
 # ============ W. wiring ======================================================
-[[ "$(jq -r '.version' "$PJ")" == 0.5.0 && "$(jq -r '[.fivedive.verbs[].name] | index("premium-team") != null' "$PJ")" == true && -x "$BIN" && -x "$BUILD" ]] \
-  && ok_t 'W1 plugin.json 0.5.0 declares premium-team; the verb and the producer are executable' || bad_t 'W1 manifest' "$(jq -c '.version, [.fivedive.verbs[].name]' "$PJ")"
+[[ "$(jq -r '.version' "$PJ")" == 0.6.0 && "$(jq -r '[.fivedive.verbs[].name] | index("premium-team") != null' "$PJ")" == true && -x "$BIN" && -x "$BUILD" ]] \
+  && ok_t 'W1 plugin.json 0.6.0 declares premium-team; the verb and the producer are executable' || bad_t 'W1 manifest' "$(jq -c '.version, [.fivedive.verbs[].name]' "$PJ")"
 ! grep -vE '^[[:space:]]*#' "$BIN" | grep -nE '\b(cmd_team|_box_token|five_api_base|local_only_on|lazy_need|_team_premium_[a-z_]+)\b' \
   && ok_t "W2 no core internals are called (core is reached as '5dive team import')" || bad_t 'W2 core internals' ""
 
