@@ -55,7 +55,16 @@ spends nothing. A good nonce is the customer's only redemption.
 ## When YOU need the owner logged in: ask with a button (DIVE-4992)
 
 Do not walk the owner through the login steps yourself, and never hand them a link you
-made yourself. Ask from your own seat:
+made yourself.
+
+**Look in the Vault before you ask the owner (DIVE-9792).** If the owner already saved a login
+for the site, signing in is your job, not theirs. `connect-request` checks the Vault for you: when
+it finds a saved login it sends nothing, exits 69, and names the item to fill
+(`"saved":"<name>.login"` / `.password` / `.2fa` in a `5dive browser act` at the sign-in page).
+Sign in with it. Only if that sign-in is refused (a changed password), ask with
+`connect-request <site> --saved-failed`.
+
+With nothing saved, ask from your own seat:
 
 ```bash
 5dive browser connect-request <site> --reason="<one line: why you need it>"

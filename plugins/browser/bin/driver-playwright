@@ -778,6 +778,7 @@ async function main() {
   const ctx = await openProfile(profile);
 
   let rc = 0, needsOwner = null, page = null, retry = null, acted = false, redirected = false, at = -1, dl = null;
+  const typedOk = [];   // DIVE-10009: steps that typed into a field that is no password
   const stepMs = stepLimit(plan);
   let pop = null, lastOp = null;
   try {
@@ -892,6 +893,8 @@ async function main() {
       // no other (the page may have moved since the act began). Checked here,
       // not on the case lines, which older harnesses match byte for byte.
       if (s.op === 'fill' || s.op === 'type') savedHostCheck(page, s);
+      // DIVE-10009: a field typed into that is no password, by step, for the owner's ask.
+      if ((s.op === 'fill' || s.op === 'type') && !s.saved && plan.guard && !plan.approved && await aria.plainField(page, sel)) typedOk.push(i + 1);
       // DIVE-8241: a tab a saved value went into is one no page script reads.
       if ((s.op === 'fill' || s.op === 'type') && s.host) point.markSaved(page);
       // DIVE-7237: an act's upload carries the file's bytes, read by the caller
@@ -945,7 +948,7 @@ async function main() {
     at = -1;   // every step returned: whatever throws now is not a step's failure
     if (redirected) rc = aria.E_REDIRECTED;
     if (needsOwner) {
-      process.stderr.write(aria.NEEDS_OWNER_PREFIX + JSON.stringify(needsOwner) + '\n');
+      process.stderr.write(aria.NEEDS_OWNER_PREFIX + JSON.stringify({ ...needsOwner, typed_ok: typedOk }) + '\n');
       rc = aria.E_NEEDS_OWNER;
     }
     if (plan.report && (stepsRun || needsOwner)) {

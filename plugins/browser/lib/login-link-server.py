@@ -107,8 +107,22 @@ PAGE = """<!doctype html>
  #bar #done{background:#1d6b41;border-color:#2b8a57;font-weight:600}
  #done[hidden]{display:none}
  #msg a{color:#7cc4ff}
- #screen{position:absolute;inset:44px 0 0 0;background:#000}
+ /* fixed, not absolute (DIVE-9907): the screen is drawn larger than the page, and an absolute
+    box that big makes the document scrollable. A tap focuses noVNC's canvas, focus scrolls it
+    into view (overflow:hidden does not stop that), and the bar with Type and Done slid off the
+    top after the first tap. A fixed box adds no scroll room. */
+ #screen{position:fixed;inset:44px 0 0 0;background:#000}
  #msg{position:absolute;inset:44px 0 0 0;display:grid;place-content:center;text-align:center;padding:24px}
+ /* DIVE-9907 (box report 2126): on an iPhone (Safari, Telegram's browser) a tap on the box's
+    screen started a text selection instead of a click, so the site's Sign in never fired. noVNC's
+    own page sets this around its canvas; this page loads only rfb.js. Nothing here is text to
+    select but the Type field, the screen takes every touch as the box's, and the page never
+    scrolls under a tap (iOS ignores overflow:hidden on body alone). */
+ html,body{overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+  -webkit-tap-highlight-color:transparent}
+ #screen,#screen canvas{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+ #bar button{touch-action:manipulation}
+ #pastein{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 </style></head>
 <body><div id="bar"><b id="site">{site}</b>
  <span id="note"></span>
