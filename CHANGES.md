@@ -1,5 +1,15 @@
 ## Unreleased
 
+### Added — telegram-codex 0.5.70: /goal, /checkpoint, /resume, /update, the wait-loop guard and «More» on Codex (DIVE-10452)
+
+- The rest of the Codex parity list (DIVE-9629's residual, found again by the DIVE-10435 audit). /goal uses Codex's own thread goal (codex 0.153.3 `thread/goal/set|get|clear`): `/goal <text>`, `status`, `pause`, `resume`, `clear`. A goal set while idle starts a turn on it; a turn Codex starts on its own to continue the goal is adopted, so its answer reaches the chat that set it and the queue waits for it.
+- /checkpoint pins the dispatcher's current thread; /resume reopens it (`thread/resume`) at the turn boundary, the current thread kept as a session receipt. A failed or oversized resume keeps the current one.
+- /update runs `5dive-refresh-plugins.sh <agent>` (it stages every fork plugin) and restarts only when this bridge moved; a seat sudo refuses says so.
+- `hooks/wait-loop-guard.ts`: the Claude plugin's DIVE-9613 detector (`hooks/wait-loop.ts`, a byte copy) as a Codex PreToolUse deny, declared in `.codex-plugin/plugin.json` `fivedive.codex_hooks`. 5dive-agent-start wires it on dispatcher seats with Telegram (the CLI half of this row) and the dispatcher trusts it.
+- «More» on the permission prompt opens the full command, reason, cwd and model in place, Allow/Deny kept.
+- Dropped with reason: Claude's silence-watchdog nag. On a dispatcher seat the bridge itself sends the ack and the live progress line, and 0.5.67's stall watchdog handles a silent turn; the old opt-in ping hook stays as it was.
+- `test/dive10452-codex-parity-residual.test.ts`: 23 arms. Mutations: goal-turn adoption off, guard never denying — each red. `parity.test.ts` and `codex-phone-controls.test.ts` pins updated for the four commands and two controls.
+
 ### Added — teams 0.8.0: the agent interprets a phone call between its owner and someone who speaks another language (DIVE-10455)
 
 - Slice 2 of Interpreter mode (slice 1, the app's Call screen, was DIVE-10072). `5dive agent teams phone interpret <agent> <+number> --owner=<+number> --their-language=<lang> [--owner-language=English]`: the agent's Teams number rings the owner, then brings the other side into the same call, and its voice translates both ways.

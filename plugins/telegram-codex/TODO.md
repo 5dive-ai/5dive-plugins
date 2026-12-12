@@ -27,8 +27,6 @@ These don't translate to Codex's runtime, mentioned for completeness:
 
 - `claude/channel/permission_request` protocol — we use a hook-based
   bridge instead (shipped in v0.1.3).
-- `/checkpoint`, `/resume` slash commands — Claude-specific session
-  persistence. Codex has its own `codex resume` CLI.
 - `pretool-question.ts` — blocks `AskUserQuestion` / `ExitPlanMode` in
   Claude. Codex has no equivalent tools.
 
@@ -57,6 +55,7 @@ These don't translate to Codex's runtime, mentioned for completeness:
 - v0.5.67 — DIVE-9977: stall watchdog on the host tick (5 min silent → `turn/interrupt`; not ended 60 s later → release + app-server restart); a stalled or failed rewrite turn sends the held reply as written. Residual: why the rewrite turn stalled on report 2302 is not known (no box log); a model that thinks over 5 minutes before its first item would be cut.
 - v0.5.68 — DIVE-10411: sign-in verbs sudo-first; a failed sign-in replies with its reason (shared `loginfail.ts`). Residual: a box with no sudo binary reads ENOENT as the answer and never tries plain 5dive.
 - v0.5.69 — DIVE-10412: `/login`'s ✅ survives the sign-in restart via a boot-read marker (shared `loginconfirm.ts`).
+- v0.5.70 — DIVE-10452: the rest of DIVE-9629's list. /goal sets Codex's own thread goal (`thread/goal/*`: status, pause, resume, clear; a goal set while idle starts a turn, and a turn Codex starts on its own for the goal is adopted and answers in the chat that set it). /checkpoint saves the dispatcher's thread; /resume reopens it with `thread/resume` at the turn boundary. /update runs the host plugin refresh and restarts only when this bridge moved. A wait-loop guard (Claude's DIVE-9613 detector, byte copy) refuses a foreground wait as a PreToolUse hook, wired from the manifest's `fivedive.codex_hooks` on dispatcher seats (needs the CLI half). «More» on the permission prompt shows the whole request. Dropped, with reason: the Claude silence-watchdog nag (it reminds the model to ack): a dispatcher seat's bridge already sends the ack and the typing/progress line itself, and 0.5.67's stall watchdog covers a silent turn. Residuals: /goal, /checkpoint and /resume need the dispatcher (a pane seat says so); a message that arrives in the instant Codex starts a goal turn may fail its own `turn/start`; not yet run on a live Codex box.
 - v0.5.54 — DIVE-8896: a getUpdates 409 (second poller on the token) is logged and recorded in `bot.conflict`, and `bot.lastpoll` no longer moves on it (shared `pollguard.ts`).
 - v0.5.53 — DIVE-8464: channel plugins as adapters (`CODEX_DISPATCHER_PLUGIN_ADAPTERS`); Teams runs on Codex seats. Residual: no `edit_message`/`ask_admin` for an adapter channel. Hooks 5dive wired are trusted at boot (`CODEX_DISPATCHER_TRUST_HOOKS`, hook-trust.ts): app-server has no hook-trust bypass and skipped them.
 - v0.5.52 — DIVE-8462: plan-refused model falls back to the account's `model/list`. Residual: the pick is list order (newest first per Codex), not a price check; a seat whose config layer overrides `model` re-announces the switch after each restart.

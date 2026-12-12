@@ -40,7 +40,8 @@ import { appendFileSync as tapAppendFileSync, mkdirSync as tapMkdirSync, statSyn
 import { summarizeNeeds, reconcileBanner, armNeedsBanner, retireBannerStore, type BannerState, type NeedSummary } from './banner'
 import { installLifecycle } from './lifecycle.ts'
 import { HEALTH_SCHEMA, modelStatusLines, readHealth, staleAfterMs } from './health.ts'
-import { EFFORT_LEVELS, fmtTokens, type ControlOp } from './dispatcher-core.ts'
+import { EFFORT_LEVELS, fmtTokens, isThreadId, type ControlOp, type GoalOp } from './dispatcher-core.ts'
+import { refreshOutcome } from './update.ts'
 import {
   ACCOUNT_NAME_RE, RESUME_NOW_MARKER, pickSwitchAccount, pickedModel, scopeAccounts, type ModelChoice,
 } from './limit-hold.ts'
@@ -620,9 +621,11 @@ let dispatcherInboxSeq = 0
 // dispatcher runs them at once, even mid-turn, and answers through the outbox.
 const CONTROL_TEXT: Record<ControlOp, string> = {
   'compact': '/context compact', 'new-session': '/clear', 'set-effort': '/effort', 'set-model': '/model', 'usage': '/usage', 'account': '/account',
-  'interrupt': '/stop', 'pick-model': '/model',
+  'interrupt': '/stop', 'pick-model': '/model', 'goal': '/goal', 'resume-session': '/resume',
 }
-function postDispatcherControl(op: ControlOp, chat_id: string, message_thread_id?: string, effort?: string, model?: string): void {
+// DIVE-10452: what /goal and /resume carry to the dispatcher.
+type ControlExtra = { goal?: { op: GoalOp; objective?: string }; resumeThread?: string }
+function postDispatcherControl(op: ControlOp, chat_id: string, message_thread_id?: string, effort?: string, model?: string, extra: ControlExtra = {}): void {
   const seq = `${Date.now()}-${process.pid}-${dispatcherInboxSeq++}`
   const tmp = join(DISPATCHER_INBOX_DIR, `.${seq}.tmp`)
   writeFileSync(tmp, JSON.stringify({
@@ -631,10 +634,50 @@ function postDispatcherControl(op: ControlOp, chat_id: string, message_thread_id
     control: op,
     ...(op === 'set-effort' ? { effort } : {}),
     ...(op === 'pick-model' ? { model } : {}),
+    ...(op === 'goal' && extra.goal ? { goal: extra.goal } : {}),
+    ...(op === 'resume-session' && extra.resumeThread ? { resumeThread: extra.resumeThread } : {}),
     route: { source: 'telegram', chat_id, ...(message_thread_id ? { message_thread_id } : {}) },
     received_at: new Date().toISOString(),
   }) + '\n', { mode: 0o600 })
   renameSync(tmp, join(DISPATCHER_INBOX_DIR, `${seq}.json`))
+}
+
+// DIVE-10452: /checkpoint's single slot — the dispatcher thread /resume reopens.
+const CHECKPOINT_FILE = join(STATE_DIR, 'checkpoint.json')
+type Checkpoint = { threadId: string; label?: string; savedAt: string }
+function writeCheckpoint(cp: Checkpoint): void {
+  const tmp = `${CHECKPOINT_FILE}.${process.pid}.tmp`
+  writeFileSync(tmp, JSON.stringify(cp) + '\n', { mode: 0o600 })
+  renameSync(tmp, CHECKPOINT_FILE)
+}
+function readCheckpoint(): Checkpoint | null {
+  try {
+    const cp = JSON.parse(readFileSync(CHECKPOINT_FILE, 'utf8'))
+    if (!isThreadId(cp?.threadId)) return null
+    return { threadId: cp.threadId, ...(typeof cp.label === 'string' && cp.label ? { label: cp.label } : {}), savedAt: String(cp.savedAt ?? '') }
+  } catch { return null }
+}
+
+// DIVE-10452: /update. The host's plugin refresh stages every fork plugin
+// (telegram-codex included) and names the agents whose plugin moved; this seat
+// is one of them when its bridge changed. Root-only, so a seat sudo refuses
+// says so instead of pretending.
+function refreshPlugins(me: string): Promise<{ ok: boolean; changed?: boolean; text: string }> {
+  return new Promise(resolve => {
+    require('child_process').execFile('sudo', ['-n', '/usr/local/bin/5dive-refresh-plugins.sh', me],
+      { timeout: 180_000, maxBuffer: 4 * 1024 * 1024 }, (err: any, stdout: string, stderr: string) => {
+        if (err) {
+          const why = `${String(stderr ?? '')}\n${String(err?.message ?? '')}`
+          resolve({ ok: false, text: SUDO_DENIAL_RE.test(why)
+            ? `This seat may not update plugins itself. The nightly update brings the new version.`
+            : `❌ Update failed: ${why.trim().split('\n')[0]!.slice(0, 200)}` })
+          return
+        }
+        let after: string | null = null
+        try { after = String(JSON.parse(readFileSync(join(import.meta.dir, 'package.json'), 'utf8')).version ?? '') || null } catch {}
+        resolve({ ok: true, ...refreshOutcome(String(stdout ?? ''), me, PLUGIN_VERSION, after) })
+      })
+  })
 }
 
 /** Why a context control cannot run here, or null when it can. */
@@ -1295,6 +1338,10 @@ const BOT_COMMANDS: Array<{ command: string; description: string; menuHidden?: b
   { command: 'stop',    description: 'Interrupt task' },
   { command: 'restart', description: 'Respawn codex' },
   { command: 'clear',   description: 'Start a fresh session' },
+  { command: 'goal',    description: 'Set a goal · status · pause · resume · clear' },
+  { command: 'checkpoint', description: 'Save this session' },
+  { command: 'resume',  description: 'Back to the saved session' },
+  { command: 'update',  description: 'Update the Telegram bridge, then restart' },
   { command: 'agents',  description: 'Team' },
   { command: 'team',    description: 'Team (alias for /agents)', menuHidden: true },
   { command: 'tasks',   description: 'List open tasks' },
@@ -2269,6 +2316,59 @@ async function handleSlashCommand(ctx: Context, text: string): Promise<boolean> 
         const r = await handleModelCommand(cmdArg)
         await md(r.text)
         if (r.switchTo) await restartAgent(agentName(), updateId)
+        return true
+      }
+      case 'goal': {
+        // DIVE-10452: Codex's own thread goal (the Claude seat proxies /loop).
+        const refusal = dispatcherControlRefusal('goal', '/goal')
+        if (refusal) { await md(refusal); return true }
+        const sub = cmdArg.toLowerCase()
+        const op: GoalOp = sub === '' || sub === 'status' ? 'status'
+          : sub === 'pause' || sub === 'resume' || sub === 'clear' ? sub : 'set'
+        postDispatcherControl('goal', chat_id, topicThread(ctx), undefined, undefined,
+          { goal: op === 'set' ? { op, objective: cmdArg.slice(0, 4000) } : { op } })
+        return true
+      }
+      case 'checkpoint': {
+        // DIVE-10452: pin the dispatcher's current thread so /resume can reopen it.
+        const refusal = dispatcherControlRefusal('resume-session', '/checkpoint')
+        if (refusal) { await md(refusal); return true }
+        const threadId = readHealth(DISPATCHER_STATE_DIR)?.threadId
+        if (!isThreadId(threadId)) { await bot.api.sendMessage(chat_id, 'No open session to save yet.'); return true }
+        const label = cmdArg.replace(/\s+/g, ' ').trim().slice(0, 120) || undefined
+        try {
+          writeCheckpoint({ threadId, ...(label ? { label } : {}), savedAt: new Date().toISOString() })
+        } catch (err) {
+          await bot.api.sendMessage(chat_id, `Could not save the checkpoint: ${err instanceof Error ? err.message : String(err)}`)
+          return true
+        }
+        await bot.api.sendMessage(chat_id,
+          `📌 Checkpoint saved${label ? `: ${label}` : ''}\nSession ${threadId.slice(0, 8)}.\n\nSend /resume any time to come back to it, with its full history.`,
+          { ...(reply_to ? { reply_parameters: { message_id: reply_to } } : {}) })
+        return true
+      }
+      case 'resume': {
+        const refusal = dispatcherControlRefusal('resume-session', '/resume')
+        if (refusal) { await md(refusal); return true }
+        const cp = readCheckpoint()
+        if (!cp) { await bot.api.sendMessage(chat_id, 'No checkpoint saved. Use /checkpoint [label] first.'); return true }
+        postDispatcherControl('resume-session', chat_id, topicThread(ctx), undefined, undefined, { resumeThread: cp.threadId })
+        if (readHealth(DISPATCHER_STATE_DIR)?.active) {
+          await bot.api.sendMessage(chat_id, `⏳ Going back to ${cp.label ? `"${cp.label}"` : `session ${cp.threadId.slice(0, 8)}`} after the current turn finishes.`)
+        }
+        return true
+      }
+      case 'update': {
+        // DIVE-10452: the Claude seat's /update, for this bridge: stage the newest
+        // telegram-codex (5dive-refresh-plugins.sh stages every fork plugin), then
+        // restart so it loads.
+        const name = agentName()
+        if (name === 'unknown') { await bot.api.sendMessage(chat_id, `Can't tell which agent this is, so nothing was updated.`); return true }
+        await bot.api.sendMessage(chat_id, '⏳ Checking for a newer Telegram bridge…').catch(() => {})
+        const r = await refreshPlugins(name)
+        if (!r.ok || !r.changed) { await bot.api.sendMessage(chat_id, r.text); return true }
+        await bot.api.sendMessage(chat_id, `${r.text}\n\nRestarting to load it — back in ~20-30s.`).catch(() => {})
+        await restartAgent(name, updateId)
         return true
       }
       case 'heartbeat': {
@@ -3252,6 +3352,21 @@ function shortToolDesc(req: any): string {
   return `\`${tool}\`\n\`\`\`\n${inputStr}\n\`\`\``
 }
 
+// DIVE-10452: the whole request, for «More». Plain text (a command's backticks
+// and underscores break Markdown) and under Telegram's 4096-character cap.
+function approvalDetails(req: any): string {
+  const verb = req?.tool_name === 'Edit' ? 'change files' : 'run'
+  const what = req?.tool_name === 'Bash' && req?.tool_input?.command
+    ? `$ ${String(req.tool_input.command)}`
+    : JSON.stringify(req?.tool_input ?? {}, null, 2)
+  const why = typeof req?.reason === 'string' && req.reason ? `\n\nWhy: ${req.reason}` : ''
+  const tail = `\n\ncwd: ${req?.cwd ?? '?'}\nmodel: ${req?.model ?? '?'}`
+  const head = `🔐 Codex wants to ${verb}:\n\n`
+  const room = 4000 - head.length - why.length - tail.length
+  const body = what.length > room ? `${what.slice(0, Math.max(200, room - 1))}…` : what
+  return `${head}${body}${why}${tail}`.slice(0, 4090)
+}
+
 async function broadcastApproval(reqPath: string) {
   let req: any
   try {
@@ -3275,9 +3390,12 @@ async function broadcastApproval(reqPath: string) {
     `🔐 *Codex wants to ${verb}:*\n${shortToolDesc(req)}${why}\n\n` +
     `_cwd: ${req.cwd ?? '?'} · model: ${req.model ?? '?'}_`
 
+  // DIVE-10452: «More» opens the whole request in place (the prompt cuts the
+  // command at 300 characters), as the Claude Code plugin's permission card does.
   const kb = new InlineKeyboard()
     .text('✅ allow', `tgcodex:allow:${reqId}`)
     .text('❌ deny',  `tgcodex:deny:${reqId}`)
+    .text('ℹ️ More',  `tgcodex:more:${reqId}`)
 
   // DIVE-9623: every allowlisted owner DM, as the Claude Code plugin asks (it
   // was the first one only). The first answer wins (claimApprovalAnswer), and
@@ -3855,6 +3973,26 @@ bot.on('callback_query:data', async ctx => {
 
   // Permission-approval buttons (the /tasks list is now plain text + /task_<id>
   // deep links, handled by the bot.hears below — no task callbacks remain).
+  // DIVE-10452: «More» shows the whole request on the tapped prompt, buttons kept.
+  const more = /^tgcodex:more:([A-Za-z0-9_-]+)$/.exec(data)
+  if (more) {
+    if (!loadAccess().allowFrom.includes(String(ctx.from.id))) {
+      await ctx.answerCallbackQuery({ text: 'not authorised', show_alert: true }).catch(() => {})
+      return
+    }
+    const id = more[1]!
+    let req: any = null
+    try { req = JSON.parse(readFileSync(join(PERMS_DIR, `req-${id}.json`), 'utf8')) } catch {}
+    if (!req || existsSync(join(PERMS_DIR, `res-${id}.json`))) {
+      await ctx.answerCallbackQuery({ text: 'This request was already answered or expired.' }).catch(() => {})
+      await ctx.editMessageReplyMarkup().catch(() => {})
+      return
+    }
+    const kb = new InlineKeyboard().text('✅ allow', `tgcodex:allow:${id}`).text('❌ deny', `tgcodex:deny:${id}`)
+    await ctx.editMessageText(approvalDetails(req), { reply_markup: kb }).catch(() => {})
+    await ctx.answerCallbackQuery().catch(() => {})
+    return
+  }
   const m = data.match(/^tgcodex:(allow|deny):(.+)$/)
   if (!m) {
     // DIVE-9623 (port of DIVE-279): a tap on a button this bridge does not own

@@ -7,7 +7,7 @@ import {
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import {
-  CONTROL_OPS, ChannelDispatcher, DEVELOPER_INSTRUCTIONS, isEffortLevel, isModelId, ownerChatIds, parseOutboundMessage,
+  CONTROL_OPS, ChannelDispatcher, DEVELOPER_INSTRUCTIONS, GOAL_OPS, isEffortLevel, isModelId, isThreadId, ownerChatIds, parseOutboundMessage,
   type DispatchMessage, type DispatchRoute, type UsageSample,
 } from './dispatcher-core.ts'
 import { installLifecycle, recordLifecycle } from './lifecycle.ts'
@@ -504,6 +504,17 @@ function ingest(name: string): void {
   const modelVerb = msg?.control === 'set-model' || msg?.control === 'pick-model'
   if ((msg?.model !== undefined && !modelVerb) || (modelVerb && !isModelId(msg?.model))) {
     process.stderr.write(`codex-dispatcher: invalid model in ${name}\n`)
+    try { unlinkSync(full) } catch {}
+    return
+  }
+  // DIVE-10452: `goal` rides `goal` only (a known op, and `set` with its
+  // objective); `resumeThread` rides `resume-session` only, as a thread id.
+  if ((msg?.goal !== undefined && msg?.control !== 'goal')
+    || (msg?.control === 'goal' && (!GOAL_OPS.includes(msg?.goal?.op as any)
+      || (msg.goal!.objective !== undefined && typeof msg.goal!.objective !== 'string')))
+    || (msg?.resumeThread !== undefined && msg?.control !== 'resume-session')
+    || (msg?.control === 'resume-session' && !isThreadId(msg?.resumeThread))) {
+    process.stderr.write(`codex-dispatcher: invalid goal or resume in ${name}\n`)
     try { unlinkSync(full) } catch {}
     return
   }
