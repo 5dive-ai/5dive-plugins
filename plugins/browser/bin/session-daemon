@@ -1112,6 +1112,21 @@ async function downloadRequest(ctx, req, send, end) {
 // the viewer is not navigated away), all of them load at once, and each waits
 // only the settle the cold executor's readMode waits. No PNG: a read keeps the
 // document. A page that fails is named in its own entry; the others still land.
+// An empty document is looked at again every READ_EMPTY_POLL_STEP_MS, at most
+// READ_EMPTY_POLL_MS of looks, and stopped in time for the page bound (from t0) to
+// stay a backstop, not the exit. Both ways a read gets its page come through here:
+// iteration 1 looked again only in a tab of its own, and the read that hit report
+// 3016's case was handed the tab `serve` had just opened at that url (DIVE-10483).
+async function drawn(page, html, t0) {
+  const until = t0 + READ_PAGE_MS - 3000;
+  for (let n = Math.floor(READ_EMPTY_POLL_MS / READ_EMPTY_POLL_STEP_MS);
+    n > 0 && emptyDocument(html) && Date.now() + READ_EMPTY_POLL_STEP_MS <= until; n--) {
+    await page.waitForTimeout(READ_EMPTY_POLL_STEP_MS);
+    html = await page.content();
+  }
+  return html;
+}
+
 async function readRequest(ctx, req, send, end) {
   const urls = Array.isArray(req.urls) ? req.urls : [];
   if (!urls.length || urls.length > 5 || !urls.every((u) => typeof u === 'string' && /^https?:\/\//.test(u))) {
@@ -1129,7 +1144,10 @@ async function readRequest(ctx, req, send, end) {
     try {
       return await within(READ_PAGE_MS, (async () => {
         if (shown && (inPopup(shown, url) || isOn(shown, url))) {
-          return { url, ok: true, html: await shown.content(), shown: true };
+          // The tab already on the url is often the one `serve` just opened there
+          // (box report 3016: the read that started the browser asked for the very
+          // page it was opened at), so it is looked at again while empty, too.
+          return { url, ok: true, html: await drawn(shown, await shown.content(), t0), shown: true };
         }
         page = scratch(popup.mine(await ctx.newPage()));
         page.setDefaultTimeout(Number(process.env.FIVEDIVE_BROWSER_STEP_TIMEOUT || STEP_TIMEOUT));
@@ -1146,17 +1164,7 @@ async function readRequest(ctx, req, send, end) {
         }
         const inter = await aria.waitInterstitial(page, { timeoutMs: Math.min(READ_PAGE_MS / 2, 20000) });
         await aria.settleQuiet(page, settle, watch);
-        let html = await page.content();
-        if (emptyDocument(html)) {
-          // Counted in looks, and stopped in time for the page bound below to stay
-          // a backstop, not the exit.
-          const until = t0 + READ_PAGE_MS - 3000;
-          for (let n = Math.floor(READ_EMPTY_POLL_MS / READ_EMPTY_POLL_STEP_MS);
-            n > 0 && emptyDocument(html) && Date.now() + READ_EMPTY_POLL_STEP_MS <= until; n--) {
-            await page.waitForTimeout(READ_EMPTY_POLL_STEP_MS);
-            html = await page.content();
-          }
-        }
+        const html = await drawn(page, await page.content(), t0);
         return { url, ok: true, html, ...(inter ? { interstitial: inter } : {}) };
       })(), `the page did not finish loading within ${Math.round(READ_PAGE_MS / 1000)} s; nothing of it was read`);
     } catch (e) {
