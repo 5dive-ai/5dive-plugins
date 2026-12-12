@@ -134,6 +134,7 @@ import { TAP_STRINGS, tapLang, liteStatusText, liteDuration } from './hooks/lib/
 import { onDemoAccount, readDemoKey, claimDemoNotice, releaseDemoNotice, rearmDemoNotice, pruneDemoStamps, demoNoticeText, demoNoticeButtons, demoNoticeMarkup, demoAccountUrl } from './hooks/lib/demo-key.ts'
 import { fetchPhoto, type PhotoFetched } from './photofetch.ts'
 import { loginNoLinkText } from './loginfail.ts' // DIVE-10411
+import { clearLoginConfirm, confirmLoginAfterRestart, writeLoginConfirm } from './loginconfirm.ts' // DIVE-10412
 
 // Plugin version is sourced from .claude-plugin/plugin.json — the same
 // manifest the Claude Code plugin system reads, so /status can never
@@ -3934,7 +3935,10 @@ async function reportLoginTerminal(sid: string, chatId: string, s: AuthState | n
 // background after we've DM'd the url, then report. claude takes the code-capture
 // path instead and never runs this.
 async function watchSelfPollLogin(sid: string, chatId: string, deadline: number): Promise<void> {
+  // DIVE-10412: the CLI restarts this agent when the new login lands; the next boot reports it.
+  writeLoginConfirm(STATE_DIR, { chatId, sessionId: sid, ts: Date.now(), until: deadline })
   const s = await pollAuthUntil(sid, () => false, deadline)
+  clearLoginConfirm(STATE_DIR, sid)
   await reportLoginTerminal(sid, chatId, s)
 }
 
@@ -5544,6 +5548,8 @@ const firstReplier = makeFirstReplier({
   log: line => process.stderr.write(line + '\n'),
 })
 let firstReplyTimer: ReturnType<typeof setInterval> | undefined
+// DIVE-10412: onStart re-runs after a poll restart; the /login boot check runs once.
+let loginConfirmChecked = false
 
 // DIVE-5993: a Claude Team/Enterprise org with channels off (or an org allowlist
 // without this plugin) drops every inbound unheard; the owner is told, once, what
@@ -7814,13 +7820,19 @@ async function handleInbound(
       }
       armedLogins.delete(String(from.id))
       await ctx.reply('🔐 Submitting…').catch(() => {})
+      // DIVE-10412: the CLI restarts this agent's unit the moment the token lands,
+      // which kills this handler before it can say so. The marker lets the next
+      // boot say it instead (loginconfirm.ts); every ending below clears it.
+      writeLoginConfirm(STATE_DIR, { chatId: chat_id, sessionId: armed.sessionId, ts: Date.now() })
       const sub = await authSubmit(armed.sessionId, code)
       if (sub?.error) {
+        clearLoginConfirm(STATE_DIR, armed.sessionId)
         await ctx.reply(`⚠️ ${sub.error} — tap /login to try again.`).catch(() => {})
         return
       }
       const fin = await pollAuthUntil(armed.sessionId, () => false, Date.now() + 60 * 60 * 1000)
       const authedOk = fin?.state === 'ok'
+      clearLoginConfirm(STATE_DIR, armed.sessionId) // this process reports it: never two ✅
       await reportLoginTerminal(armed.sessionId, chat_id, fin, { restarting: authedOk })
       // Apply the new creds: claude reads auth only at boot, and a fresh login can
       // revoke the live session's prior token — so restart to come back live on the
@@ -8021,6 +8033,15 @@ if (SEND_ONLY) {
           recordGroupPrivacy(info.can_read_all_group_messages)
           // DIVE-5411: a freshly wired bot says hello without waiting for /start.
           setTimeout(() => { void bootGreet().catch(err => process.stderr.write(`telegram channel: boot greeting failed: ${err}\n`)) }, BOOT_GREET_DELAY_MS).unref?.()
+          // DIVE-10412: a /login the sign-in restart cut off is finished and reported here.
+          if (!loginConfirmChecked) {
+            loginConfirmChecked = true
+            void confirmLoginAfterRestart(STATE_DIR, {
+              poll: (sid, deadline) => pollAuthUntil(sid, () => false, deadline),
+              send: (chatId, text) => bot.api.sendMessage(chatId, text).catch(() => {}),
+              cancel: sid => authCancel(sid),
+            }).catch(err => process.stderr.write(`telegram channel: login confirm failed: ${err}\n`))
+          }
           // DIVE-5874: a first-job result that lands while the owner already has the
           // bot open goes out unasked. A stat per beat while nothing waits.
           firstReplyTimer ??= setInterval(() => {

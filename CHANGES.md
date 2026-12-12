@@ -1,5 +1,13 @@
 ## Unreleased
 
+### Fixed — telegram 0.5.160, telegram-codex 0.5.69, telegram-grok 0.5.43, telegram-agy 0.5.43, telegram-opencode 0.5.21: after /login, the owner hears it worked (DIVE-10412)
+
+- lodar, 2026-12-12, /login on a self-hosted box: "stuck on Submitting… not showing it was successful" — "but it worked". `5dive agent auth poll` writes state ok and then restarts the agent's own unit to load the new token. Since DIVE-10411 that poll runs as a child of the bridge, inside that unit, so the restart killed the bridge before the poll returned ok, and the ✅ line was never sent.
+- New `loginconfirm.ts`: a marker (chat, sign-in session, time; never the code) is written before the code is submitted. On boot, a marker under 10 minutes old is polled once to its end and reported: "✅ Signed in — your agent is back on the new login.", or the failure reason. An older marker is dropped silently. Works with every CLI version, so self-hosted boxes need only the plugin update.
+- The forks' device-code /login (and the base's self-poll path) had the same cut-off: the CLI restarts on the new credential file there too. Their marker carries the session's own end (`until`, capped at one hour) so the approval wait is covered. Shared `loginconfirm.ts` is byte-identical in all five bridges and on the generator's copy list; the codex package lists it.
+- No double ✅: the in-process ending (a CLI that does not restart us) clears the marker before it reports; a submit error clears it too. The boot check runs once per process, and a newer /login's marker is never taken by an older one.
+- `test/dive10412-login-confirm.test.ts`: 23 arms (fresh marker → exactly one ✅ and the marker gone; stale and future markers dropped unpolled; error reason; no answer stays silent; timeout cancels; a newer /login survives; server.ts writes before submit, clears on both endings, checks from onStart; each fork carries the same module, marks before its wait, clears before its report and checks once from onStart). Mutations: boot check off, in-process clear removed, age check off, a fork's clear removed — each red. `dive10411-auth-sudo-first` now counts five sudo-first sign-in calls per fork (the boot-time cancel).
+
 ### Fixed — telegram 0.5.159, telegram-codex 0.5.68, telegram-grok 0.5.42, telegram-agy 0.5.42, telegram-opencode 0.5.20: /login says why the sign-in link never came (DIVE-10411)
 
 - lodar, 2026-12-11, /login on a self-hosted box: "Login didn't produce an auth link in time". The auth session had already ended in `error`, and `5dive agent auth poll` carried the reason (the login screen's last lines, or "login process exited before printing an OAuth URL"), but every bridge dropped it and printed the timeout line.
