@@ -12,7 +12,7 @@
     "timeoutKey": "MCP tool timeout",
     "pkgScope": "@5dive/telegram-agy-mcp"
   },
-  "version": "0.5.42",
+  "version": "0.5.43",
   "manifest": "root",
   "manifestKeyword": "gemini",
   "blocks": [

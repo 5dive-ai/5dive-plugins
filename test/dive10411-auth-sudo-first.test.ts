@@ -81,7 +81,7 @@ describe('every bridge sends the sign-in verbs sudo-first', () => {
     test(`${p}: no 'agent auth' call goes through the unprivileged-first run5dive`, () => {
       const s = read(p)
       expect(s).not.toMatch(/run5dive\(\['agent', 'auth'/)
-      expect((s.match(/run5diveSudoFirst\(\['agent', 'auth'/g) ?? []).length).toBe(4)
+      expect((s.match(/run5diveSudoFirst\(\['agent', 'auth'/g) ?? []).length).toBe(5) // DIVE-10412 adds the boot-time cancel of a timed-out sign-in
       const fn = s.slice(s.indexOf('function run5diveSudoFirst('))
       // sudo is tried before the bare binary, and the bare binary only after a denial
       expect(fn.indexOf("cp.execFile('sudo'")).toBeLessThan(fn.indexOf('SUDO_DENIED_5DIVE = true'))

@@ -45,6 +45,9 @@ import { writePending, previewOf, pendingNotice } from './pending-inbound.ts'
 import { PLAN_ON, planUsedUp, planUsedUpText, claimPlanNotice, clearPlanNotice, optInBoxShowing, optOutSelected } from './plan-limit.ts'
 import { replyTooLong } from './replycap.ts'
 import { loginNoLinkText } from './loginfail.ts' // DIVE-10411
+import { clearLoginConfirm, confirmLoginAfterRestart, writeLoginConfirm } from './loginconfirm.ts' // DIVE-10412
+// DIVE-10412: onStart re-runs after a poll restart; the /login boot check runs once.
+let loginConfirmChecked = false
 import {
   siblingYounger, writeHandoffRequest, readHandoffRequest, clearHandoffRequest,
   writeHandoffQueue, takeHandoffQueue,
@@ -1583,7 +1586,12 @@ async function handleSlashCommand(ctx: Context, text: string): Promise<boolean> 
         // falsely report ok while the agent stays dead/on-old-creds. Restart reloads
         // creds AND re-enters the listen loop (mirrors the /model self-restart,
         // DIVE-380). Only on success; failure/timeout leaves the session untouched.
-        void pollAuthUntilFork(sid, () => false, Date.now() + 3600_000).then(async fin => {
+        // DIVE-10412: the CLI restarts this agent when the new login lands, killing this
+        // poll before it reports; the marker lets the next boot say it instead.
+        const loginUntil = Date.now() + 3600_000
+        writeLoginConfirm(STATE_DIR, { chatId: chat_id, sessionId: sid, ts: Date.now(), until: loginUntil })
+        void pollAuthUntilFork(sid, () => false, loginUntil).then(async fin => {
+          clearLoginConfirm(STATE_DIR, sid) // this process reports it: never two ✅
           await reportLoginFork(sid, chat_id, fin, { restarting: fin?.state === 'ok' })
           if (fin?.state === 'ok') await restartAgent(agentName())
         })
@@ -3582,6 +3590,15 @@ if (SEND_ONLY) {
           // explicitly to what we handle.
           allowed_updates: ['message', 'callback_query'],
           onStart: info => {
+            // DIVE-10412: a /login the sign-in restart cut off is finished and reported here.
+            if (!loginConfirmChecked) {
+              loginConfirmChecked = true
+              void confirmLoginAfterRestart(STATE_DIR, {
+                poll: (sid, deadline) => pollAuthUntilFork(sid, () => false, deadline),
+                send: (chatId, text) => bot.api.sendMessage(chatId, text).catch(() => {}),
+                cancel: sid => run5diveSudoFirst(['agent', 'auth', 'cancel', sid, '--json'], 5000),
+              }).catch(err => process.stderr.write(`login confirm failed: ${err}\n`))
+            }
             attempt = 0
             botUsername = info.username
             process.stderr.write(`telegram-agy: polling as @${info.username}\n`)
