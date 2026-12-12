@@ -258,6 +258,36 @@ const FAILED_SETTLE_MS = aria.FAILED_SETTLE_MS;
 // read (DIVE-7680): it has loaded its first document already, so a short settle.
 const POPUP_REREAD_SETTLE_MS = Number(process.env.FIVEDIVE_BROWSER_POPUP_REREAD_SETTLE_MS) || 300;
 const READ_PAGE_MS = Number(process.env.FIVEDIVE_BROWSER_READ_PAGE_MS || 40000);
+// A SLOW PAGE IS READ AS FAR AS IT GOT (DIVE-10483). A page whose DOMContentLoaded
+// came after the goto's timeout used to come back {ok:false} with nothing, and the
+// caller exited 69 "unavailable" (box report 3016: an Angular archive whose 12.6 MB
+// deferred bundle took longer than 30 s in the served browser). The goto now gives
+// up with room left inside READ_PAGE_MS, and what the tab holds then is the answer,
+// marked partial; the caller says NOT READY (76). Never ok:false with a page there.
+const READ_GOTO_MS = Math.max(1000, Math.min(STEP_TIMEOUT, READ_PAGE_MS - 8000));
+// A PAGE STILL DRAWING IS WAITED FOR (DIVE-10483). A read that met a browser that
+// had just started captured an Angular app's <body></body> at the settle; a re-read
+// a minute later had the text. After the settle, an EMPTY document (no text, nothing
+// to act on: the same test as bin/browser's _empty_capture) is looked at again every
+// READ_EMPTY_POLL_STEP_MS, up to READ_EMPTY_POLL_MS. Still empty after that is NOT
+// READY, as it was.
+const READ_EMPTY_POLL_MS = Number(process.env.FIVEDIVE_BROWSER_READ_EMPTY_POLL_MS || Math.min(10000, READ_PAGE_MS / 2));
+const READ_EMPTY_POLL_STEP_MS = Math.max(50, Number(process.env.FIVEDIVE_BROWSER_READ_EMPTY_POLL_STEP_MS || 500));
+// Playwright's own error text carries terminal colour codes and a call log; the
+// agent gets one plain line.
+const plainError = (m) => String(m || '').replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').split('\n')[0].trim();
+const isTimeout = (e) => !!e && (e.name === 'TimeoutError' || /Timeout \d+ms exceeded/.test(String(e.message)));
+// bin/browser's _EMPTY_TEXT_JS and _empty_capture's tag count, on the html string.
+function emptyDocument(html) {
+  let s = String(html || '');
+  if (/<(a|button|input|select|textarea)[\s>]/i.test(s.replace(/<head[\s>][\s\S]*?<\/head\s*>/gi, ' '))) return false;
+  s = s.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<head[\s>][\s\S]*?<\/head\s*>/gi, ' ');
+  for (const tag of ['script', 'style', 'svg', 'noscript', 'template', 'title']) {
+    s = s.replace(new RegExp('<' + tag + '\\b[\\s\\S]*?</' + tag + '\\s*>', 'gi'), ' ');
+  }
+  s = s.replace(/<[^>]*>/g, ' ').replace(/&(nbsp|amp|lt|gt|quot|apos|#160|#xa0);/gi, ' ');
+  return !/[\p{L}\p{N}]/u.test(s);
+}
 const within = (ms, p, what) => {
   let timer;
   return Promise.race([p, new Promise((_, no) => { timer = setTimeout(() => no(new Error(what)), ms); })])
@@ -1095,6 +1125,7 @@ async function readRequest(ctx, req, send, end) {
   try { shown = await pageFor(ctx, urls[0], { read: true }); } catch (e) { shown = null; }
   const pages = await Promise.all(urls.map(async (url) => {
     let page;
+    const t0 = Date.now();
     try {
       return await within(READ_PAGE_MS, (async () => {
         if (shown && (inPopup(shown, url) || isOn(shown, url))) {
@@ -1104,14 +1135,32 @@ async function readRequest(ctx, req, send, end) {
         page.setDefaultTimeout(Number(process.env.FIVEDIVE_BROWSER_STEP_TIMEOUT || STEP_TIMEOUT));
         // The default settle ends when this tab is quiet (DIVE-6778); a --wait is waited in full.
         const watch = !Number(req.wait) && typeof page.context === 'function' ? aria.requestWatch(page) : null;
-        await page.goto(url, { waitUntil: 'domcontentloaded' });
+        try {
+          await page.goto(url, { waitUntil: 'domcontentloaded', timeout: READ_GOTO_MS });
+        } catch (e) {
+          if (!isTimeout(e)) throw e;
+          // What loaded by then is the answer (DIVE-10483), not an error.
+          const html = await page.content();
+          return { url, ok: true, html, partial: true,
+            note: `${url} had not finished loading after ${Math.round(READ_GOTO_MS / 1000)} s; this is what had loaded by then` };
+        }
         const inter = await aria.waitInterstitial(page, { timeoutMs: Math.min(READ_PAGE_MS / 2, 20000) });
         await aria.settleQuiet(page, settle, watch);
-        const html = await page.content();
+        let html = await page.content();
+        if (emptyDocument(html)) {
+          // Counted in looks, and stopped in time for the page bound below to stay
+          // a backstop, not the exit.
+          const until = t0 + READ_PAGE_MS - 3000;
+          for (let n = Math.floor(READ_EMPTY_POLL_MS / READ_EMPTY_POLL_STEP_MS);
+            n > 0 && emptyDocument(html) && Date.now() + READ_EMPTY_POLL_STEP_MS <= until; n--) {
+            await page.waitForTimeout(READ_EMPTY_POLL_STEP_MS);
+            html = await page.content();
+          }
+        }
         return { url, ok: true, html, ...(inter ? { interstitial: inter } : {}) };
       })(), `the page did not finish loading within ${Math.round(READ_PAGE_MS / 1000)} s; nothing of it was read`);
     } catch (e) {
-      return { url, ok: false, error: e.message };
+      return { url, ok: false, error: plainError(e.message) };
     } finally {
       // Not awaited: closing a tab whose script never yields can hang too.
       try { if (page) page.close().catch(() => { /* the tab is going anyway */ }); } catch (e) { /* same */ }
@@ -1393,6 +1442,7 @@ async function planRequest(ctx, req, send, end) {
   // expensive direction is claiming nothing ran when something did — that is the
   // blind retry that double-posts.
   let stepsRun = 0, signedIn = false, needsOwner = null, retry = null, at = -1, lastOp = null;
+  const typedOk = [];   // DIVE-10009: steps that typed into a field that is no password
   const stepMs = stepLimit(req);
   let page;
   // The act's own URL picks the window (DIVE-6392): the popup an earlier act left
@@ -1501,6 +1551,8 @@ async function planRequest(ctx, req, send, end) {
       // no other (the page may have moved since the act began). Checked here,
       // not on the case lines, which older harnesses match byte for byte.
       if (s.op === 'fill' || s.op === 'type') savedHostCheck(page, s);
+      // DIVE-10009: a field typed into that is no password, by step, for the owner's ask.
+      if ((s.op === 'fill' || s.op === 'type') && !s.saved && req.guard && !req.approved && await aria.plainField(page, sel)) typedOk.push(i + 1);
       // DIVE-8241: a tab a saved value went into is one no page script reads.
       if ((s.op === 'fill' || s.op === 'type') && s.host) point.markSaved(page);
       // DIVE-7237: an act's upload carries the file's bytes, read by the caller
@@ -1580,7 +1632,7 @@ async function planRequest(ctx, req, send, end) {
     await sendDownloads(dl, send);
     return end(E_FAILED);
   }
-  if (needsOwner) send({ t: 'err', msg: aria.NEEDS_OWNER_PREFIX.trim() + ' ' + JSON.stringify(needsOwner) });
+  if (needsOwner) send({ t: 'err', msg: aria.NEEDS_OWNER_PREFIX.trim() + ' ' + JSON.stringify({ ...needsOwner, typed_ok: typedOk }) });
   page = await front.sync(lastOp, quiet);
   // A click whose page went quiet inside the popup wait has settled already.
   await sendReport(page, req, send, { watch, settled: front.settled });

@@ -780,7 +780,14 @@ because its one re-read came before the toast.
   advance while a request is pending, so on a page that long-polls it never runs out. Chrome is
   now told to stop loading at `FIVEDIVE_BROWSER_READ_CAP_MS` (default 30000) real milliseconds and
   dump what it has, and that capture is `partial: true`. A Chrome that does not stop is killed a
-  few seconds later and `read` exits 76 with nothing written, rather than hanging.
+  few seconds later and `read` exits 76 with nothing written, rather than hanging. A served
+  browser reads in a tab of its own: a page whose DOMContentLoaded has not come at the step
+  timeout (30 s) is read as it stands, `partial: true`, exit 76, never 69 with nothing
+  (DIVE-10483). A page still blank after the settle (no text, nothing to act on) is looked at
+  again every `FIVEDIVE_BROWSER_READ_EMPTY_POLL_STEP_MS` (500) for up to
+  `FIVEDIVE_BROWSER_READ_EMPTY_POLL_MS` (10000) before it counts as empty, so an app a browser
+  that just started is still drawing is waited for. A read that fails leaves no empty artifacts
+  directory behind.
 - **`--expect` is re-read for a window.** After the last step, `act` reads the page again until
   `--expect` matches or `--expect-wait` ms pass (default 5000, `FIVEDIVE_BROWSER_EXPECT_WAIT_MS`),
   against the text a person sees, toasts and `aria-live` regions included, plus the title and the

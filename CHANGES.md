@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed — browser 1.109.2 mirror: a slow page is read as far as it got, and a page still drawing is waited for (DIVE-10483)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser#213 (1.109.2); it also carries 1.104.0 to 1.109.1, which this copy had not taken yet. On a served browser, a page whose DOMContentLoaded came after the 30 s goto timeout exited 69 with nothing (box report 3016); it now comes back with what had loaded, `partial: true`, exit 76. A page still blank after the settle is looked at again every 500 ms for up to 10 s. A failed read leaves no empty artifacts directory, and the browser's reason is one plain line.
+
 ### Fixed — telegram 0.5.160, telegram-codex 0.5.69, telegram-grok 0.5.43, telegram-agy 0.5.43, telegram-opencode 0.5.21: after /login, the owner hears it worked (DIVE-10412)
 
 - lodar, 2026-12-12, /login on a self-hosted box: "stuck on Submitting… not showing it was successful" — "but it worked". `5dive agent auth poll` writes state ok and then restarts the agent's own unit to load the new token. Since DIVE-10411 that poll runs as a child of the bridge, inside that unit, so the restart killed the bridge before the poll returned ok, and the ✅ line was never sent.

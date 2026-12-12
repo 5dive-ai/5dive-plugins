@@ -9,6 +9,12 @@ back as evidence. On a site with no adapter it proceeds otherwise, and says that
 confirmed the login. If you hit the sign-in refusal on a page that must be the owner's account,
 switch to the `connect-site` skill. Never type the owner's password yourself, and never try to
 get past a CAPTCHA or other challenge.
+**Look in the Vault before you ask the owner (DIVE-9792).** `connect-request` and `login-ask` read
+it first. A login saved for the site (bound to it, or unbound and named for it) means nothing is
+sent: the verb exits 69 and prints the `5dive browser act <sign-in page>` to run with
+`"saved":"<name>.login"` / `.password` (and `.2fa` when saved). Sign in with that. Only if the
+site refuses it (a changed password), ask with the same verb plus `--saved-failed`. A robot check
+(`--challenge`) is not a login and is always sent.
 **Claude in Chrome, only when the stop names it.** If this agent has Claude in Chrome connected
 (opt-in, `5dive browser claude status`), the sign-in stop starts with "This agent has Claude in
 Chrome". Then, and only then, finish that one sign-in step with your Claude in Chrome tools and come

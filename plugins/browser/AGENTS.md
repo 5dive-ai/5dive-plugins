@@ -307,7 +307,9 @@ Only *not honoured* (a served browser running an old daemon) asks for a restart
 (`serve <site> --stop`, then `serve <site>`). `did not appear within <ms>` is a timeout, and *was
 not answered* is a capture with no verdict on `--wait-for`; restarting changes neither.
 `read` stops at 30 s of real time on a page that never goes quiet and marks what it got
-`partial: true`.
+`partial: true`. On a served browser, a page still loading at 30 s comes back as what had loaded,
+`partial: true` and exit 76, never 69 with nothing; a page that is still blank after the settle
+is looked at again for up to 10 s before it counts as empty.
 
 ## Input mode: sites that refuse an automated browser (tiktok.com)
 
