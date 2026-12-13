@@ -29,6 +29,16 @@ const { visibleText, visibleMarkup, visibleInputs, attrsOf } = require('./google
 const CHALLENGE_TITLE = /(captcha|prove your humanity|are you a robot|just a moment|verify you are human|attention required|security check|performing security verification)/i;
 // Phrases only a check itself says, never a product page describing its features.
 const CHALLENGE_TEXT = /\b(verify you are (?:a )?human|i'?m not a robot|prove your humanity|unusual traffic from your|checking (?:if the site connection is secure|your browser)|performing security verification|complete the security check)\b/;
+// CYRILLIC CHECK WORDS (DIVE-9927). A Cyrillic-script archive site's own point-click captcha
+// ("Проверка безопасности", an image named «Капча», «Подтвердите, что вы
+// человек») read as no check, so connect-request --challenge refused to send
+// its owner anything. JS \b is ASCII-only even with the u flag, so a Cyrillic
+// word edge is (?<!\p{L}) / (?!\p{L}). visibleText() is already lowercased,
+// and toLowerCase folds Cyrillic. "капч" takes its case endings (капчу, капчи).
+const CHALLENGE_TITLE_RU = /(?<!\p{L})(капч[\p{L}]{0,3}|проверка безопасности|подтвердите,? что вы (?:человек|не робот)|я не робот|вы не робот)(?!\p{L})/iu;
+// Text: phrases only a check itself says, as in CHALLENGE_TEXT. Not "капча"
+// alone: an article that mentions captchas is not a check page.
+const CHALLENGE_TEXT_RU = /(?<!\p{L})(подтвердите,? что вы (?:человек|не робот)|я не робот|вы не робот|введите (?:символы|код|текст|цифры) с (?:картинки|изображения)|выберите символы по порядку)(?!\p{L})/u;
 const CHALLENGE_PATH = /(\/checkpoint\/challenge|two-factor|verify-your-identity|\/2fa\b|\/mfa\b|\/otp\b)/i;
 // Not cf-turnstile: that is a container the SITE names, and tally.so/signup
 // renders one 0 px high with its token already filled (measured 2026-10-14).
@@ -47,6 +57,24 @@ function pathOf(url) { try { return new URL(url).pathname; } catch (e) { return 
 
 // An element a person could see that is a robot check: the widget's own
 // markup (not marked invisible), or its frame.
+// A SITE'S OWN IMAGE CAPTCHA (DIVE-9927): a visible <img> named a captcha by
+// its alt, title, id, class or src (kcaptcha, captcha.php, «Капча»), on a page
+// with something to answer it in (an input or a button). Not recaptcha/hcaptcha:
+// the letter before "captcha" keeps their logos and badges out; their widgets
+// are judged above by frame and class.
+const CAPTCHA_IMG = /(?<![a-z])k?captcha|(?<!\p{L})капч/iu;
+function captchaImage(markup) {
+  const re = /<img\b(?:"[^"]*"|'[^']*'|[^'">])*>/gi; let m;
+  while ((m = re.exec(markup))) {
+    const a = attrsOf(m[0]);
+    if (/invisible/i.test(a.class || '')) continue;
+    const hit = ['alt', 'title', 'id', 'class', 'src'].find((k) => CAPTCHA_IMG.test(a[k] || ''));
+    if (!hit) continue;
+    if (!/<(input|button|textarea)\b|\brole=["']?(checkbox|button)\b/i.test(markup)) return '';
+    return hit === 'alt' || hit === 'title' ? `a captcha image ("${String(a[hit]).slice(0, 60)}")` : 'a captcha image';
+  }
+  return '';
+}
 function robotWidget(markup) {
   const re = /<([a-z][a-z0-9-]*)\b(?:"[^"]*"|'[^']*'|[^'">])*>/gi; let m;
   while ((m = re.exec(markup))) {
@@ -64,7 +92,7 @@ function robotWidget(markup) {
     if (WIDGET_ID.test(a.id || '')) return `#${a.id}`;
     if (tag === 'form' && CHALLENGE_PATH.test(a.action || '')) return `a form posting to ${a.action}`;
   }
-  return '';
+  return captchaImage(markup);
 }
 
 // challenge(html, url) -> { challenge: bool, kind, why }
@@ -73,16 +101,19 @@ function robotWidget(markup) {
 //   the owner's gate turns one back into a stop (see verify below).
 function challenge(html, url) {
   const t = title(html);
-  if (CHALLENGE_TITLE.test(t)) return { challenge: true, kind: 'robot', why: `the page title is "${t.slice(0, 80)}"` };
+  if (CHALLENGE_TITLE.test(t) || CHALLENGE_TITLE_RU.test(t)) return { challenge: true, kind: 'robot', why: `the page title is "${t.slice(0, 80)}"` };
   const p = pathOf(url || '');
   if (p && CHALLENGE_PATH.test(p)) return { challenge: true, kind: 'code', why: `the page is at ${p}` };
   const markup = visibleMarkup(html);
   const w = robotWidget(markup);
   if (w) return { challenge: true, kind: /^a form posting to /.test(w) ? 'code' : 'robot', why: `the page shows ${w}` };
   if (visibleInputs(markup, CODE_INPUT).length) return { challenge: true, kind: 'code', why: 'the page asks for a one-time code' };
-  const m = visibleText(html).match(CHALLENGE_TEXT);
+  const vt = visibleText(html);
+  const m = vt.match(CHALLENGE_TEXT) || vt.match(CHALLENGE_TEXT_RU);
   if (m) return { challenge: true, kind: 'robot', why: `the page says "${m[0]}"` };
-  return { challenge: false, why: 'the marker matched only text a person does not see (script data, a hidden or invisible element)' };
+  // Not "the marker matched only hidden text": ask() calls this with no marker
+  // at all, and the agent was told about hidden text that was not there.
+  return { challenge: false, why: 'nothing a person can see on it is a robot check, a check title, a captcha image or a code box (text in script data or a hidden element does not count)' };
 }
 
 // A TURNSTILE STILL WAITING FOR ITS ANSWER (DIVE-9188). challenge() leaves

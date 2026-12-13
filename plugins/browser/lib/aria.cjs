@@ -896,17 +896,91 @@ async function typeKeys(page, sel, value, delayMs, { timeoutMs = 30000 } = {}) {
 // takes nothing, and the act that leaves it still stops.
 // The verbs that FINISH a checkout charge, so Complete/Confirm/Finish/Submit
 // (your) checkout stay pay; only the bare way to the page left the class.
+//
+// A PAGE READ IS NOT A POST (DIVE-10009, box report 2201). `publish` matched its
+// word anywhere in a label, so a shipping radio "Japan Post (EMS, AVIA, Surface)",
+// a search form's "Submit" and Instagram's nav link "Post" stopped as posts, and
+// a link "Send us an email" as a send. Now:
+//   - `post` is publish only as the label's LEADING verb ("Post", "Post now"; a
+//     ref's name and the live text are read as two labels, " | " between them),
+//     never inside a name;
+//   - a control that only goes somewhere or picks something (a link with a real
+//     href, a tab, a radio, an option: <ctl>.kind from _controlIn) is never
+//     publish or send — pay and delete still read it;
+//   - "Submit" in a form that only reads (method="get", or role=search) is not
+//     publish. A form with no method is NOT taken as GET: a script posts most of them.
 const RISK = [
   ['pay', /\b(buy|buy now|purchase|place (your |my )?order|order now|(complete|confirm|finish|submit) (your |my )?(checkout|order|purchase|payment)|pay( now)?|subscribe|donate|book now|start (free )?trial|upgrade( now)?)\b/i],
-  ['publish', /\b(post|publish|tweet|reply|repost|retweet|share|comment|submit|save and publish|go live)\b/i],
+  ['publish', /\b(publish|tweet|reply|repost|retweet|share|comment|submit|save and publish|go live)\b/i],
   ['send', /\b(send|send now|send message|send email)\b/i],
   ['delete', /\b(delete|remove|discard|erase|trash|destroy|deactivate|close (my )?account|unsubscribe|empty trash)\b/i],
 ];
-function classifyLabel(label) {
+const POST_LEAD = /^post\b/i;
+const GOES_KINDS = /^(link|tab|radio|option)$/;
+function classifyLabel(label, ctl) {
   const l = String(label || '').replace(/\s+/g, ' ').trim();
   if (!l) return null;
-  for (const [cls, re] of RISK) if (re.test(l)) return cls;
+  const c = (ctl && typeof ctl === 'object') ? ctl : {};
+  const goes = GOES_KINDS.test(String(c.kind || ''));
+  for (const [cls, re] of RISK) {
+    if (goes && (cls === 'publish' || cls === 'send')) continue;
+    if (cls === 'publish') {
+      if (re.test(c.readForm ? l.replace(/\bsubmit\b/gi, ' ') : l)) return cls;
+      if (l.split(' | ').some((p) => POST_LEAD.test(p.trim()))) return cls;
+      continue;
+    }
+    if (re.test(l)) return cls;
+  }
   return null;
+}
+// What kind of control a step acts on, for classifyLabel (DIVE-10009). In the
+// page, like _labelIn: { kind: 'link'|'tab'|'radio'|'option'|'', readForm }.
+// A link is an <a> with a real href (not "#", not javascript:) and no role that
+// makes it a button; a <label> for a radio is the radio. For a press, readForm is
+// the form the Enter submits.
+function _controlIn(arg) {
+  var el = null;
+  try { el = arg.sel ? document.querySelector(arg.sel) : null; } catch (e) { el = null; }
+  if (!el && arg.op === 'press') el = document.activeElement || null;
+  if (!el) return {};
+  function attr(n, k) { return String((n && n.getAttribute && n.getAttribute(k)) || '').trim().toLowerCase(); }
+  function tag(n) { return String((n && n.tagName) || '').toLowerCase(); }
+  function isRadio(n) { return tag(n) === 'input' && attr(n, 'type') === 'radio'; }
+  var role = attr(el, 'role'), kind = '';
+  if (role === 'tab' || role === 'radio' || role === 'option') kind = role;
+  else if (role === 'menuitemradio') kind = 'radio';
+  else if (!role || role === 'link') {
+    if (tag(el) === 'option') kind = 'option';
+    else if (isRadio(el)) kind = 'radio';
+    else if (tag(el) === 'label' && isRadio(el.control)) kind = 'radio';
+    else if (tag(el) === 'a' && el.hasAttribute && el.hasAttribute('href')) {
+      var h = attr(el, 'href');
+      if (h && h.charAt(0) !== '#' && h.indexOf('javascript:') !== 0) kind = 'link';
+    }
+  }
+  var form = el.form || (el.closest && el.closest('form')) || null;
+  var readForm = !!(form && (attr(form, 'method') === 'get' || attr(form, 'role') === 'search'));
+  if (!readForm) { try { readForm = !!(el.closest && el.closest('[role=search],search')); } catch (e) { readForm = false; } }
+  return { kind: kind, readForm: readForm };
+}
+// WHAT THE AGENT TYPED, AND NEVER A PASSWORD (DIVE-10009). A stop whose page
+// showed nothing is asked with the text the act typed before it; a field that is
+// a password (or a card or one-time code, by its autocomplete) is left out. Read
+// before the fill, so the field is the one typed into. Unreadable is not plain.
+function _plainFieldIn(arg) {
+  var el = null;
+  try { el = arg.sel ? document.querySelector(arg.sel) : document.activeElement; } catch (e) { el = null; }
+  if (!el) return false;
+  var t = String((el.getAttribute && el.getAttribute('type')) || el.type || '').toLowerCase();
+  var ac = String((el.getAttribute && el.getAttribute('autocomplete')) || '').toLowerCase();
+  if (t === 'password' || t === 'hidden' || /password|one-time-code|cc-/.test(ac)) return false;
+  return true;
+}
+async function plainField(page, sel) {
+  try {
+    const { at, sel: inSel } = await frameFor(page, sel);
+    return (await at.evaluate(_plainFieldIn, { sel: inSel, plainOf: true })) === true;
+  } catch (e) { return false; }
 }
 // In the page. Kept tiny and free of closures: page.evaluate serialises it.
 function _labelIn(arg) {
@@ -1129,7 +1203,14 @@ async function stepRisk(page, step, sel) {
     const refSays = (refName && live && norm(refName) === norm(live)) ? ''
       : (refName && live && norm(refName).startsWith(norm(live) + ' ')) ? '' : refName;
     label = cutUnits([refSays, live].filter(Boolean).join(' | '), 200);
-    cls = classifyLabel(label);
+    // DIVE-10009: what the control is (a link, a tab, a radio, an option; a form
+    // that only reads). The snapshot's own role stands in when the page cannot say.
+    let ctl = {};
+    try { ctl = await at.evaluate(_controlIn, { sel: inSel, op: step.op, controlOf: true }); } catch (e) { ctl = {}; }
+    if (!ctl || typeof ctl !== 'object') ctl = {};
+    const refRole = isRef(step.selector) ? refBody(step.selector).split('>>').pop().trim().split('/')[0] : '';
+    if (!ctl.kind && /^(tab|radio|option)$/.test(refRole)) ctl = { ...ctl, kind: refRole };
+    cls = classifyLabel(label, ctl);
   }
   if (!cls) return null;
   let payload = {};
@@ -1890,7 +1971,7 @@ module.exports = { movedSince, INTERACTIVE, pageWalk, walk, snapshot, resolveRef
   isRef, render, REF_PREFIX,
   splitRef, frameList, frameFor, FRAME_PREFIX, ENTER_FRAME,
   typeDelay, typeRefusal, typeKeys, TYPE_DELAY_DEFAULT, TYPE_DELAY_MAX,
-  classifyLabel, stepRisk, approvalHolds, pageAfter, showExpect, _showIn, stepErrorText, NEEDS_OWNER_PREFIX, E_NEEDS_OWNER, OWNER_ALLOWED_PREFIX,
+  classifyLabel, _controlIn, _plainFieldIn, plainField, stepRisk, approvalHolds, pageAfter, showExpect, _showIn, stepErrorText, NEEDS_OWNER_PREFIX, E_NEEDS_OWNER, OWNER_ALLOWED_PREFIX,
   STEP_FAILED_PREFIX, failedStep,
   redirectWhy, checkLanding, E_REDIRECTED,
   _payloadIn, _labelIn, cleanText, cleanPayload, cutUnits,

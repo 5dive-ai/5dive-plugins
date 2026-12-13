@@ -11,6 +11,13 @@
 // it is sent back ONCE with the job's own words and a three-point check. A turn with no
 // page verb, a second stop (stop_hook_active), or FIVEDIVE_BROWSER_FINISH_CHECK=0 stops
 // as before. No network; it reads the session transcript's tail only.
+//
+// DIVE-10026: it fires only when the job's own words ask for something to check: a sort,
+// a filter or a ranking (the full check), or a value to report (the answer point only).
+// Browsing with neither (reading an archive catalogue, opening a page to look at it) used
+// to cost a round and sometimes a second message to the owner. English and Cyrillic words.
+// A job the hook cannot find (an unreadable prompt) still gets the full check.
+// FIVEDIVE_BROWSER_FINISH_CHECK=always restores the old rule: every page turn, full check.
 
 const fs = require('fs');
 
@@ -124,13 +131,55 @@ function scan(file) {
   } finally { fs.closeSync(fd); }
 }
 
+// Words that ask for a sort, a filter or a ranking. Each alternative starts at a word
+// boundary (any script: \b is ASCII-only in JS); ru ones are stems.
+const W = '(?<![\\p{L}\\p{N}])';
+const SORT_FILTER = new RegExp(W + '(' + [
+  'sort(s|ed|ing)?', 'order(ed)? by', 'rank(s|ed|ing)?', 'filter(s|ed|ing)?', 'refine', 'narrow (it |them |the \\w+ )?down',
+  'cheapest', 'cheaper', '(most|least) (expensive|popular|recent|reviewed|rated|viewed|relevant)', 'lowest', 'highest',
+  'newest', 'oldest', 'latest', 'earliest', 'nearest', 'closest', 'fastest', 'shortest', 'longest', 'largest',
+  'smallest', 'biggest', 'best[- ](rated|selling|sellers?)', 'top[- ]?(\\d+|rated|ten|five|three)', 'top', 'first \\d+',
+  'ascending', 'descending', 'nationwide', 'in stock', 'free shipping', 'within \\d', '(under|below|above|over) \\$?\\d',
+  '(less|more|fewer|cheaper) than', 'at (least|most)', 'no (more|less) than', 'between \\$?\\d', '\\d+(\\.\\d)?\\+?[- ]?stars?', 'most helpful', 'without', 'only', 'hide', 'best', '(first|second|third|last) \\p{L}+ (in|on|of) the',
+  'price range', 'per (acre|night|month|hour|person|unit|day)',
+  'отсортир', 'сортир', 'сортировк', 'упорядоч', 'по (цене|дате|рейтингу|убыванию|возрастанию|популярности|алфавиту|расстоянию|отзывам)',
+  'дешев', 'дешёв', 'дорож', 'дороже', 'подешевле', 'самы[йеаяхм]', 'лучш(ий|ая|ее|ие|их|ую)', 'новейш', 'ближайш',
+  'сначала (новые|старые|дешёвые|дешевые|дорогие)', 'фильтр', 'не (дороже|дешевле|более|менее|старше|позже|раньше)',
+  'в наличии', 'топ[- ]?\\d', 'первые \\d', 'рейтинг',
+].join('|') + ')', 'iu');
+
+// Words that ask for a value to report: the answer point alone.
+const VALUE = new RegExp(W + '(' + [
+  'how (many|much|long|far|old|often)', "what('s| is| are| was| were| does| do)", 'which (one|is|are|was|were)',
+  'tell me', 'report (the|back)', 'answer', 'price', 'cost', 'fees?', 'total', 'number of', 'count', 'rating',
+  'score', 'phone', 'address', 'hours', 'deadline', 'name of',
+  'сколько', 'какая (цена|стоимость|дата)', 'какой (номер|адрес|телефон|рейтинг)', 'цен[аыуе]', 'стоимост',
+  'номер телефона', 'адрес', 'часы работы', 'точн(ое|ую|ый|ая) (значение|число|дату|сумму|цену)',
+].join('|') + ')', 'iu');
+
+// What the job's words ask the check to cover: 'full' (a sort, filter or ranking),
+// 'value' (only a value to report), or '' (nothing to check: stay quiet).
+function wants(job) {
+  if (!job) return 'full';
+  if (SORT_FILTER.test(job)) return 'full';
+  if (VALUE.test(job)) return 'value';
+  return '';
+}
+
 function quote(job) {
   const one = job.replace(/\s+/g, ' ').trim();
   return one.length > JOB_MAX ? one.slice(0, JOB_MAX - 1) + '…' : one;
 }
 
-function reason(job) {
+function reason(job, kind) {
   const lead = job ? `The job was: "${quote(job)}"\n\n` : '';
+  if (kind === 'value') {
+    return 'Finish check (5dive browser), once before you stop.\n\n' + lead +
+      'If the job names a condition (a place, a date, a type, a range), make sure the page you answer from shows it. ' +
+      'End with the answer: the exact value the job asked for (the price, the name, the count), as the page shows it. ' +
+      'If it cannot be found, say why. Never end without it.\n\n' +
+      'Already answered? Then stop with your answer as it is. Do not send a message you already sent again.';
+  }
   return 'Finish check (5dive browser), once before you stop.\n\n' + lead +
     '1. List every condition the job names: each sort, filter, range, place, date, count, and the value to report.\n' +
     '2. For each sort or filter: is it set with the site\'s own control (the sort menu, the filter panel), and does the page show it NOW (the sort label, the filter chip, the URL)? ' +
@@ -143,15 +192,17 @@ function reason(job) {
 function check(input, env) {
   if (!input || typeof input !== 'object') return null;
   if (input.stop_hook_active) return null;
-  const off = String((env || {}).FIVEDIVE_BROWSER_FINISH_CHECK || '').toLowerCase();
-  if (off === '0' || off === 'off' || off === 'false' || off === 'no') return null;
+  const mode = String((env || {}).FIVEDIVE_BROWSER_FINISH_CHECK || '').toLowerCase();
+  if (mode === '0' || mode === 'off' || mode === 'false' || mode === 'no') return null;
   if (!input.transcript_path) return null;
   const { verbs, job } = scan(String(input.transcript_path));
   if (!verbs) return null;
-  return { decision: 'block', reason: reason(job) };
+  const kind = mode === 'always' ? 'full' : wants(job);
+  if (!kind) return null;
+  return { decision: 'block', reason: reason(job, kind) };
 }
 
-module.exports = { check, scan, reason, isPrompt, PAGE_VERB, CODEX_PAGE_VERB };
+module.exports = { check, scan, reason, wants, isPrompt, PAGE_VERB, CODEX_PAGE_VERB, SORT_FILTER, VALUE };
 
 if (require.main === module) {
   let buf = '';

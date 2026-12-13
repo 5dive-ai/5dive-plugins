@@ -401,7 +401,11 @@ usage() {
                                       #   reaches another seat's browser.
   5dive browser driver [--json]       # which browser on this box is open and who is using it now
                                       #   (an agent, a person, or nobody). Read-only.
-  5dive browser connect-request <site> [--reason=<why>]
+  5dive browser connect-request <site> [--reason=<why>] [--saved-failed]
+                                      # a login your owner's Vault already holds for the
+                                      # site is not asked for: nothing is sent and you are
+                                      # told its name; sign in with it (act, "saved").
+                                      # --saved-failed: that sign-in was refused, ask anyway.
                                       # ask your paired owner, over Telegram, to log in:
                                       # they get a "Connect <site>" button, their tap opens
                                       # the one-time link, their "Done" tap checks the login.
@@ -410,7 +414,7 @@ usage() {
                                       # instead: one Connect link, then Done or Not now.
   5dive browser connect-done <site>   # after the owner's Done or Not now in the app chat:
                                       # closes their view and prints the verdict
-  5dive browser login-ask <site> [--url=<sign-in page>]
+  5dive browser login-ask <site> [--url=<sign-in page>] [--saved-failed]
                                       # at a sign-in form with nothing saved: one owner
                                       # message with two buttons, "Sign in once" (the
                                       # Connect flow) and "Save in Vault" (a one-time page
@@ -534,6 +538,7 @@ usage() {
                                       # page.html and page.meta.json. Never waits
                                       # past FIVEDIVE_BROWSER_READ_CAP_MS (30000) of
                                       # real time: what loaded by then, partial: true
+                                      # (exit 76 on a served browser)
   5dive browser links <site> <url> [--out=<dir>]
                                       # same evidence triple; print article links only
 
@@ -5400,7 +5405,11 @@ PROPOSE_RETRY_S="${FIVEDIVE_BROWSER_PROPOSE_RETRY_S:-21600}"
 DRIFT_EVERY_S="${FIVEDIVE_BROWSER_DRIFT_EVERY_S:-86400}"
 # reflex login-marker's own title test (a challenge interstitial can carry none
 # of the body tokens: reddit's "Prove your humanity").
-CHALLENGE_TITLE_MARKER='(captcha|prove your humanity|are you a robot|just a moment|verify you are human|attention required)'
+# DIVE-9927: and ru (a Cyrillic-script site's "Проверка безопасности" read as no
+# check). grep -i does not fold Cyrillic under LC_ALL=C, and a [Кк] bracket is
+# bytes there, so each word spells its cases as an alternation: plain bytes,
+# right under any locale.
+CHALLENGE_TITLE_MARKER='(captcha|prove your humanity|are you a robot|just a moment|verify you are human|attention required|(К|к)апч|КАПЧ|(П|п)роверка безопасности|ПРОВЕРКА БЕЗОПАСНОСТИ|(П|п)одтвердите,? что вы (человек|не робот)|(Я|я) не робот|(В|в)ы не робот)'
 # DIVE-9520: "Access Denied" is the site refusing this browser, not a check to
 # clear: the agent tried to tick a box that was not there. It is a stop.
 REFUSED_TITLE_MARKER='access denied'
@@ -7972,6 +7981,10 @@ _READ_STAGE=""
 _read_cleanup() {
   local d="$_READ_STAGE"; _READ_STAGE=""
   case "$d" in /tmp/5dive-browser-read.*) rm -rf -- "$d" ;; esac
+  # A read that died before writing evidence leaves no empty artifacts directory
+  # behind (DIVE-10483): one looks like a read that ran. Only the one it made.
+  [[ -z "${_READ_RMDIR:-}" ]] || rmdir -- "$_READ_RMDIR" 2>/dev/null
+  _READ_RMDIR=""
   _shot_restore
   _lease_release
 }
@@ -8275,6 +8288,9 @@ _empty_capture() {  # _empty_capture <page.html> [<tree.json>] [<executor.json>]
 }
 
 _wait_for_ok() { [[ -n "$1" && ${#1} -le 500 && "$1" != *$'\n'* ]]; }
+# The first line of a reason, without terminal colour codes (DIVE-10483): the
+# served browser passed Playwright's own error on, escapes and call log and all.
+_plain_line() { sed -e 's/\x1b\[[0-9;]*[A-Za-z]//g' | grep -v '^[[:space:]]*$' | head -1; }
 
 # _ready_verdict <url> <wait-for> <wait-json|null> <page.html> [<tree.json>] [<partial>] [<capture>] [<executor.json>]
 # Prints the metadata fragment (partial / wait_for / loading_screen) on stdout and
@@ -8397,8 +8413,9 @@ _cmd_read_like() { # _cmd_read_like read|links <site> <url> [flags]
   _PG_WARM=1
   _PG_GUARDED=1   # DIVE-7722: this verb runs _signin_guard on the page it reads
   _page_open "$site" "$url"
-  local dir="$_PG_DIR" chrome="$_PG_CHROME"
+  local dir="$_PG_DIR" chrome="$_PG_CHROME" asked="$out"
   out="$(_read_output_dir "$site" "$out" "$dir")" || exit $?
+  [[ -n "$asked" ]] || _READ_RMDIR="$out"
 
   _READ_STAGE="$(mktemp -d /tmp/5dive-browser-read.XXXXXXXX)" || die "$E_UNAVAILABLE" "cannot stage the page evidence"
   trap '_read_cleanup' EXIT
@@ -8406,7 +8423,7 @@ _cmd_read_like() { # _cmd_read_like read|links <site> <url> [flags]
 
   # One render, one source of truth. page.html is byte-for-byte stdout from this
   # invocation and every derived field below comes from that exact file.
-  local crc=0 capture=dump-dom partial=false waitj=null
+  local crc=0 capture=dump-dom partial=false waitj=null slow=""
   if (( _SITE_BROKERED )) || _daemon_live "$dir"; then
     capture=session-daemon
     local rj=""
@@ -8422,9 +8439,15 @@ _cmd_read_like() { # _cmd_read_like read|links <site> <url> [flags]
       if (( crc == 0 )) && [[ "$(jq -r '.pages[0].ok // false' <<<"$rj" 2>/dev/null)" == true ]]; then
         jq -r '.pages[0].html' <<<"$rj" > "$stage/page.html"
         _take_extracted "$rj" '.pages[0].extracted' "$stage"
+        # A page still loading at the goto's limit is what had loaded by then
+        # (DIVE-10483): partial, and NOT READY below, never 69 with nothing.
+        if [[ "$(jq -r '.pages[0].partial // false' <<<"$rj")" == true ]]; then
+          partial=true
+          slow="$(jq -r '.pages[0].note // "it was still loading"' <<<"$rj" | _plain_line)"
+        fi
       elif (( crc == 0 )); then
         crc=$E_UNAVAILABLE
-        printf '%s: %s\n' "$PROG" "$(jq -r '.pages[0].error // "the box session gave no answer for it"' <<<"$rj" 2>/dev/null)" >&2
+        printf '%s: %s\n' "$PROG" "$(jq -r '.pages[0].error // "the box session gave no answer for it"' <<<"$rj" 2>/dev/null | _plain_line)" >&2
       else
         crc=0; rj=""
       fi
@@ -8477,6 +8500,10 @@ _cmd_read_like() { # _cmd_read_like read|links <site> <url> [flags]
   _challenge_hint "$stage/page.html" "$url" "" "" "$site"
   local extra rrc=0
   extra=$(_ready_verdict "$url" "$wait_for" "$waitj" "$stage/page.html" "$stage/tree.json" "$partial" "$capture") || rrc=$?
+  if [[ -n "$slow" ]]; then
+    printf '%s: NOT READY — %s (partial: true). Its text is in page.md; read it again in a minute, or name what the loaded page has with --wait-for.\n' "$PROG" "$slow" >&2
+    rrc=$E_NOT_READY
+  fi
   _derive_capture "$stage" "$url" "$chrome" "$capture" "$extra"
 
   install -m 00600 "$stage/page.html" "$out/page.html" || die "$E_UNAVAILABLE" "cannot install page.html in $out"
@@ -8614,8 +8641,11 @@ _cmd_read_many() {  # _cmd_read_many <site> <full> <wait-ms> <url>...
         if [[ "$(jq -r --argjson k "$k" '.pages[$k].ok // false' <<<"$rj")" == true ]]; then
           jq -r --argjson k "$k" '.pages[$k].html' <<<"$rj" > "$stage/$k/page.html"
           _take_extracted "$rj" ".pages[$k].extracted" "$stage/$k"
+          # Still loading at the goto's limit (DIVE-10483): what loaded, NOT READY.
+          [[ "$(jq -r --argjson k "$k" '.pages[$k].partial // false' <<<"$rj")" != true ]] \
+            || jq -r --argjson k "$k" '.pages[$k].note // "it was still loading"' <<<"$rj" | _plain_line > "$stage/$k/slow"
         fi
-        [[ -s "$stage/$k/page.html" ]] || jq -r --argjson k "$k" '.pages[$k].error // "the box session gave no answer for it"' <<<"$rj" > "$stage/$k/error"
+        [[ -s "$stage/$k/page.html" ]] || jq -r --argjson k "$k" '.pages[$k].error // "the box session gave no answer for it"' <<<"$rj" | _plain_line > "$stage/$k/error"
       done
     else
       # A daemon started by an older release (no `read` op) or an input-mode
@@ -8683,7 +8713,12 @@ _read_many_one() {  # <page-stage> <url> <site> <chrome> <capture> <out-dir> <fu
   [[ ! -s "$pd/error" ]] || die "$E_UNAVAILABLE" "$url was not captured: $(head -c 300 "$pd/error"); no evidence files were written for it"
   _signin_guard "$pd/page.html"
   _challenge_hint "$pd/page.html" "$url" "" "" "$site"
-  extra=$(_ready_verdict "$url" "" null "$pd/page.html" "" false "$capture") || rrc=$?
+  local slow=false; [[ ! -s "$pd/slow" ]] || slow=true
+  extra=$(_ready_verdict "$url" "" null "$pd/page.html" "" "$slow" "$capture") || rrc=$?
+  if [[ "$slow" == true ]]; then
+    printf '%s: NOT READY — %s (partial: true). Its text is in page.md; read it again in a minute.\n' "$PROG" "$(cat -- "$pd/slow")" >&2
+    rrc=$E_NOT_READY
+  fi
   _derive_capture "$pd" "$url" "$chrome" "$capture" "$extra"
   local f
   for f in page.html page.meta.json page.md; do
@@ -9286,30 +9321,47 @@ _act_grant_bind() {  # <id>
 # the page before the step — recipients, subject, first line; payee, amount; the
 # post; the item — not the button's label. A page that showed none is SAID to have
 # shown none: the label is never passed off as one.
-_owner_ask() {  # <site> <hash> <steps-json> <stderr-file> <page> <screenshot> <args-json|null> <verb> <flag>
-  local site="$1" hash="$2" steps="$3" errf="$4" page="$5" shot="$6" args="$7" me="$8" flag="$9"
+_owner_ask() {  # <site> <hash> <steps-json> <stderr-file> <page> <screenshot> <args-json|null> <verb> <flag> [<page title>]
+  local site="$1" hash="$2" steps="$3" errf="$4" page="$5" shot="$6" args="$7" me="$8" flag="$9" title="${10:-}"
   local why; why=$(grep -o '5dive-needs-owner: {.*}' "$errf" | tail -1 | sed 's/^5dive-needs-owner: //')
   [[ -n "$why" ]] || why='{}'
   _ASK_CLS=$(jq -r '.cls // "act"' <<<"$why"); _ASK_LABEL=$(jq -r '.label // ""' <<<"$why"); _ASK_STEP=$(jq -r '.step // "?"' <<<"$why")
   _ASK_PAYLOAD=$(jq -c '.payload | if type == "object" then . else {} end' <<<"$why" 2>/dev/null) || _ASK_PAYLOAD='{}'
   local pline; pline="$(_payload_line "$_ASK_PAYLOAD")"
+  # DIVE-10009: a page that showed nothing is asked with what the act itself typed,
+  # labelled as that. An act only: a run's --args are shown already.
+  _ASK_TYPED=null
+  if [[ -z "$pline" && "$args" == null ]]; then
+    _ASK_TYPED="$(_ask_typed "$steps" "$why" "$_ASK_LABEL" "$title" "$page")" || _ASK_TYPED=null
+    [[ -n "$_ASK_TYPED" ]] || _ASK_TYPED=null
+  fi
   local verb; case "$_ASK_CLS" in pay) verb="pay or place an order" ;; publish) verb="post or publish" ;; send) verb="send a message" ;; delete) verb="delete something" ;; *) verb="do something only the owner can allow" ;; esac
-  _ASK_ID=""; local ad=""
+  _ASK_ID=""; _ASK_REUSED=""; local ad=""
   if ad="$(_approval_dir)" && mkdir -p "$ad" && chmod 700 "$ad"; then
-    _ASK_ID="$(_seat)-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-    jq -n --arg id "$_ASK_ID" --arg seat "$(_seat)" --arg site "$site" --arg h "$hash" --argjson s "$steps" \
-         --arg cls "$_ASK_CLS" --arg label "$_ASK_LABEL" --arg step "$_ASK_STEP" --arg page "$page" --arg shot "$shot" \
-         --argjson at "$(date +%s)" --argjson args "$args" --argjson pl "$_ASK_PAYLOAD" \
-         '{id:$id, seat:$seat, site:$site, hash:$h, steps:$s, class:$cls, label:$label, step:$step, page:$page, screenshot:$shot, asked_at:$at, payload:$pl}
-          + (if $args == null then {} else {args:$args} end)' \
-         > "$ad/$_ASK_ID.json" || _ASK_ID=""
+    _ASK_REUSED="$(_ask_pending_same "$ad" "$site" "$hash" "$_ASK_STEP" "$page" "$_ASK_CLS" "$_ASK_PAYLOAD" "$_ASK_TYPED")"
+    if [[ -n "$_ASK_REUSED" ]]; then
+      _ASK_ID="$_ASK_REUSED"
+    else
+      _ASK_ID="$(_seat)-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+      jq -n --arg id "$_ASK_ID" --arg seat "$(_seat)" --arg site "$site" --arg h "$hash" --argjson s "$steps" \
+           --arg cls "$_ASK_CLS" --arg label "$_ASK_LABEL" --arg step "$_ASK_STEP" --arg page "$page" --arg shot "$shot" \
+           --argjson at "$(date +%s)" --argjson args "$args" --argjson pl "$_ASK_PAYLOAD" --argjson ty "$_ASK_TYPED" \
+           '{id:$id, seat:$seat, site:$site, hash:$h, steps:$s, class:$cls, label:$label, step:$step, page:$page, screenshot:$shot, asked_at:$at, payload:$pl}
+            + (if $args == null then {} else {args:$args} end)
+            + (if $ty == null then {} else {typed:$ty} end)' \
+           > "$ad/$_ASK_ID.json" || _ASK_ID=""
+    fi
   fi
   printf '%s: STOPPED before step %s — it would %s ("%s") on %s. That is the owner'"'"'s call, not the agent'"'"'s.\n' "$PROG" "$_ASK_STEP" "$verb" "$_ASK_LABEL" "$(_site_base "$site")" >&2
   # DIVE-9520: an approved step whose page no longer shows what the owner said yes to.
   local chg; chg=$(jq -r '.changed // ""' <<<"$why" 2>/dev/null)
   [[ -n "$chg" ]] && printf '  The page changed since the owner said yes (%s), so that yes does not cover it. This is a new ask.\n' "$chg" >&2
   local what; what=": $pline"
-  [[ -n "$pline" ]] || what=" — the page did not show what it will ${_ASK_CLS/publish/post}; see the screenshot"
+  if [[ -z "$pline" ]]; then
+    what=" — the page did not show what it will ${_ASK_CLS/publish/post}"
+    [[ "$_ASK_TYPED" != null ]] && what+="; $(_typed_line "$_ASK_TYPED")"
+    what+="; see the screenshot"
+  fi
   if [[ -n "$shot" ]]; then
     printf '  Ask the owner, with the screenshot: "I am about to %s on %s%s. OK?"\n' "$verb" "$(_site_base "$site")" "$what" >&2
     [[ -s "$shot" ]] && printf '  screenshot: %s (the page right before that step)\n' "$shot" >&2
@@ -9318,9 +9370,104 @@ _owner_ask() {  # <site> <hash> <steps-json> <stderr-file> <page> <screenshot> <
   fi
   if [[ -n "$_ASK_ID" ]]; then
     printf '  When the owner says yes: sudo 5dive browser approve %s   — then re-run this exact %s with %s=%s\n' "$_ASK_ID" "$me" "$flag" "$_ASK_ID" >&2
-    _owner_ask_deliver "$ad/$_ASK_ID.json"
+    if [[ -n "$_ASK_REUSED" ]]; then
+      _owner_ask_again "$ad/$_ASK_ID.json"
+    else
+      _owner_ask_deliver "$ad/$_ASK_ID.json"
+    fi
   else
     printf '  (the ask could not be recorded for an approval id on this seat; nothing was approved)\n' >&2
+  fi
+}
+
+# EVERY RETRY WAS A NEW ASK (DIVE-10009, box report 2201). Each stop minted a fresh
+# id and sent it again: the owner got 3 identical instagram.com asks in 43 s, and
+# the same contact-form send twice (steps 9 and 7, the same page and first line).
+# So before minting, a PENDING ask of this seat for the same thing is the answer:
+#   the same site, steps (the act hash) and step, the page showing the same — the
+#   same act stopped again (a page that now shows another amount is a new ask); or
+#   the same page, kind and what the owner would read (the page's payload, or the
+#   agent's typed text) — the same send reached another way. A page that showed
+#   nothing and an act that typed nothing do not match this way: two different
+#   buttons on one page would look alike.
+# Pending is: not granted (a granted one is re-run with --approved) and not past
+# the owner's window (APPROVAL_TTL, the CLI's OWNER_ASK_TTL). An expired match is
+# replaced: its file goes, so one live ask stands for it. Prints the id, newest first.
+_ask_pending_same() {  # <dir> <site> <hash> <step> <page> <cls> <payload-json> <typed-json|null>
+  local ad="$1" f id at m now best="" best_at=-1; now=$(date +%s)
+  for f in "$ad"/*.json; do
+    [[ -f "$f" && ! -L "$f" ]] || continue
+    id="$(basename "$f" .json)"
+    [[ "$id" =~ ^[a-z0-9._-]+-[0-9a-f]{12}$ ]] || continue
+    m=$(jq -r --arg seat "$(_seat)" --arg site "$2" --arg h "$3" --arg step "$4" --arg page "$5" --arg cls "$6" \
+          --argjson pl "$7" --argjson ty "$8" '
+      def fields: if type == "object" and (.fields | type) == "array" then (.fields | map({field, text})) else null end;
+      if .seat != $seat then "n"
+      elif .site == $site and .hash == $h and ((.step // "") | tostring) == $step and ((.payload // {}) == $pl) then "y"
+      elif $page != "" and .page == $page and .class == $cls and ((.payload // {}) == $pl) and ((.typed | fields) == ($ty | fields))
+           and ($pl != {} or ($ty | fields) != null) then "y"
+      else "n" end' "$f" 2>/dev/null)
+    [[ "$m" == y ]] || continue
+    [[ -e "$ad/$id.granted" ]] && continue
+    at=$(jq -r '.asked_at // 0 | floor' "$f" 2>/dev/null)
+    [[ "$at" =~ ^[0-9]+$ ]] || at=0
+    if (( at + APPROVAL_TTL > now )); then
+      (( at > best_at )) && { best="$id"; best_at="$at"; }
+    else
+      rm -f -- "$f"
+    fi
+  done
+  [[ -n "$best" ]] && printf '%s\n' "$best"
+  return 0
+}
+
+# WHAT THE AGENT TYPED (DIVE-10009). 6 of 9 asks on the box carried payload {}, and
+# the owner read only "the page did not show what it will post". So an act's ask
+# carries the text its own fill/type steps put in fields before the stop, by field,
+# with the button, the page title and address: `typed`, beside `payload` and never
+# in it, said as what the agent typed. Bounded (4 fields, 160 characters each).
+# Never a password: not a saved login, not a field the executor read as a password
+# or card/one-time code (typed_ok lists the steps it read as plain), and not a
+# selector that names one. Prints JSON, or nothing when nothing was typed.
+ASK_TYPED_SECRET_RE='pass(word|wd|code|phrase)?|pwd|passwort|contrase|mot de passe|senha|пароль|パスワード|密码|secret|otp|2fa|one.?time|cvc|cvv|card.?num|cc-|security.?code|(^|[^a-z])pin([^a-z]|$)'
+_ask_typed() {  # <steps> <why> <label> <title> <page>
+  jq -c --argjson why "$2" --arg label "$3" --arg title "$4" --arg page "$5" --arg re "$ASK_TYPED_SECRET_RE" '
+    def c($n): tostring | gsub("[\\p{Cc}\\p{Cf}]"; " ") | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "")
+      | if length > $n then .[0:$n] + "…" else . end;
+    (($why.step // 0) | tonumber? // 0) as $stop
+    | ($why.typed_ok | if type == "array" then . else null end) as $ok
+    | [ to_entries[] | (.key + 1) as $n | .value | select(type == "object")
+        | select((.op == "fill" or .op == "type") and (has("saved") | not) and ((.value // "") | tostring | length > 0))
+        | select($n < $stop and ($ok == null or ($ok | index($n)) != null))
+        | ((.selector // "") | tostring) as $sel
+        | select($sel | test($re; "i") | not)
+        | {step: $n,
+           field: (if ($sel | startswith("ref=")) then ($sel | ltrimstr("ref=") | split(">>") | last | sub("^[^/]*/"; "") | sub("#[0-9]+$"; ""))
+                   elif $sel == "" then "the focused field" else $sel end | c(60)),
+           text: (.value | c(160))} ] as $f
+    | if ($f | length) == 0 then empty else
+        {fields: $f[:4], button: ($label | c(80)), title: ($title | c(120)), page: ($page | c(200))}
+        | with_entries(select(.value != "")) end' <<<"$1" 2>/dev/null
+}
+_typed_line() {  # <typed-json> -> one line, said as what the agent typed
+  jq -r '"what the agent typed (not read off the page): "
+    + ([.fields[] | "\(.field) \"\(.text)\""] | join(" · "))
+    + (if .title then " (page \"\(.title)\"" + (if .page then " at \(.page)" else "" end) + ")"
+       elif .page then " (at \(.page))" else "" end)' <<<"$1" 2>/dev/null
+}
+
+# The same ask again (DIVE-10009): nothing is sent; the agent is told it is the
+# ask already standing, and how it reaches the owner if it never did.
+_owner_ask_again() {  # <request-file>
+  local at; at=$(jq -r '.owner_asked_at // empty' "$1" 2>/dev/null)
+  if [[ "$at" =~ ^[0-9]+$ ]]; then
+    printf '  This is the ask already sent to the owner at %s (the same act, stopped again). It was not sent again: wait for their answer.\n' \
+      "$(date -u -d "@$at" +%H:%MZ 2>/dev/null)" >&2
+  else
+    printf '  This is the ask already standing (the same act, stopped again). Nothing new was asked. If it is not on your row yet:
+    5dive task need <your row> --type=approval --browser-ask=%s --ask="<what you will pay or send, and to whom>?"
+  The owner approves by pressing Approve (or Yes) on the card. A typed yes in chat does not approve.
+' "$(basename "$1" .json)" >&2
   fi
 }
 
@@ -10038,13 +10185,15 @@ cmd_act() {
   title=$(jq -r '.title // ""' "$stage/after.json" 2>/dev/null)
 
   if (( drc == E_NEEDS_OWNER )); then
-    _owner_ask "$site" "$hash" "$steps" "$errf" "$final" "$out/page.png" null "act" "--approved"
+    _owner_ask "$site" "$hash" "$steps" "$errf" "$final" "$out/page.png" null "act" "--approved" "$title"
     if (( json )); then
       jq -nc --arg id "$_ASK_ID" --arg cls "$_ASK_CLS" --arg label "$_ASK_LABEL" --arg step "$_ASK_STEP" --arg page "$final" --arg o "$out" \
         --argjson pl "$_ASK_PAYLOAD" \
-        --argjson dl "$dls" \
+        --argjson dl "$dls" --argjson ty "${_ASK_TYPED:-null}" --arg again "$_ASK_REUSED" \
         '{verdict:"needs_owner", approval:$id, class:$cls, label:$label, payload:$pl, step:($step|tonumber? // $step), page:$page, artifacts:$o}
-         + (if ($dl|length) > 0 then {downloads:$dl} else {} end)'
+         + (if ($dl|length) > 0 then {downloads:$dl} else {} end)
+         + (if $ty != null then {typed:$ty} else {} end)
+         + (if $again != "" then {asked_before:true} else {} end)'
     else
       _act_downloads_say
     fi
@@ -11388,6 +11537,7 @@ cmd_approve() {
   jq -r --arg pl "${pl:-(the page did not show it — look at the screenshot)}" \
      '"\(.seat) wants to \(.class) on \(.site): \($pl) (step \(.step) of \(.steps|length); button \"\(.label)\")"
          + (if .args then "\n  with: " + (.args | to_entries | map("--\(.key)=\(.value|@json)") | join(" ")) else "" end)
+         + (if (.typed.fields | type) == "array" then "\n  what the agent typed (not read off the page): " + (.typed.fields | map("\(.field) \"\(.text)\"") | join(" · ")) else "" end)
          + (if (.page // "") != "" then "\n  page: \(.page)" else "" end)
          + (if (.screenshot // "") != "" then "\n  screenshot: \(.screenshot)" else "" end)' "$req"
   if (( deny )); then rm -f -- "${req:?}"; printf 'denied: %s\n' "$id"; return 0; fi
@@ -11479,7 +11629,9 @@ _flow_site() {  # <url> -> the profile whose served browser is ON that page, rc 
     node "$_SELF_DIR/../lib/google-signin.cjs" --same-page "$url" "$want" 2>/dev/null || return 1
   fi
   _resolve_site "$site" >/dev/null
-  [[ -d "$_SITE_DIR" ]] && _daemon_live "$_SITE_DIR" || return 1
+  # DIVE-10015: a brokered profile sits in the box seat's 0700 store, which this
+  # seat cannot stat; its liveness is the rendezvous socket (_daemon_live).
+  { (( _SITE_BROKERED )) || [[ -d "$_SITE_DIR" ]]; } && _daemon_live "$_SITE_DIR" || return 1
   printf '%s\n' "$site"
 }
 
@@ -12367,12 +12519,14 @@ CONNECT_PRIV=(sudo -n /usr/local/bin/5dive browser _connect)
 # DIVE-7133: a self-hosted box linked to 5dive.app (the link script's marker,
 # with the API, beside the box token). An ask goes to the agent's app chat first.
 CONNECT_CHATONLY_MARK=/etc/5dive/chat-only
+CONNECT_API_BASE_FILE=/etc/5dive/api-base   # DIVE-9861: where a 5dive server's app chat is (the CLI's five_api_base)
 CONNECT_APP_OK=0             # set only in-process by the app path, never from the environment
 CONNECT_VIEW_OK=0            # set only in-process by view-done (DIVE-7675), never from the environment
 CONNECT_MSGS="" CONNECT_LINK_BIND=""
 CONNECT_APP_FG=0             # the harness runs the https set-up in the foreground
 CONNECT_APP_VIEW_TTL=1800    # the link in the chat works once, for 30 minutes
 CONNECT_APP_WHY="" CONNECT_APP_HOST="" CONNECT_APP_EXP=""
+CONNECT_APP_SEALED=0         # DIVE-9861: the ask went to the seat's chat plugin to seal
 CONNECT_HTTPS_CADDYFILE=/etc/5dive/secret-https.Caddyfile
 HANDOFF_SSH_SEAM=0 HANDOFF_SSH_USER="" HANDOFF_SSH_ADDR=""
 # TEST SEAMS, honoured only WITHOUT root. Unprivileged, every one of them points
@@ -12390,6 +12544,7 @@ if [[ $EUID -ne 0 ]]; then
   CONNECT_SETUP_SELF="${FIVEDIVE_BROWSER_SETUP_SELF:-$CONNECT_SETUP_SELF}"
   CONNECT_ASKS_DIR="${FIVEDIVE_BROWSER_ASKS_DIR:-$CONNECT_ASKS_DIR}"
   CONNECT_CHATONLY_MARK="${FIVEDIVE_CHAT_ONLY_MARK:-$CONNECT_CHATONLY_MARK}"
+  CONNECT_API_BASE_FILE="${FIVEDIVE_API_BASE_FILE:-$CONNECT_API_BASE_FILE}"
   CONNECT_HTTPS_CADDYFILE="${FIVEDIVE_SECRET_HTTPS_CADDYFILE:-$CONNECT_HTTPS_CADDYFILE}"
   [[ -n "${FIVEDIVE_BROWSER_APP_FG:-}" ]] && CONNECT_APP_FG=1
   [[ -n "${FIVEDIVE_BROWSER_CONNECT_DIR:-}" ]] && CONNECT_SHELL_SEAM=1
@@ -13189,8 +13344,51 @@ _connect_wake_waiters() {  # <site> <asker seat> <status line>
 }
 # <<< DIVE-9520
 
-_connect_request() {  # <caller> <site> <reason> [challenge <url> | handoff]
-  local caller="$1" site="$2" reason="$3" kind="${4:-login}" url="${5:-}" check=1
+# >>> DIVE-9792 the Vault before the owner (box report 1960)
+# An agent with a working saved login paged its owner to sign in: connect-request
+# and login-ask never asked the Vault. Root now does, first. An item whose bound
+# host is on the site wins (the most recently used); else an unbound item named
+# as login-ask would have named it. Only a login item (it has a password field).
+# FAIL OPEN: no CLI, an error, a timeout or a shape we cannot read is "nothing
+# saved", and the owner is asked as before. Prints "<name> <fields,csv>".
+CONNECT_SAVED_LS_TIMEOUT=15
+_connect_saved_for() {  # <site>
+  local site="${1,,}" out n f h want
+  site="${site#www.}"
+  [[ -n "$site" && -x "$SAVED_CLI" ]] || return 1
+  out="$(timeout "$CONNECT_SAVED_LS_TIMEOUT" "$SAVED_CLI" --json secret saved ls 2>/dev/null)" || return 1
+  out="$(jq -r '[.data.items[]? | objects
+           | select(((.fields // []) | arrays | index("password")) != null)
+           | [(.name // "" | tostring), ((.fields // []) | map(tostring) | join(",")), (.host // "" | tostring), (.lastUsedAt // "" | tostring)]]
+         | sort_by(.[3]) | reverse | .[] | @tsv' <<<"$out" 2>/dev/null)" || return 1
+  want="$(_saved_name_for_host "$site")"
+  local -a bound=() unbound=()
+  while IFS=$'\t' read -r n f h _; do
+    [[ "$n" =~ $SAVED_NAME_RE && "$f" =~ ^[a-z0-9,]+$ ]] || continue
+    if [[ -n "$h" ]]; then
+      _saved_host_within "$h" "$site" && bound+=("$n $f")
+    elif [[ "$n" == "$want" ]]; then
+      unbound+=("$n $f")
+    fi
+  done <<<"$out"
+  (( ${#bound[@]} )) && { printf '%s' "${bound[0]}"; return 0; }
+  (( ${#unbound[@]} )) && { printf '%s' "${unbound[0]}"; return 0; }
+  return 1
+}
+
+# Nothing is sent: the agent is told to sign in with the saved item. Never returns.
+_connect_saved_refuse() {  # <site> <page> <name> <fields> <verb>
+  local site="$1" page="$2" name="$3" fields="$4" verb="$5" steps
+  steps="{\"op\":\"fill\",\"selector\":\"<login field>\",\"saved\":\"$name.login\"},{\"op\":\"fill\",\"selector\":\"<password field>\",\"saved\":\"$name.password\"},{\"op\":\"click\",\"selector\":\"<sign-in button>\"}"
+  [[ ",$fields," == *,2fa,* ]] \
+    && steps+=",{\"op\":\"fill\",\"selector\":\"<code field>\",\"saved\":\"$name.2fa\"},{\"op\":\"click\",\"selector\":\"<confirm button>\"}"
+  die "$E_UNAVAILABLE" "nothing was sent: your owner's Vault already holds a login for $site, saved as \"$name\". Sign in with it yourself, no need to ask them. Read the sign-in form first (5dive browser snapshot $page) for its selectors, then: 5dive browser act $page --steps='[$steps]'. Ask your owner only if that sign-in is refused (a changed password): then run 5dive browser $verb $site --saved-failed."
+}
+# <<< DIVE-9792
+
+_connect_request() {  # <caller> <site> <reason> [challenge <url> | handoff | saved-failed]
+  local caller="$1" site="$2" reason="$3" kind="${4:-login}" url="${5:-}" check=1 saved_failed=0
+  [[ "$kind" == saved-failed ]] && saved_failed=1 kind=login
   _valid_site "$site" && [[ "$site" != "$PUBLIC_SITE" ]] \
     || die "$E_USAGE" "'$site' is not a site a person can log in to"
   if [[ "$kind" == challenge ]]; then
@@ -13203,6 +13401,11 @@ _connect_request() {  # <caller> <site> <reason> [challenge <url> | handoff]
     url=""   # DIVE-5287: an input-mode window, opened as it is — no page to move it to
   else
     kind=login url=""
+    # DIVE-9792: a login the Vault already holds is the agent's to use. A robot
+    # check (challenge) and an input-mode window (handoff) are not logins.
+    local saved
+    (( saved_failed )) || ! saved="$(_connect_saved_for "$site")" \
+      || _connect_saved_refuse "$site" "$(_site_url "$site")" "${saved%% *}" "${saved#* }" connect-request
   fi
   reason=$(printf '%s' "$reason" | tr -d '\000-\037\177' | cut -c1-"$CONNECT_REASON_MAX")
   # DIVE-6219: with login links on, a self-hosted handoff sends the Connect button
@@ -13218,6 +13421,11 @@ _connect_request() {  # <caller> <site> <reason> [challenge <url> | handoff]
   # either, so the ask waits in its owner's login shell. A hosted box keeps its words.
   local shell=0 app=0
   if [[ "$kind" != handoff ]] && _connect_app_linked "$caller"; then
+    app=1
+  elif _connect_app_hosted "$caller"; then
+    # DIVE-9861: a 5dive server whose seat has no Telegram owner to tap a button.
+    # DIVE-10003: or whose owner is talking in the app chat now; and a take-over
+    # (handoff) goes there too, where it was refused for want of Telegram.
     app=1
   elif ! _connect_has_front && ! { _connect_channel "$caller" && [[ "$CONNECT_TG_TYPE" == claude && -n "$CONNECT_TG_OWNERS" ]]; }; then
     shell=1
@@ -13621,6 +13829,74 @@ cmd_asks() {
 _connect_app_rec() { printf '%s/app/%s' "${CONNECT_DIR:?}" "$(_connect_shell_key "$1" "$2")"; }
 
 # The box is linked: the marker names the API and the box token is there. Sets CONNECT_APP_API.
+# DIVE-9861 (lodar 2026-12-03, Felix on chill-gorge: «Ссылку-кнопку прислать не
+# могу: я пока работаю без Телеграма»). On a 5dive server the Connect button went
+# to Telegram only, so a seat with no Telegram owner had nobody to ask, and its
+# owner, who reads that agent in the app chat, was sent to Connected sites by hand.
+# Such a seat now asks in its app chat, as a linked self-hosted box does: one
+# message, the link on the server's own 5dive address, Done and Not now. A seat
+# whose owner taps Telegram buttons keeps Telegram.
+_connect_tg_ready() {  # <caller>: a Telegram owner who can tap a Connect button
+  [[ ! -e "$CONNECT_LOCAL_ONLY" ]] && _connect_channel "$1" && [[ "$CONNECT_TG_TYPE" == claude && -n "$CONNECT_TG_OWNERS" ]]
+}
+
+# DIVE-10003 (DIVE-9861 gap 5): a seat with BOTH a Telegram owner and the app
+# sent its Connect button to Telegram while the owner was writing in the app.
+# The ask goes where the owner wrote last: the app chat's stamp (the dashboard
+# plugin writes last-inbound, epoch seconds, on every app-chat message, from
+# 0.5.49) newer than Telegram's (silence.json lastInboundAt). No app stamp, or a
+# tie: Telegram, as before.
+_connect_seat_home() {  # <seat>
+  local home
+  home=$(getent passwd "$1" | cut -d: -f6)
+  [[ $EUID -ne 0 && -n "${FIVEDIVE_BROWSER_CONNECT_HOME:-}" ]] && home="$FIVEDIVE_BROWSER_CONNECT_HOME"
+  printf '%s' "$home"
+}
+_connect_app_talking() {  # <caller>
+  local home app="" tg
+  home=$(_connect_seat_home "$1"); [[ -n "$home" ]] || return 1
+  [[ -r "$home/.claude/channels/dashboard/last-inbound" ]] && IFS= read -r app <"$home/.claude/channels/dashboard/last-inbound" 2>/dev/null
+  [[ "$app" =~ ^[0-9]{1,12}$ ]] || return 1
+  tg=$(jq -r '.lastInboundAt // 0 | floor' "$home/.claude/channels/telegram/silence.json" 2>/dev/null)
+  [[ "$tg" =~ ^[0-9]{1,12}$ ]] || tg=0
+  (( app > tg ))
+}
+
+# A 5dive server, the seat has no Telegram owner (or its owner is talking in the
+# app chat now), and the box token is there. Sets CONNECT_APP_API.
+_connect_app_hosted() {  # <caller>
+  local api="" tok
+  CONNECT_APP_API=""
+  _connect_has_front || return 1
+  [[ "$1" =~ ^agent-[a-z][a-z0-9-]{0,15}$ ]] || return 1   # the chat's agent-name rule
+  _connect_tg_ready "$1" && ! _connect_app_talking "$1" && return 1
+  tok=$(sed -n 's/^CONNECTORD_TOKEN=//p' "$CONNECT_CONNECTORD_ENV" 2>/dev/null | head -1)
+  [[ -n "$tok" ]] || return 1
+  [[ -r "$CONNECT_API_BASE_FILE" ]] && IFS= read -r api <"$CONNECT_API_BASE_FILE" 2>/dev/null
+  [[ "$api" =~ ^https?://[A-Za-z0-9.:-]+(/[A-Za-z0-9._/-]*)?$ ]] || api=https://api.5dive.com
+  CONNECT_APP_API="${api%/}"
+}
+
+# An encrypted app chat refuses a message the box did not seal, and only the
+# seat's own chat plugin seals. So the ask goes to that plugin's outbox, written
+# AS THE SEAT (never root into a seat's folder), and the plugin seals the text,
+# the question and the link together (dashboard plugin with DIVE-9861; the CLI's
+# seal keeps the link from DIVE-9861). rc 1: the seat has no chat plugin here.
+_connect_app_sealed() {  # <caller> <text> <metadata json>
+  local home dir name body
+  home=$(_connect_seat_home "$1")
+  [[ -n "$home" ]] || return 1
+  if [[ -d "$home/.codex/channels/dispatcher/outbox/dashboard" ]]; then dir="$home/.codex/channels/dispatcher/outbox/dashboard"
+  elif [[ -d "$home/.claude/channels/dashboard" ]]; then dir="$home/.claude/channels/dashboard/notice-outbox"
+  else return 1; fi
+  name="browser-connect-$(date +%s%N)-$$.json"
+  body=$(jq -c --arg t "$2" '{source:"dashboard", chat_id:"dashboard", text:$t} + ({question, link} | with_entries(select(.value != null)))' <<<"$3") || return 1
+  # The link rides on stdin, never in argv.
+  local -a as=()
+  [[ $EUID -eq 0 ]] && as=(runuser -u "$1" --)
+  printf '%s\n' "$body" | "${as[@]}" sh -c 'umask 077; mkdir -p "$1" && cat >"$1/.$2.tmp" && mv -f "$1/.$2.tmp" "$1/$2"' sh "$dir" "$name"
+}
+
 _connect_app_linked() {  # <caller>
   local api tok
   CONNECT_APP_API=""
@@ -13641,10 +13917,16 @@ _connect_app_post() {  # <caller> <text> <metadata json>
   f="$CONNECT_DIR/.app-post.$$"
   ( umask 077; jq -nc --arg a "${1#agent-}" --arg b "$2" --argjson m "$3" '{agent:$a, body:$b, metadata:$m}' > "$f" ) || { rm -f "$f"; return 1; }
   tok=$(sed -n 's/^CONNECTORD_TOKEN=//p' "$CONNECT_CONNECTORD_ENV" 2>/dev/null | head -1)
-  printf 'header = "authorization: Bearer %s"\n' "$tok" \
-    | curl -sS -4 -f -o /dev/null --max-time 15 --config - -X POST -H 'content-type: application/json' \
-        --data-binary "@$f" "$CONNECT_APP_API/server/messages/event" 2>/dev/null || rc=1
-  rm -f "$f"
+  local resp="$f.resp" code
+  code=$(printf 'header = "authorization: Bearer %s"\n' "$tok" \
+    | curl -sS -4 -o "$resp" -w '%{http_code}' --max-time 15 --config - -X POST -H 'content-type: application/json' \
+        --data-binary "@$f" "$CONNECT_APP_API/server/messages/event" 2>/dev/null) || code=000
+  if [[ "$code" =~ ^2[0-9][0-9]$ ]]; then rc=0
+  # DIVE-9861: an encrypted chat (409 e2e_required): the seat's chat plugin seals it.
+  elif [[ "$code" == 409 ]] && grep -q '"e2e_required"' "$resp" 2>/dev/null; then
+    _connect_app_sealed "$1" "$2" "$3" && CONNECT_APP_SEALED=1 || rc=1
+  else rc=1; fi
+  rm -f "$f" "$resp"
   return "$rc"
 }
 
@@ -13695,6 +13977,12 @@ _connect_app_words() {  # <kind> <check> <site> <reason> <who>
     [[ -n "$reason" ]] && APP_TEXT+=$'\n'"What to do: ${reason}"
     APP_TEXT+=$'\n\n'"Tap Open to see that page in the browser on your server. Do it, then tap Done."
     APP_LABEL="Open ${site}"
+  elif [[ "$kind" == handoff ]]; then
+    # DIVE-10003: Telegram's take-over (DIVE-5287), the same window the agent drives.
+    APP_TEXT="🖐 ${who} is working in ${site} and needs you to take over."
+    [[ -n "$reason" ]] && APP_TEXT+=$'\n'"What for: ${reason}"
+    APP_TEXT+=$'\n\n'"Tap Take over to open the same browser window ${who} is using on your server. ${who} waits while you are in it. Tap Done when you are finished, and ${who} carries on from the page you left."
+    APP_LABEL="Take over ${site}"
   else
     APP_TEXT="🔐 ${who} asks you to log in to ${site} in the browser on your server."
     [[ -n "$reason" ]] && APP_TEXT+=$'\n'"Why: ${reason}"
@@ -13755,6 +14043,15 @@ _connect_app_nolink() {  # <caller> <site> <kind> <url> <reason> <check> <why>
 # Root, from _connect_request.
 _connect_app_ask() {  # <caller> <site> <kind> <url> <reason> <check>
   local caller="$1" site="$2" host
+  # DIVE-9861: a 5dive server has its address already, and no login shell to fall back to.
+  if _connect_has_front; then
+    host=$(sed -n 's/^FIVE_DOMAIN=//p' "$CONNECT_PROVISIONING_ENV" 2>/dev/null | head -1)
+    [[ "$host" =~ ^[A-Za-z0-9.-]+$ ]] \
+      || die "$E_UNAVAILABLE" "nobody was asked: this 5dive server names no web address for a Connect link. Tell the owner in your reply that $site needs them in Connected sites in the 5dive app."
+    _connect_app_send "$@" "$host" \
+      || die "$E_UNAVAILABLE" "nobody was asked: $CONNECT_APP_WHY. Nothing is left open. Tell the owner in your reply that $site needs them in Connected sites in the 5dive app."
+    _connect_app_told "$site" "$host"; return 0
+  fi
   if _connect_app_host now; then
     host="$CONNECT_APP_HOST"
     if _connect_app_send "$@" "$host"; then
@@ -13797,6 +14094,7 @@ _connect_app_later() {  # <caller> <site> <kind> <url> <reason> <check>
 _connect_app_told() {  # <site> <host>
   printf 'asked the owner in your chat in the 5dive app: one Connect link to %s in this box'"'"'s browser (on https://%s, one use, until %s), with Done and Not now. You never see the link. Nothing is bound until they open it.\n' \
     "$1" "$2" "$CONNECT_APP_EXP"
+  (( CONNECT_APP_SEALED )) && printf 'Your chat with the owner is encrypted, so your chat plugin sends it sealed; if it cannot seal it, the owner gets nothing, and the link closes by itself when it expires.\n' || true
   _connect_app_next_steps "$1"
 }
 
@@ -13804,12 +14102,39 @@ _connect_app_next_steps() {  # <site>
   printf 'Their Done or Not now comes back to you as a chat message. Then run: 5dive browser connect-done %s (it closes their view and gives you the verdict). Do not poll.\n' "$1"
 }
 
+# AN ASK THE OWNER ALREADY CLOSED IN THE VIEW (DIVE-10015, report 2359). Done
+# pressed inside the view closes an app ask there (_connect_view_done), and the
+# agent, told by the chat to run connect-done, was refused "nothing of yours
+# waits", which read like an error next to a note that said all was well. The
+# view's Done leaves this short record; connect-done reads it once and says so.
+CONNECT_APP_TOMB_TTL=7200
+_connect_app_tomb() {  # <seat> <site> <kind> <check> <status>
+  local rec; rec=$(_connect_app_rec "$1" "$2")
+  mkdir -p "${rec%/*}" 2>/dev/null && chmod 700 "${rec%/*}" 2>/dev/null || return 0
+  ( umask 077; printf 'seat=%s\nsite=%s\nkind=%s\nclosed=view\nclosed_at=%s\ncheck=%s\nstatus=%s\n' \
+      "$1" "$2" "$3" "$(date -u +%s)" "$4" "$(printf '%s' "$5" | tr -d '\000-\037\177')" > "$rec" ) 2>/dev/null || true
+}
+
 # Root: the asking seat closes its own app ask, after the owner's Done or Not now.
 _connect_app_done() {  # <caller> <site>
-  local caller="$1" site="$2" rec code kind out rc=0 st src chk
+  local caller="$1" site="$2" rec code kind out rc=0 st src chk at
   _valid_site "$site" || die "$E_USAGE" "'$site' is not a site"
   rec=$(_connect_app_rec "$caller" "$site")
   code=$(_connect_field "$rec" done) kind=$(_connect_field "$rec" kind)
+  if [[ ! "$code" =~ ^[0-9a-f]{48}$ && "$(_connect_field "$rec" closed)" == view ]]; then
+    at=$(_connect_field "$rec" closed_at); st=$(_connect_field "$rec" status); chk=$(_connect_field "$rec" check)
+    rm -f -- "$rec"
+    if [[ "$at" =~ ^[0-9]+$ ]] && (( $(date -u +%s) - at <= CONNECT_APP_TOMB_TTL )); then
+      if [[ "$kind" == challenge ]]; then
+        printf 'the owner already pressed Done in the view, so their view of %s is closed and the box'"'"'s %s browser is yours. %s\n' "$site" "$site" "${st:+$st.}"
+        [[ "$chk" == still ]] && printf 'A check is still on the page: say so once and stop; never try to solve it.\n'
+        printf 'The [browser challenge] message has what the page shows now. First check what already happened (did the step you were on go through?) so nothing is sent twice, then carry on in that browser: 5dive browser snapshot %s <the page>, then act %s … (not a bare URL).\n' "$site" "$site"
+      else
+        printf 'the owner already pressed Done in the view, so their view of %s is closed. The [browser connect] message has the verdict; carry on.\n' "$site"
+      fi
+      return 0
+    fi
+  fi
   [[ "$code" =~ ^[0-9a-f]{48}$ ]] || die "$E_USAGE" "nothing of yours waits on $site in the owner's app chat"
   out=$( CONNECT_APP_OK=1 _connect_done "$caller" "$code" app ) || rc=$?
   _connect_app_drop "$caller" "$site"
@@ -13820,6 +14145,10 @@ _connect_app_done() {  # <caller> <site>
     challenge)
       printf 'the owner'"'"'s view is closed and the %s browser is back in your hands. %s\n' "$site" "${st:+$st.}"
       [[ "$chk" == still ]] && printf 'A check is still on the page: say so once and stop; never try to solve it.\n'
+      printf 'First check what already happened (did the step you were on go through?) so nothing is sent twice, then re-read the page in the box'"'"'s %s browser and carry on there: 5dive browser snapshot %s <the page>, then act %s … (not a bare URL).\n' "$site" "$site" "$site" ;;
+    handoff)
+      # DIVE-10003: a take-over from the app chat hands the same window back.
+      printf 'the owner is finished in %s: the window is back in your hands, on the page they left. %s\n' "$site" "${st:+Status: $st.}"
       printf 'First check what already happened (did the step you were on go through?) so nothing is sent twice, then re-read the page and carry on.\n' ;;
     *)
       if [[ "$src" == 0 ]]; then printf '%s is connected: %s\n' "$site" "$st"
@@ -13893,11 +14222,14 @@ _connect_vault_link() {  # <name>
   rm -f "$err"; printf '%s' "$u"
 }
 
-_connect_login_ask() {  # <caller> <site> <url>
-  local caller="$1" site="$2" url="$3" host name first=signin now asks why="" vault="" kbf o resp sent=0
+_connect_login_ask() {  # <caller> <site> <url> [saved-failed]
+  local caller="$1" site="$2" url="$3" host name first=signin now asks why="" vault="" kbf o resp sent=0 saved
   _valid_site "$site" && [[ "$site" != "$PUBLIC_SITE" ]] \
     || die "$E_USAGE" "'$site' is not a site a person can log in to"
   [[ -z "$url" ]] || _connect_page_ok "$site" "$url" || die "$E_USAGE" "--url must be an http(s) page on $site"
+  # DIVE-9792: the Vault first. A saved login is signed in with, not asked for.
+  [[ "${4:-}" == saved-failed ]] || ! saved="$(_connect_saved_for "$site")" \
+    || _connect_saved_refuse "$site" "${url:-$(_site_url "$site")}" "${saved%% *}" "${saved#* }" login-ask
   _connect_channel "$caller" \
     || die "$E_UNAVAILABLE" "seat '$caller' has no paired Telegram channel, so there is nobody to ask. Never ask for the password in chat: the owner saves the login in the 5dive app's Vault."
   [[ "$CONNECT_TG_TYPE" == claude ]] \
@@ -14064,19 +14396,24 @@ _connect_serve_person() {  # <site> [--url=<page>]
 # unused). Sets CONNECT_LINK_PATH, CONNECT_LINK_EXP (epoch), CONNECT_LINK_HOST.
 _connect_view_link() {  # <site> [--url=<page>]
   local site="$1" err rc out path exp bind token host; shift
-  err=$(mktemp); trap 'rm -f "$err"' EXIT
   _connect_serve_person "$site" "$@"
 
+  # DIVE-10015: no EXIT trap here. A trap naming this function's local fired
+  # after the local was gone (this runs inside a caller's `$( … )`), so under
+  # set -u it printed "err: unbound variable" to the agent and leaked the file.
+  # The viewer's stderr is read once and the file removed at once.
   bind=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  err=$(mktemp)
   rc=0; out=$(_connect_as_box viewer "$site" "--bind=$bind" "--ttl=$CONNECT_VIEW_TTL" 2>"$err") || rc=$?
-  (( rc == 0 )) || die "$E_UNAVAILABLE" "could not open a view of $site: $(tail -1 "$err")"
+  local errtxt; errtxt=$(cat "$err" 2>/dev/null); rm -f -- "$err"
+  (( rc == 0 )) || die "$E_UNAVAILABLE" "could not open a view of $site: $(tail -1 <<<"$errtxt")"
   path=$(printf '%s\n' "$out" | grep -v '^$' | tail -1)
   if [[ ! "$path" =~ ^/browser/viewer/[A-Za-z0-9._-]{1,64}/[0-9a-f]{64}$ ]]; then
     _connect_as_box viewer-revoke "$site" >/dev/null 2>&1 || true
     die "$E_UNAVAILABLE" "the box returned an unusable viewer link; nothing was sent"
   fi
   # ONE CLOCK ORIGIN, the ticket's (same reason as the dashboard's route).
-  exp=$(sed -n 's/.*expires \([0-9-]*T[0-9:]*Z\).*/\1/p' "$err" | head -1)
+  exp=$(sed -n 's/.*expires \([0-9-]*T[0-9:]*Z\).*/\1/p' <<<"$errtxt" | head -1)
   exp=$(date -u -d "$exp" +%s 2>/dev/null || true)
   if [[ ! "$exp" =~ ^[0-9]+$ ]]; then
     _connect_as_box viewer-revoke "$site" >/dev/null 2>&1 || true
@@ -14150,6 +14487,27 @@ _connect_site_is_input() {  # <site>
   [[ "$(_kv "$PROFILE_ROOT/$BOX_SEAT/$1/.5dive-serve" drive 2>/dev/null)" == input ]]
 }
 
+# THE AGENT CARRIES ON IN THE BROWSER THE OWNER CLEARED (DIVE-10015, report 2359).
+# An agent with no login for the site met the check in its OWN public profile;
+# the owner cleared it in the box seat's <site> browser, which Done re-serves and
+# reads back. The agent's last-page crumb still named the public profile, so its
+# next `act <that url>` carried on there (_flow_site), on the captcha, in every
+# tab. Done now points that crumb at <site>: the agent's next act on the page
+# goes to the box's <site> browser (brokered, through the offer the serve
+# wrote), the one the look above read. A seat with its own <site> profile is
+# untouched: that profile IS the one the owner was shown. Root writes it AS the
+# seat, in the seat's own store, so a planted link cannot turn it into a root
+# write elsewhere.
+_connect_hand_back() {  # <seat> <site> <page>
+  local seat="$1" site="$2" page="$3" d
+  [[ "$seat" != "$BOX_SEAT" && "$page" =~ ^https?:// ]] && _valid_site "$site" && ! _is_public "$site" || return 0
+  d="$PROFILE_ROOT/$seat"
+  [[ -d "$d" && ! -L "$d" && ! -d "$d/$site" ]] || return 0
+  _as_seat "$seat" bash -c 'umask 077; f="$1/.5dive-last-page"; printf "%s\t%s\t%s\n" "$2" "$(date +%s)" "$3" > "$f.$$" && mv -f -- "$f.$$" "$f" || rm -f -- "$f.$$"' \
+    _ "$d" "$site" "$page" >/dev/null 2>&1 || true
+  return 0
+}
+
 _connect_done() {  # <caller> <code> <sender>
   local caller="$1" code="$2" sender="$3" site out rc
   _connect_claim "$caller" "$code" done "$sender"
@@ -14182,6 +14540,7 @@ _connect_done() {  # <caller> <code> <sender>
     else
       st="the view is closed; the browser did not restart for the agent, so its next command starts it (the cleared check is kept in the profile)"
     fi
+    _connect_hand_back "$caller" "$site" "$page"
     printf 'site=%s\nkind=challenge\nstatus_rc=0\ncheck=%s\ntitle=%s\npage=%s\nstatus=%s\n' \
       "$site" "$seen" "${LOOK_TITLE:-}" "${LOOK_PAGE:-}" "$st"
     return 0
@@ -14373,7 +14732,8 @@ _connect_view_done() {  # <caller> <site> <bind>
     note="[browser challenge] The owner tapped Done for $site. The box browser for $site is back in your hands. "
     if [[ -n "$st" ]]; then note+="What it shows now: $st. "; else note+="The box did not say what the page shows now. "; fi
     note+="Carry on with the task now, without asking them again: first check what already happened (did the step you were on go through?) so nothing is sent twice, "
-    note+="then re-read the page you were stopped on (5dive browser snapshot <that url>) and continue from that step. "
+    # DIVE-10015: name the profile, so the agent reads the browser the owner cleared.
+    note+="then re-read the page you were stopped on in the box's $site browser (5dive browser snapshot $site <that url>; act $site …, not a bare URL) and continue from that step. "
     note+="If a check is still on the page, say so once and stop; never try to solve it."
   else
     note="[browser connect] The owner finished logging in to $site. \`5dive browser status $site\` said: ${st:-nothing}"
@@ -14406,7 +14766,10 @@ _connect_view_done() {  # <caller> <site> <bind>
   fi
   _connect_view_chat "$seat" "$msgs" "$text" "$kb"
   [[ "$via" == shell ]] && _connect_shell_drop "$seat" "$site"
-  [[ "$via" == app ]] && _connect_app_drop "$seat" "$site"
+  if [[ "$via" == app ]]; then
+    _connect_app_drop "$seat" "$site"
+    _connect_app_tomb "$seat" "$site" "$kind" "$chk" "$st"
+  fi
   printf '%s' "$note" | "$SAVED_CLI" agent send "$who" --message-file=- >/dev/null 2>&1 \
     || printf 'browser: could not message %s; the view is closed and the verdict stands\n' "$who" >&2
   printf 'result=%s\n' "$result"
@@ -14425,14 +14788,16 @@ cmd_connect_priv() {
   CONNECT_CALLER=$(_connect_caller) && [[ -n "$CONNECT_CALLER" ]] \
     || die "$E_PERM" "_connect must be reached through sudo from an agent seat"
   case "${w[0]:-}" in
-    request) (( ${#w[@]} == 3 )) || die "$E_USAGE" "_connect request <site> <reason>"
-             _connect_request "$CONNECT_CALLER" "${w[1]}" "${w[2]}" ;;
+    request) (( ${#w[@]} == 3 )) || [[ ${#w[@]} == 4 && "${w[3]}" == saved-failed ]] \
+               || die "$E_USAGE" "_connect request <site> <reason> [saved-failed]"
+             _connect_request "$CONNECT_CALLER" "${w[1]}" "${w[2]}" ${w[3]:+"${w[3]}"} ;;
     challenge) (( ${#w[@]} == 4 )) || die "$E_USAGE" "_connect challenge <site> <url> <reason>"
              _connect_request "$CONNECT_CALLER" "${w[1]}" "${w[3]}" challenge "${w[2]}" ;;
     handoff) (( ${#w[@]} == 3 )) || die "$E_USAGE" "_connect handoff <site> <reason>"
              _connect_request "$CONNECT_CALLER" "${w[1]}" "${w[2]}" handoff ;;
-    login-ask) (( ${#w[@]} == 3 )) || die "$E_USAGE" "_connect login-ask <site> <url>"
-             _connect_login_ask "$CONNECT_CALLER" "${w[1]}" "${w[2]}" ;;
+    login-ask) (( ${#w[@]} == 3 )) || [[ ${#w[@]} == 4 && "${w[3]}" == saved-failed ]] \
+               || die "$E_USAGE" "_connect login-ask <site> <url> [saved-failed]"
+             _connect_login_ask "$CONNECT_CALLER" "${w[1]}" "${w[2]}" ${w[3]:+"${w[3]}"} ;;
     tap)     (( ${#w[@]} == 3 )) || die "$E_USAGE" "_connect tap <code> <telegram user id>"
              _connect_tap "$CONNECT_CALLER" "${w[1]}" "${w[2]}" ;;
     done)    (( ${#w[@]} == 3 )) || die "$E_USAGE" "_connect done <code> <telegram user id>"
@@ -14448,11 +14813,12 @@ cmd_connect_priv() {
 # `connect-request` — the agent's verb. Unprivileged: it only hands the request
 # to root, which is where the code is minted and the button sent.
 cmd_connect_request() {
-  local site="" reason="" rc=0 challenge=0 url=""
+  local site="" reason="" rc=0 challenge=0 url="" sf=()
   while (($#)); do
     case "$1" in
       --reason=*) reason="${1#*=}" ;;
       --challenge) challenge=1 ;;
+      --saved-failed) sf=(saved-failed) ;;   # DIVE-9792: the Vault's login was refused
       --url=*) url="${1#*=}" ;;
       -h|--help) usage; return 0 ;;
       -*) die "$E_USAGE" "unknown flag: $1" ;;
@@ -14461,6 +14827,7 @@ cmd_connect_request() {
   done
   [[ -n "$site" ]] || die "$E_USAGE" "which site? e.g. 5dive browser connect-request booking.com --reason=\"to search hotels for you\""
   _valid_site "$site" && [[ "$site" != "$PUBLIC_SITE" ]] || die "$E_USAGE" "'$site' is not a site a person can log in to"
+  (( challenge && ${#sf[@]} )) && die "$E_USAGE" "--saved-failed goes with a login ask, not --challenge (a robot check is not a login)"
   if (( challenge )); then
     # DIVE-5200: stuck on a captcha. Name the SITE (the host), even when the page
     # was read in the public profile: the check is cleared in a box browser for
@@ -14471,7 +14838,7 @@ cmd_connect_request() {
     printf '%s\0' challenge "$site" "$url" "$reason" | "${CONNECT_PRIV[@]}" || rc=$?
   else
     [[ -z "$url" ]] || die "$E_USAGE" "--url goes with --challenge (the page you were stopped on)"
-    printf '%s\0' request "$site" "$reason" | "${CONNECT_PRIV[@]}" || rc=$?
+    printf '%s\0' request "$site" "$reason" "${sf[@]}" | "${CONNECT_PRIV[@]}" || rc=$?
   fi
   if (( rc == 1 )) && [[ "${CONNECT_PRIV[0]}" == sudo ]] && ! sudo -n -l /usr/local/bin/5dive browser _connect >/dev/null 2>&1; then
     _connect_has_front || die "$E_PERM" "this seat has no grant to send a Connect request, so nobody was asked. Tell the owner in your reply that $site needs them in the browser on this box."
@@ -14483,12 +14850,15 @@ cmd_connect_request() {
 # Unprivileged, like connect-request, and through the same grant: root mints the
 # Connect code and the save link and sends the one message.
 cmd_login_ask() {
-  local site="" url="" rc=0
+  local site="" url="" rc=0 sf=()
   while (($#)); do
     case "$1" in
       --url=*) url="${1#*=}" ;;
+      --saved-failed) sf=(saved-failed) ;;   # DIVE-9792: the Vault's login was refused
       -h|--help)
-        printf '%s login-ask <site> [--url=<sign-in page>]\n' "$PROG"
+        printf '%s login-ask <site> [--url=<sign-in page>] [--saved-failed]\n' "$PROG"
+        printf '  A login the Vault already holds for the site is not asked for: nothing is sent, and you are\n'
+        printf '  told its name to sign in with. --saved-failed: that sign-in was refused, so ask anyway.\n'
         printf '  At a sign-in form with nothing saved: one owner message with "Sign in once" (recommended)\n'
         printf '  and "Save in Vault". A second ask for the site within 7 days puts the Vault first.\n'
         printf '  Never ask for a password in chat. Next turn: fill "saved":"<name>.login" / .password / .2fa.\n'
@@ -14500,7 +14870,7 @@ cmd_login_ask() {
   [[ -n "$site" ]] || die "$E_USAGE" "which site? e.g. 5dive browser login-ask github.com"
   _valid_site "$site" && [[ "$site" != "$PUBLIC_SITE" ]] || die "$E_USAGE" "'$site' is not a site a person can log in to"
   [[ -z "$url" ]] || _connect_page_ok "$site" "$url" || die "$E_USAGE" "--url must be the http(s) sign-in page on $site, got: $url"
-  printf '%s\0' login-ask "$site" "$url" | "${CONNECT_PRIV[@]}" || rc=$?
+  printf '%s\0' login-ask "$site" "$url" "${sf[@]}" | "${CONNECT_PRIV[@]}" || rc=$?
   if (( rc == 1 )) && [[ "${CONNECT_PRIV[0]}" == sudo ]] && ! sudo -n -l /usr/local/bin/5dive browser _connect >/dev/null 2>&1; then
     die "$E_PERM" "this seat has no grant to message the owner. Never ask for the password in chat: the owner saves the login in the 5dive app's Vault."
   fi
