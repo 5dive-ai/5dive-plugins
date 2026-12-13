@@ -174,6 +174,11 @@ back on (`5dive browser gate` lists them), the verb stops (75) and says so: ask 
   shows a card ("card ending 1234"), fill `"saved":"<name>.number"` / `.exp` / `.cvc` / `.holder`;
   the pay click still asks the owner. None saved: `sudo 5dive secret link --save=card --card`
   makes the owner's one-time page for one.
+- Something to sign: if `sudo 5dive secret saved ls` shows a signature ("(signature)"), a PDF here is
+  `5dive browser sign-pdf <in.pdf> --with=<name> --out=<signed.pdf> --to="<other party>" --title="<document>"`
+  (add `--page`/`--at=<x>,<y>` for the signature line); a signing page is an upload step with
+  `"saved":"<name>.image"`. Both ask the owner first (exit 73); on their yes re-run with `--approved=<id>`.
+  None saved: `sudo 5dive secret link --save=signature --signature` makes the owner's one-time page.
 
 - Two accounts on one site (`github.com_work`, `github.com_personal`): ask the owner which one,
   never guess, then name it: `5dive browser act github.com_work <url> …`.

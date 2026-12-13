@@ -909,8 +909,16 @@ async function typeKeys(page, sel, value, delayMs, { timeoutMs = 30000 } = {}) {
 //     publish or send — pay and delete still read it;
 //   - "Submit" in a form that only reads (method="get", or role=search) is not
 //     publish. A form with no method is NOT taken as GET: a script posts most of them.
+// SIGNING IS THE OWNER'S TOO (DIVE-10570): the button that puts a signature on a
+// document — DocuSign's «Adopt and Sign», «Sign now», «Click to sign», «Finish
+// signing», «Apply signature» — is `sign`, read before publish (whose «submit»
+// would take «Sign and submit»). «Sign in», «Sign up», «Sign out» and a field
+// called «Signature» are none of these. Letters, not \b: \b is ASCII-only, and
+// «Unterschreiben», «Firmar», «Подписать» are signing buttons too.
+const SIGN_RE = /(?:^|[^\p{L}])(?:adopt and sign|sign (?:now|here|it|document|the document|and (?:submit|send|finish|continue|close|accept))|click to sign|e-?sign(?: now)?|apply (?:my |your )?signature|insert signature|finish signing|(?:jetzt )?unterschreiben|firmar(?: documento| ahora)?|signer le document|подписать)(?![\p{L}])/iu;
 const RISK = [
   ['pay', /\b(buy|buy now|purchase|place (your |my )?order|order now|(complete|confirm|finish|submit) (your |my )?(checkout|order|purchase|payment)|pay( now)?|subscribe|donate|book now|start (free )?trial|upgrade( now)?)\b/i],
+  ['sign', SIGN_RE],
   ['publish', /\b(publish|tweet|reply|repost|retweet|share|comment|submit|save and publish|go live)\b/i],
   ['send', /\b(send|send now|send message|send email)\b/i],
   ['delete', /\b(delete|remove|discard|erase|trash|destroy|deactivate|close (my )?account|unsubscribe|empty trash)\b/i],
@@ -1133,6 +1141,11 @@ function _payloadIn(arg) {
     if (m) out.amount = norm(m[0]);
     var payee = first('[aria-label*="payee" i],[data-payee],[name=payee]');
     out.payee = payee || String((document.location && document.location.hostname) || '');
+  } else if (arg.cls === 'sign') {
+    // DIVE-10570: which document, on whose page. The title is the page's; the
+    // owner sees the screenshot of the page too.
+    out.document = cut(String(document.title || ''), 160);
+    out.site = String((document.location && document.location.hostname) || '');
   } else if (arg.cls === 'publish') {
     var t = first('[role=textbox],[contenteditable=true],textarea');
     if (t) out.text = cut(t, 280);
@@ -1163,6 +1176,14 @@ function cleanPayload(p) {
 }
 
 async function stepRisk(page, step, sel) {
+  // DIVE-10570: an upload of the owner's saved signature (bin/browser sets `sign`
+  // on it, from the root hop, whatever the agent wrote) IS signing, whatever the
+  // control is called: it asks unless the owner set sign=allow.
+  if (step && step.op === 'upload' && step.sign === true) {
+    let payload = {};
+    try { payload = await page.evaluate(_payloadIn, { sel: null, op: 'upload', cls: 'sign', payloadOf: true }); } catch (e) { payload = {}; }
+    return { cls: 'sign', label: 'upload your saved signature', payload: cleanPayload(payload) };
+  }
   if (!step || (step.op !== 'click' && step.op !== 'press')) return null;
   let cls = null, label = '';
   let at = page, inSel = sel;   // a control inside a frame is read in its frame (DIVE-6966)
