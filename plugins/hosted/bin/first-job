@@ -19,8 +19,10 @@
 # PROVENANCE. Between the two `====` markers is core's src/cmd_agent_first_job.sh
 # at 5dive-ai/5dive 2edbe6f9 with ONE function replaced: _first_job_task files the
 # done task through core's `5dive task record-done` instead of an INSERT into
-# core's tasks table (a plugin never writes core's schema).
-# tests/hosted_first_job_unit.sh pins the rest byte for byte. This prelude and the
+# core's tasks table (a plugin never writes core's schema). DIVE-10544 changed it
+# here only: a solo ask re-sends the job when its seat restarts mid-job, and a
+# team lead's job is an open board task from the start (_first_job_team_task).
+# tests/hosted_first_job_unit.sh pins the carried body by hash. This prelude and the
 # entry trailer stand in for the core helpers the body uses, with core's
 # messages, envelopes and exit codes.
 #
@@ -129,7 +131,17 @@ FIRST_JOB_DIR="${FIRST_JOB_DIR:-$STATE_DIR/first-jobs}"
 FIRST_JOB_ASK_TIMEOUT="${FIRST_JOB_ASK_TIMEOUT:-1200}"
 FIRST_JOB_WATCH_SECS="${FIRST_JOB_WATCH_SECS:-259200}"
 FIRST_JOB_WATCH_SLEEP="${FIRST_JOB_WATCH_SLEEP:-60}"
-FIRST_JOB_MAX_SEC="${FIRST_JOB_MAX_SEC:-262800}"
+FIRST_JOB_MAX_SEC="${FIRST_JOB_MAX_SEC:-349200}"
+# DIVE-10544: a team lead's job is a board task; the unit waits this long for it
+# (from when it was filed, so a restarted unit does not extend it), polling the
+# board every FIRST_JOB_TASK_POLL. The hard limit above is this wait, the 72h
+# watch and an hour of slack.
+FIRST_JOB_TASK_WAIT_SECS="${FIRST_JOB_TASK_WAIT_SECS:-86400}"
+FIRST_JOB_TASK_POLL="${FIRST_JOB_TASK_POLL:-30}"
+# DIVE-10544: how often a solo ask checks that its seat was not restarted, and
+# how many restarts it re-sends the job after.
+FIRST_JOB_SEAT_POLL="${FIRST_JOB_SEAT_POLL:-5}"
+FIRST_JOB_RESEND_MAX="${FIRST_JOB_RESEND_MAX:-3}"
 
 # Harness seams. Nothing on a box sets these.
 _first_job_self()   { printf '%s' "${FIVE_FIRST_JOB_SELF:-/usr/local/bin/5dive}"; }
@@ -275,17 +287,53 @@ _first_job_spawn() {
     -- "$(_first_job_self)" agent _first_job_run "$name" "$token" >/dev/null 2>&1
 }
 
+# _first_job_seat_id <name> — the seat unit's systemd InvocationID, which
+# changes on every start of the unit; empty when it is not running or unknown.
+_first_job_seat_id() {
+  systemctl show -p InvocationID --value "5dive-agent@${1}.service" 2>/dev/null || true
+}
+
 # _first_job_ask <name> <prompt-file> — the reply on stdout, rc 0; or the reason
 # on stdout, rc 1. A just-hired agent may still be booting, so a send that never
 # reached its pane (not running, or the ask's fast delivery failure) is retried;
 # a real reply timeout is not — it already waited the full bound.
+# DIVE-10544: the seat can also be RESTARTED while it works the job (the box
+# moves a new team off the demo AI onto the owner's own one minutes after hire:
+# `agent set-account` restarts every seat it moves), and the fresh session never
+# saw the ask, which would then wait out its full bound for nothing. So the ask
+# runs in the background while the seat's unit is watched: a new InvocationID
+# ends that ask and sends the job again to the restarted seat, at most
+# FIRST_JOB_RESEND_MAX times.
 _first_job_ask() {
-  local name="$1" pf="$2" out="" rc t0 n=0 msg=""
+  local name="$1" pf="$2" token="${3:-}" out="" rc t0 n=0 msg="" resent=0 sid cur apid of restarted
   local max="${FIRST_JOB_ASK_ATTEMPTS:-4}" pause="${FIRST_JOB_ASK_RETRY_SLEEP:-30}"
   while :; do
-    n=$((n + 1)); t0=$SECONDS; rc=0
-    out=$("$(_first_job_self)" --json agent ask "$name" --message-file="$pf" \
-            --timeout="$FIRST_JOB_ASK_TIMEOUT" --from=first-job 2>/dev/null) || rc=$?
+    n=$((n + 1)); t0=$SECONDS; rc=0; restarted=0
+    sid=$(_first_job_seat_id "$name")
+    of=$(mktemp "$FIRST_JOB_DIR/.ask.XXXXXX") || { printf 'could not create a reply file'; return 1; }
+    "$(_first_job_self)" --json agent ask "$name" --message-file="$pf" \
+      --timeout="$FIRST_JOB_ASK_TIMEOUT" --from=first-job >"$of" 2>/dev/null &
+    apid=$!
+    while kill -0 "$apid" 2>/dev/null; do
+      sleep "$FIRST_JOB_SEAT_POLL"
+      kill -0 "$apid" 2>/dev/null || break
+      cur=$(_first_job_seat_id "$name")
+      if [[ -n "$sid" && -n "$cur" && "$cur" != "$sid" ]]; then
+        restarted=1; kill "$apid" 2>/dev/null || true; break
+      fi
+    done
+    wait "$apid" 2>/dev/null || rc=$?
+    out=$(cat "$of" 2>/dev/null) || out=""
+    rm -f "$of"
+    if (( restarted )); then
+      if (( resent < FIRST_JOB_RESEND_MAX )); then
+        resent=$((resent + 1)); n=0
+        [[ -z "$token" ]] || _first_job_state_merge "$token" '{resent:$c, resentAt:$a}' --argjson c "$resent" \
+          --arg a "$(date -u +%Y-%m-%dT%H:%M:%SZ)" 2>/dev/null || true
+        sleep "$pause"; continue
+      fi
+      printf 'the agent restarted %s times while working the job' "$resent"; return 1
+    fi
     if (( rc == 0 )); then
       msg=$(jq -r '.data.reply // empty' <<<"$out" 2>/dev/null) || msg=""
       [[ -n "${msg//[[:space:]]/}" ]] && { printf '%s' "$msg"; return 0; }
@@ -296,6 +344,81 @@ _first_job_ask() {
       sleep "$pause"; continue
     fi
     printf '%s' "${msg:-agent ask failed (exit $rc)}"; return 1
+  done
+}
+
+# _first_job_lead_team <name> — the key of the team <name> leads (an active
+# project whose lead it is, with at least one other member), or nothing.
+_first_job_lead_team() {
+  local out=""
+  out=$("$(_first_job_self)" --json project ls 2>/dev/null) || return 1
+  jq -r --arg n "$1" 'first(.data.projects[]? | select(.lead_agent == $n
+      and ((.status // "active") == "active") and ((.members // []) | length) >= 2) | .key) // empty' \
+    <<<"$out" 2>/dev/null
+}
+
+# _first_job_team_prompt <job> — the open task's body for a team lead.
+_first_job_team_prompt() {
+  printf 'Your owner just hired your team and picked its first job: «%s». You lead it: plan it, give the parts to your teammates as tasks (5dive task add … --assignee=<teammate>), check what they hand back, and when the whole job is done close THIS task with a short result. If you need something you don'"'"'t have (a link, a name), make a sensible assumption, say which, and do the job anyway. The result is sent to your owner in Telegram as your team'"'"'s first message, so write it as that message: start with what was made and where to find it, no preamble.\n' "$1"
+}
+
+# _first_job_team_task <token> <name> <job> — DIVE-10544: when <name> leads a
+# team, the job is an OPEN task assigned to it from the first minute: the
+# heartbeat dispatches it, a restarted seat picks it up again, the lead files
+# its parts to the team, and the owner's Tasks screen shows it while it runs
+# (the one-shot ask showed nothing until a born-done row at the end, and died
+# with the seat). The ident on stdout, kept on the record (mode "task"), so a
+# restarted run waits on the same task and never files a second. rc 1 = not a
+# lead, or the board refused the row: the caller asks instead.
+_first_job_team_task() {
+  local token="$1" name="$2" job="$3" st ident="" team="" title out="" bf
+  st=$(_first_job_state "$token")
+  if [[ "$(jq -r '.mode // empty' "$st" 2>/dev/null)" == task ]]; then
+    ident=$(jq -r '.task // empty' "$st" 2>/dev/null) || ident=""
+    [[ -n "$ident" ]] && { printf '%s' "$ident"; return 0; }
+  fi
+  team=$(_first_job_lead_team "$name") || team=""
+  [[ -n "$team" ]] || return 1
+  # The board caps a title at 200 characters; the body carries the whole job.
+  title="$job"
+  (( ${#title} <= 120 )) || title="${title:0:119}…"
+  bf=$(mktemp "$FIRST_JOB_DIR/.body.XXXXXX") || return 1
+  _first_job_team_prompt "$job" >"$bf"
+  # high: never held by a filing cap; --task-budget=none: never by the lane's
+  # WIP cap; --review=none: the lead's done is the end (no grader on a job).
+  out=$("$(_first_job_self)" --json task add --assignee="$name" --project="$team" \
+          --priority=high --review=none --task-budget=none --from=telegram \
+          --body-file="$bf" -- "$title" 2>/dev/null) || out=""
+  rm -f "$bf"
+  ident=$(jq -r '.data.ident // empty' <<<"$out" 2>/dev/null) || ident=""
+  [[ "$ident" =~ ^[A-Z][A-Z0-9]{0,15}-[0-9]{1,9}$ ]] || return 1
+  _first_job_state_merge "$token" '{mode:"task", task:$i, team:$t, taskEpoch:($e | tonumber)}' \
+    --arg i "$ident" --arg t "$team" --arg e "$(_first_job_now)" || true
+  printf '%s' "$ident"
+}
+
+# _first_job_await_task <token> <ident> — wait for the team's task to close:
+# its result on stdout, rc 0, when done; the reason, rc 1, when cancelled or
+# past FIRST_JOB_TASK_WAIT_SECS from when it was filed.
+_first_job_await_task() {
+  local token="$1" ident="$2" st filed out status result deadline
+  st=$(_first_job_state "$token")
+  filed=$(jq -r '.taskEpoch // empty' "$st" 2>/dev/null) || filed=""
+  [[ "$filed" =~ ^[0-9]+$ ]] || filed=$(_first_job_now)
+  deadline=$(( filed + FIRST_JOB_TASK_WAIT_SECS ))
+  while :; do
+    out=$("$(_first_job_self)" --json task show "$ident" 2>/dev/null) || out=""
+    status=$(jq -r '.data.task.status // empty' <<<"$out" 2>/dev/null) || status=""
+    case "$status" in
+      done)
+        result=$(jq -r '.data.task.result // empty' <<<"$out" 2>/dev/null) || result=""
+        [[ -n "${result//[[:space:]]/}" ]] || result="Your team finished its first job. Open Tasks to see it: ${ident}."
+        printf '%s' "$result"; return 0 ;;
+      cancelled|canceled)
+        printf 'the team cancelled its first job (%s)' "$ident"; return 1 ;;
+    esac
+    (( $(_first_job_now) < deadline )) || { printf 'the team has not finished its first job (%s) in time' "$ident"; return 1; }
+    sleep "$FIRST_JOB_TASK_POLL"
   done
 }
 
@@ -376,7 +499,9 @@ _first_job_watch() {
 }
 
 # _first_job_task <token> <name> <job> <reply> — the job as a done task assigned
-# to the agent, its result the reply; the ident on stdout. Written BORN DONE, in
+# to the agent, its result the reply; the ident on stdout. (A team lead's job is
+# already a task, filed open by _first_job_team_task: its ident is returned.)
+# Written BORN DONE, in
 # one call once the reply is in: an open row assigned to the agent is one the
 # heartbeat would dispatch, and the agent would do the job a second time. The
 # ident is kept on the record, so a restarted run never files it twice.
@@ -412,11 +537,17 @@ cmd_agent_first_job_run() {
   local job; job=$(jq -r '.job // empty' "$st" 2>/dev/null) || job=""
   [[ -n "$job" ]] || fail "$E_GENERIC" "the first-job record has no job"
 
-  local pf ok=0 reply="" err=""
-  pf=$(mktemp "$FIRST_JOB_DIR/.prompt.XXXXXX") || fail "$E_GENERIC" "could not create a prompt file"
-  _first_job_prompt "$job" >"$pf"
-  if reply=$(_first_job_ask "$name" "$pf"); then ok=1; else err="$reply"; reply=""; fi
-  rm -f "$pf"
+  local pf ok=0 reply="" err="" open=""
+  # DIVE-10544: a team lead's job is an open board task (filed now, or the one a
+  # restarted run already filed), and the run waits for the team to close it.
+  if open=$(_first_job_team_task "$token" "$name" "$job"); then
+    if reply=$(_first_job_await_task "$token" "$open"); then ok=1; else err="$reply"; reply=""; fi
+  else
+    pf=$(mktemp "$FIRST_JOB_DIR/.prompt.XXXXXX") || fail "$E_GENERIC" "could not create a prompt file"
+    _first_job_prompt "$job" >"$pf"
+    if reply=$(_first_job_ask "$name" "$pf" "$token"); then ok=1; else err="$reply"; reply=""; fi
+    rm -f "$pf"
+  fi
 
   if (( ok )); then
     # Written AS the agent, 0600, tmp + mv: the plugin polls for this file and

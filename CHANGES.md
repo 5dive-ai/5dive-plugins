@@ -1,5 +1,13 @@
 ## Unreleased
 
+### Fixed — hosted 0.6.1: a new team's first job survives the switch to the owner's own AI, and shows on Tasks from the first minute (DIVE-10544)
+
+- lodar, 12-13, signing up as a Market Publishers buyer: the report he picked during onboarding was never worked and Tasks showed nothing. The first job went to the team lead as a one-shot `agent ask` typed into its window. Three minutes later he connected his own AI, the box moved the team onto it, and that move restarts every seat. The fresh session never saw the ask, nothing re-sent it, and the job stayed "running" with no task on the board.
+- A team lead's first job is now an open task on the board, assigned to the lead in the team's project, high priority, no grader, from the moment it starts. The lead plans it and hands parts to the team. The owner sees it on Tasks while it runs, and a restarted seat picks it up again from the board. When the lead closes it, its result is the first message, as before, and the done report names the task. A restarted run waits on the task it already filed, never a second one. The wait ends after 24 hours from filing (the unit's hard limit is now 97 hours).
+- A solo agent is still asked directly, and now a restart mid-job no longer loses the job: the seat's unit is watched while the ask waits. A new start of the unit ends that ask, and the job is sent again to the new session, at most 3 times (`resent` on the record).
+- Not a lead (a solo project, a member, an archived team, an unreadable project list), or a board that refuses the row: asked as before. A cancelled team task fails the job with the reason.
+- `tests/hosted_first_job_unit.sh`: TM1-TM6 (the team task) and RS1-RS2 (the restart re-send), plus NC3-NC5: a copy that never watches the seat, one without the open-task check and one that always asks are each caught. J0 and W4 re-pinned to the new limit and the new carried body. 66 arms, 66 pass.
+
 ### Fixed — dashboard 0.5.53: an agent working a task stops posting progress in the owner's app chat (DIVE-10516)
 
 - Every message an agent sends to the app chat pings the owner's phone. The dashboard plugin's instructions said only "anything you want them to see must go through the reply tool", so a turn working a task another agent filed used the chat as its status board (one box: 65 progress lines in 3 days).

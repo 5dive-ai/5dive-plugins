@@ -6,7 +6,7 @@ own servers as that server (its box token in `/etc/5dive/connectord.env`).
 | command | what it does |
 |---|---|
 | `5dive partner hire <pack> [--as=<name>]` | on a partner's server: a client's agent hires a colleague from the partner's catalogue. No root. |
-| `5dive first-job …` | the owner's first job at hire: the agent answers it, the reply waits in Telegram, it shows as a done task, the API is told. Root; the 5dive API and running units reach it through core's `5dive agent first-job` / `agent _first_job_run`, which forward here. |
+| `5dive first-job …` | the owner's first job at hire: the agent answers it (re-sent if its seat restarts mid-job), or, for a team's lead, it is an open task on the board from the start (DIVE-10544); the reply waits in Telegram, it shows as a task, the API is told. Root; the 5dive API and running units reach it through core's `5dive agent first-job` / `agent _first_job_run`, which forward here. |
 | `5dive calls allowance\|place\|status` | the phone call minutes a plan includes (Market Publishers: 30 a week), placed on 5dive's phone account: minutes left, place one call (its words on stdin), read it until it ends. Root and admin seats run it; a team member gets `lead_only` and hands the call request to its lead. |
 | `5dive handover status` | the pre-sale handover: what the owner told 5dive before buying goes to their first hire once. Core's heartbeat runs `handover _tick` (root) until it is done. |
 | `5dive team update <team> [--allow-downgrade]` | a premium team bought from 5dive to its newest version: asks 5dive for the buyer's newest signed file and hands it to core's `5dive team import`, which checks and applies it. Root. Core's `team update` forwards to this plugin's `premium-team update`. |
