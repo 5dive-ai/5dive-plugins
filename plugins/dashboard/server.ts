@@ -39,6 +39,7 @@ import { writeDispatcherInbox } from './dispatcher-inbox.ts'
 import { API_BASE_FILE_DEFAULT, readApiBaseFile, resolveApiBase } from './apibase.ts'
 import { DEFAULT_TIMINGS, startGrokDispatcher, tmuxPane } from './grokdispatch.ts'
 import { AGY_DEFAULT_TIMINGS, startAgyDispatcher } from './agydispatch.ts'
+import { OWNER_CHAT_RULE } from './ownerchatrule.ts'
 import { openclawTurn, openclawTurnTimeoutS, startOpenclawDispatcher } from './openclawdispatch.ts'
 import { cliTurn, cliTurnTimeoutS, readerActive, startCliDispatcher } from './clidispatch.ts'
 import { makeRouteProbe, makeSessionInjector, formatInjection, PaneDialogOpen } from './channelroute.ts'
@@ -474,11 +475,17 @@ const mcp = new Server(
     ].join('\n') : AGY ? [
       'A message that starts with "[5dive web chat" was typed by a person in the 5dive web chat (web/mobile app), not in this session. They read only what you send with THIS server\'s reply tool, with the chat_id the message names; your plain text here never reaches them. Never answer it with a Telegram tool.',
       '',
+      // DIVE-10516: no progress lines in the owner's chat.
+      OWNER_CHAT_RULE,
+      '',
       'If the message carries an "[Attached file: <path>]" line, read that path. To share a file back, pass its absolute path in the reply files array.',
       '',
       'Voice notes: a message whose text starts with "[voice note]" was SPOKEN by the person; the rest is its transcript. If it carries a "[Voice note: <path>]" line instead, run `5dive-transcribe <path>` first and answer what it says. Answer a voice note FIRST, before any other tool, with ONE reply call that sets voice: true, in one to three short spoken sentences with no lists, links or code. Do not send a reply before that one to say what you are about to do: every reply to a voice note is spoken. Do not run 5dive-speak yourself. A typed message gets text only.',
     ].join('\n') : [
       'The sender reads the 5dive dashboard chat (web/mobile app), not this session. Anything you want them to see must go through the reply tool — your transcript output never reaches their chat.',
+      '',
+      // DIVE-10516: no progress lines in the owner's chat.
+      OWNER_CHAT_RULE,
       '',
       'Inbound arrives as <channel source="dashboard" chat_id="dashboard" user="..." ts="...">. Pass chat_id back to reply. If the tag has image_path, Read that path (an uploaded file). To share a file back, pass its absolute path in the reply files array — the dashboard serves it as a download.',
       '',

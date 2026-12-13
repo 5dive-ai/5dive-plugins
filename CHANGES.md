@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Fixed — dashboard 0.5.53: an agent working a task stops posting progress in the owner's app chat (DIVE-10516)
+
+- Every message an agent sends to the app chat pings the owner's phone. The dashboard plugin's instructions said only "anything you want them to see must go through the reply tool", so a turn working a task another agent filed used the chat as its status board (one box: 65 progress lines in 3 days).
+- The default and Antigravity instructions now carry the Telegram plugin's rule (send only: finished, blocked on the owner, or your own mistake; progress goes where you track work) plus one line: a turn working a task another agent filed reports on that task, its result or a gate, and writes in the chat only to answer the owner or when blocked on them. Grok and the chat-only visitor agent keep their own contracts. No push-side change.
+- `test/dive10516-owner-chat-rule.test.ts`: 3 arms. Mutations: the rule dropped from the Antigravity branch, then from the default branch, each red.
+
 ### Fixed — mod 0.6.8: a partner's seat opens pull requests on the partner's own private org without the weekly escape (DIVE-10538)
 
 - Report 3297: every week the partner's seat opens a pull request on the partner's own private repo, and every week the guard refused it twice. `public-wording` read the partner's name in the repo path as a public mention, although that rule covers only public 5dive-ai repos. `external-reply` treated the partner's org as a foreign project, so the seat had to set the escape, restart, open the pull request, unset it and restart again. lodar to that seat, 2026-12-13: take the initiative yourself, don't wait on my clicks.
