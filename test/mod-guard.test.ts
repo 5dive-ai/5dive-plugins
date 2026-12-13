@@ -17,7 +17,7 @@
 import { describe, test, expect } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { compile, envSet, evaluate, filesWanted, POLICY_SCHEMA } from '../plugins/mod/hooks/guard'
+import { compile, envAllowList, envSet, evaluate, filesWanted, POLICY_SCHEMA } from '../plugins/mod/hooks/guard'
 
 const ROOT = join(import.meta.dir, '..', 'plugins', 'mod')
 const DOC = JSON.parse(readFileSync(join(ROOT, 'policy', 'guard.json'), 'utf8'))
@@ -829,6 +829,85 @@ describe('policy: heavy-local-install — a Next app\'s whole dependency tree on
     const r = evaluate(SHIPPED, { ...bash('cd /home/claude/projects/5dive/app && npm ci'), host: POKE }, NO_ENV)?.reason ?? ''
     expect(r).toContain('reads CI at the graded head')
     expect(r).toContain('FIVEDIVE_MOD_GUARD_ALLOW_HEAVY_LOCAL')
+  })
+})
+
+describe("DIVE-10538: a partner seat's PR on the partner's own private org", () => {
+  // The partner's name is decoded at run time: this file is public (see public-wording above).
+  const P = Buffer.from('b2lub2E=', 'base64').toString('utf8')
+  const OWN = { FIVEDIVE_MOD_GUARD_OWN_ORGS: P }
+  // Report 3297: the weekly sync PR, as the partner's seat ran it, with the name in title and body.
+  const sync = (repo: string) => bash(`gh pr create -R ${repo} --title "${P} weekly sync" --body "syncs the ${P} pack"`)
+
+  test("report 3297's command passes BOTH policies on the partner's seat", () => {
+    expect(verdict(sync(`${P}/${P}-marketplace`), OWN)).toBeNull()
+    expect(verdict(bash(`gh pr create --repo https://github.com/${P}/${P}-marketplace --fill`), OWN)).toBeNull()
+    expect(verdict(bash(`gh pr comment 3 -R ${P}/${P}-marketplace --body "${P} note"`), OWN)).toBeNull()
+  })
+
+  test("public-wording: the partner's own org is not a public repo, on any seat", () => {
+    const approved = { FIVEDIVE_MOD_GUARD_EXTERNAL_REPLY_APPROVED: '1' } // isolates public-wording
+    expect(verdict(sync(`${P}/${P}-marketplace`), approved)).toBeNull()
+    expect(verdict(bash(`gh pr create --repo='${P}/x' --title "${P} sync" --body "${Buffer.from('c2hvcC5leGFtcGxlLnJ1', 'base64').toString('utf8')}"`), approved)).toBeNull()
+  })
+
+  test('MUTANT: the same PR on a public 5dive-ai repo is still refused, setting or not', () => {
+    expect(verdict(sync('5dive-ai/5dive-marketplace'), OWN)).toBe('public-wording')
+    expect(verdict(sync('5dive-ai/5dive-marketplace'))).toBe('public-wording')
+  })
+
+  test('MUTANT: without the seat setting, the partner org still needs the per-thread approval', () => {
+    expect(verdict(sync(`${P}/${P}-marketplace`))).toBe('external-reply')
+    expect(verdict(sync(`${P}/${P}-marketplace`), { FIVEDIVE_MOD_GUARD_OWN_ORGS: '0' })).toBe('external-reply')
+    expect(verdict(sync(`${P}/${P}-marketplace`), { FIVEDIVE_MOD_GUARD_OWN_ORGS: '' })).toBe('external-reply')
+  })
+
+  test('MUTANT: the setting opens only the org it names, matched whole', () => {
+    expect(verdict(bash('gh pr create -R otherorg/x --fill'), OWN)).toBe('external-reply')
+    expect(verdict(bash(`gh pr create -R ${P}-evil/x --fill`), OWN)).toBe('external-reply')
+    expect(verdict(bash(`gh pr create -R x${P}/x --fill`), OWN)).toBe('external-reply')
+    // a chained second publish on a foreign org is judged on its own
+    expect(verdict(bash(`gh pr create -R ${P}/x --fill && gh pr comment 1 -R otherorg/y --body hi`), OWN)).toBe('external-reply')
+  })
+
+  test("MUTANT: a look-alike org does not ride public-wording's exemption", () => {
+    const approved = { FIVEDIVE_MOD_GUARD_EXTERNAL_REPLY_APPROVED: '1' }
+    expect(verdict(sync(`${P}-evil/x`), approved)).toBe('public-wording')
+    expect(verdict(sync(`x${P}/x`), approved)).toBe('public-wording')
+  })
+})
+
+describe('engine: allow_env (DIVE-10538)', () => {
+  const doc = {
+    v: POLICY_SCHEMA,
+    policies: [
+      {
+        id: 'p',
+        rule: 'r',
+        tools: ['Bash'],
+        text_keys: ['command'],
+        checks: [{ id: 'c', find: 'to=(\\w+)', flags: 'g', group: 1, allow_any: ['^ours$'], allow_env: 'OWN', say: '{match}' }],
+        deny: '{found} [{rule}]',
+      },
+    ],
+  }
+  const c = compile(doc)
+
+  test('a listed value is permitted, comma or space separated, any case', () => {
+    expect(c.drops).toEqual([])
+    expect(evaluate(c, bash('to=ours'), NO_ENV)).toBeNull()
+    expect(evaluate(c, bash('to=theirs'), NO_ENV)?.policy).toBe('p')
+    expect(evaluate(c, bash('to=theirs'), { OWN: 'a, Theirs' })).toBeNull()
+    expect(evaluate(c, bash('to=theirs'), { OWN: 'a theirs' })).toBeNull()
+    expect(evaluate(c, bash('to=other'), { OWN: 'a, theirs' })?.policy).toBe('p')
+  })
+
+  test('the off spellings permit nothing', () => {
+    expect(envAllowList({ OWN: '0' }, 'OWN')).toEqual([])
+    expect(envAllowList({ OWN: 'false' }, 'OWN')).toEqual([])
+    expect(envAllowList({}, 'OWN')).toEqual([])
+    expect(envAllowList({ OWN: 'x' }, undefined)).toEqual([])
+    expect(envAllowList({ OWN: ' A ,b  c,' }, 'OWN')).toEqual(['a', 'b', 'c'])
   })
 })
 

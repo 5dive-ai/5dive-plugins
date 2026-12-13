@@ -44,6 +44,14 @@ export type Check = {
   /** Regexes; a captured value matching any one of them is permitted. */
   allow_any?: string[]
   /**
+   * DIVE-10538: a seat setting whose value lists more permitted values for this check,
+   * comma- or space-separated, matched whole and case-insensitively against the captured
+   * value. It widens ONE check on ONE seat: a partner's seat can name its own org without
+   * that org opening for every seat on the box, and without the policy-wide `unless_env`,
+   * which opens every org. Unset, empty, "0" or "false" adds nothing.
+   */
+  allow_env?: string
+  /**
    * Context the subject must ALSO contain for this check to apply at all. This is what
    * keeps `smoke-verified` in a sentence from reading as applying the label.
    */
@@ -107,6 +115,7 @@ type CompiledCheck = {
   re: RegExp
   group?: number
   allow: RegExp[]
+  allowEnv?: string
   require: RegExp[]
   unless: RegExp[]
   say: string
@@ -177,6 +186,7 @@ export function compile(doc: unknown): Compiled {
           re: re(c.find, c.flags ?? ''),
           ...(typeof c.group === 'number' ? { group: c.group } : {}),
           allow: (c.allow_any ?? []).map((s) => re(s, '')),
+          ...(typeof c.allow_env === 'string' && c.allow_env !== '' ? { allowEnv: c.allow_env } : {}),
           require: (c.require_all ?? []).map((s) => re(s, c.require_flags ?? '')),
           unless: (c.unless_any ?? []).map((s) => re(s, c.require_flags ?? '')),
           say: c.say,
@@ -216,6 +226,18 @@ function str(input: unknown, key: string): string {
 export function envSet(env: Record<string, unknown>, key: string): boolean {
   const v = String(env[key] ?? '')
   return v !== '' && v !== '0' && v !== 'false'
+}
+
+/**
+ * DIVE-10538: the values a check's `allow_env` seat setting permits, lower-cased. Same
+ * "set" test as `envSet`, so `=0` permits nothing.
+ */
+export function envAllowList(env: Record<string, unknown>, key: string | undefined): string[] {
+  if (key === undefined || !envSet(env, key)) return []
+  return String(env[key])
+    .split(/[\s,]+/)
+    .map((v) => v.trim().toLowerCase())
+    .filter((v) => v !== '')
 }
 
 /**
@@ -316,8 +338,10 @@ export function evaluate(
       if (subject === '') continue
       if (!c.require.every((r) => r.test(subject))) continue
       if (c.unless.some((r) => r.test(subject))) continue
+      const seatAllow = envAllowList(env, c.allowEnv)
       for (const h of hits(c, subject)) {
         if (c.allow.length > 0 && c.allow.some((r) => r.test(h.value))) continue
+        if (seatAllow.includes(h.value.toLowerCase())) continue
         const found = c.say.replace('{match}', h.value)
         return {
           policy: p.id,

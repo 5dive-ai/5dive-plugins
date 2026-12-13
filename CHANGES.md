@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Fixed — mod 0.6.8: a partner's seat opens pull requests on the partner's own private org without the weekly escape (DIVE-10538)
+
+- Report 3297: every week the partner's seat opens a pull request on the partner's own private repo, and every week the guard refused it twice. `public-wording` read the partner's name in the repo path as a public mention, although that rule covers only public 5dive-ai repos. `external-reply` treated the partner's org as a foreign project, so the seat had to set the escape, restart, open the pull request, unset it and restart again. lodar to that seat, 2026-12-13: take the initiative yourself, don't wait on my clicks.
+- `public-wording`: a command naming the partner's own org with `--repo`/`-R` is no longer judged, on any seat, the same as a private `lodar/` repo. A public 5dive-ai repo is judged as before. A look-alike org (a prefix or suffix on the name) is judged too.
+- `external-reply`: new per-check engine field `allow_env`. It names a seat setting that lists further permitted values, comma- or space-separated, matched whole and case-insensitively. Both checks read `FIVEDIVE_MOD_GUARD_OWN_ORGS`. Only the partner's seat sets it to its org, so no other seat, main included, can publish there without approval. Without the setting, or with `0` or `false`, nothing changes. Unlike `FIVEDIVE_MOD_GUARD_EXTERNAL_REPLY_APPROVED`, it opens one org and not every org.
+- `test/mod-guard.test.ts`: 8 new arms. Report 3297's command passes on the partner's seat. The same pull request on a 5dive-ai repo is still refused. The partner's org without the setting, any other org, a look-alike org and a chained foreign comment are all refused. Engine arms cover `allow_env`.
+
 ### Added — hosted 0.6.0: `5dive calls`, the call minutes a plan includes (DIVE-10481)
 
 - Market Publishers' all-in plan includes 30 call minutes a week on 5dive's phone account (api#1018). `5dive calls allowance|place|status` is how an agent on that server uses them: minutes left, place one call (only its six named string fields reach the API), read it until it ends. The phone key stays on the API.
