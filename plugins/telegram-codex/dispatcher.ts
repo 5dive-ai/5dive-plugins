@@ -334,7 +334,12 @@ const rpc = new JsonRpcProcess()
 // config.toml a second, subtly different way (DIVE-4924).
 async function configuredModel() {
   const read = await rpc.request('config/read', { cwd: WORKDIR })
-  return { model: read?.config?.model ?? undefined, effort: read?.config?.model_reasoning_effort ?? undefined }
+  // DIVE-10585: no model_provider means Codex's built-in `openai`.
+  return {
+    model: read?.config?.model ?? undefined,
+    effort: read?.config?.model_reasoning_effort ?? undefined,
+    provider: read?.config?.model_provider || 'openai',
+  }
 }
 
 // The Telegram adapter's rolling message log (msglog.ts), read for a lost

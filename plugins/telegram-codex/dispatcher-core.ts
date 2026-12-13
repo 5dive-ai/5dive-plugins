@@ -348,7 +348,11 @@ export type TurnErrorRecord = {
 }
 
 /** A model choice. `effort` is a Codex reasoning effort (`low`, `high`, …). */
-export type ModelSelection = { model?: string; effort?: string }
+/**
+ * `provider` is the seat's `model_provider` (DIVE-10585): a resumed thread keeps
+ * the provider it was started on, so the boot compares the two.
+ */
+export type ModelSelection = { model?: string; effort?: string; provider?: string }
 
 export type ThreadModel = ModelSelection & {
   at: string
@@ -1028,6 +1032,8 @@ export class ChannelDispatcher {
             ...this.resumeInstructions(),
           })
           this.recordModel('thread/resume', resumed?.model, resumed?.reasoningEffort)
+          const was = typeof resumed?.modelProvider === 'string' ? resumed.modelProvider : ''
+          if (this.configured.provider && was && was !== this.configured.provider) this.retireProviderThread(was)
         } catch (err) {
           // A thread the app-server no longer has is not a fatal condition, but
           // it is not a silent one either: the conversation the person on the
@@ -1304,6 +1310,13 @@ export class ChannelDispatcher {
       await say(`Could not reopen session ${target.slice(0, 8)}: ${errText(err)}. Still on the current one.`, 'error')
       return
     }
+    // DIVE-10585: a checkpoint from before the seat's provider moved would run
+    // on the old provider (and its sign-in), not the seat's.
+    const was = typeof resumed?.modelProvider === 'string' ? resumed.modelProvider : ''
+    if (this.configured.provider && was && was !== this.configured.provider) {
+      await say(`Session ${target.slice(0, 8)} was started on another AI provider, so it cannot reopen on the one this agent uses now. Still on the current one.`, 'error')
+      return
+    }
     if (previous) this.addReceipt(previous, 'left for a /resume checkpoint')
     this.state.threadId = target
     this.state.context = undefined
@@ -1574,15 +1587,36 @@ export class ChannelDispatcher {
    * Leaves no thread; the caller starts the next one.
    */
   private retireThread(bytes: number): void {
-    const previous = this.state.threadId!
     const size = fmtBytes(bytes)
-    this.addReceipt(previous, `rollout too large to resume (${size})`)
+    this.retire(`rollout too large to resume (${size})`,
+      `The session had grown too large to reopen (${size} on disk)`,
+      `the previous one had grown too large to reopen (${size} on disk)`)
+  }
+
+  /**
+   * DIVE-10585 (box report 3431): Codex pins a thread to the provider it was
+   * started on; `thread/resume` cannot move it (codex 0.173 refuses a
+   * `modelProvider` that differs from the saved one). A seat moved from its
+   * ChatGPT login to its own AI provider kept resuming its old OpenAI thread,
+   * so compaction ran OpenAI's remote compact on the expired login and the seat
+   * stopped. The thread is receipted and a fresh one starts on the seat's
+   * provider; memory and the task board are files, untouched.
+   */
+  private retireProviderThread(was: string): void {
+    const now = this.configured.provider!
+    this.retire(`started on another AI provider (${was}, the seat now uses ${now})`,
+      `The session was started on another AI provider (${was}) and this seat now uses ${now}`,
+      `the previous one was started on another AI provider and could not move to the one this agent uses now`)
+  }
+
+  private retire(receipt: string, handoff: string, notice: string): void {
+    const previous = this.state.threadId!
+    this.addReceipt(previous, receipt)
     this.state.threadId = undefined
     this.state.context = undefined
-    this.state.handoff = handoffLine(previous, this.state.recent ?? [],
-      `The session had grown too large to reopen (${size} on disk), so the dispatcher started a fresh one`)
+    this.state.handoff = handoffLine(previous, this.state.recent ?? [], `${handoff}, so the dispatcher started a fresh one`)
     this.state.recent = []
-    this.state.notice = `🆕 Fresh session: the previous one had grown too large to reopen (${size} on disk). `
+    this.state.notice = `🆕 Fresh session: ${notice}. `
       + `It is saved as ${previous.slice(0, 8)}; the new one starts with a short note of what you last asked.`
   }
 
@@ -2316,6 +2350,7 @@ export class ChannelDispatcher {
       const out: ModelSelection = {}
       if (typeof got?.model === 'string' && got.model.trim()) out.model = got.model.trim()
       if (typeof got?.effort === 'string' && got.effort.trim()) out.effort = got.effort.trim()
+      if (typeof got?.provider === 'string' && got.provider.trim()) out.provider = got.provider.trim()
       return out
     } catch {
       return {}
