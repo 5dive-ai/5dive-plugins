@@ -14932,3 +14932,2256 @@ var require_PDFPageTree = __commonJS({
           }
           Kids.remove(kidIdx);
         };
+        PDFPageTree2.withContext = function(context, parent) {
+          var dict = /* @__PURE__ */ new Map();
+          dict.set(PDFName_1.default.of("Type"), PDFName_1.default.of("Pages"));
+          dict.set(PDFName_1.default.of("Kids"), context.obj([]));
+          dict.set(PDFName_1.default.of("Count"), context.obj(0));
+          if (parent)
+            dict.set(PDFName_1.default.of("Parent"), parent);
+          return new PDFPageTree2(dict, context);
+        };
+        PDFPageTree2.fromMapWithContext = function(map, context) {
+          return new PDFPageTree2(map, context);
+        };
+        return PDFPageTree2;
+      })(PDFDict_1.default)
+    );
+    exports2.default = PDFPageTree;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/syntax/Numeric.js
+var require_Numeric = __commonJS({
+  "node_modules/pdf-lib/cjs/core/syntax/Numeric.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.IsNumeric = exports2.IsNumericPrefix = exports2.IsDigit = void 0;
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var CharCodes_1 = tslib_1.__importDefault(require_CharCodes());
+    exports2.IsDigit = new Uint8Array(256);
+    exports2.IsDigit[CharCodes_1.default.Zero] = 1;
+    exports2.IsDigit[CharCodes_1.default.One] = 1;
+    exports2.IsDigit[CharCodes_1.default.Two] = 1;
+    exports2.IsDigit[CharCodes_1.default.Three] = 1;
+    exports2.IsDigit[CharCodes_1.default.Four] = 1;
+    exports2.IsDigit[CharCodes_1.default.Five] = 1;
+    exports2.IsDigit[CharCodes_1.default.Six] = 1;
+    exports2.IsDigit[CharCodes_1.default.Seven] = 1;
+    exports2.IsDigit[CharCodes_1.default.Eight] = 1;
+    exports2.IsDigit[CharCodes_1.default.Nine] = 1;
+    exports2.IsNumericPrefix = new Uint8Array(256);
+    exports2.IsNumericPrefix[CharCodes_1.default.Period] = 1;
+    exports2.IsNumericPrefix[CharCodes_1.default.Plus] = 1;
+    exports2.IsNumericPrefix[CharCodes_1.default.Minus] = 1;
+    exports2.IsNumeric = new Uint8Array(256);
+    for (idx = 0, len = 256; idx < len; idx++) {
+      exports2.IsNumeric[idx] = exports2.IsDigit[idx] || exports2.IsNumericPrefix[idx] ? 1 : 0;
+    }
+    var idx;
+    var len;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/parser/BaseParser.js
+var require_BaseParser = __commonJS({
+  "node_modules/pdf-lib/cjs/core/parser/BaseParser.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var errors_1 = require_errors2();
+    var CharCodes_1 = tslib_1.__importDefault(require_CharCodes());
+    var Numeric_1 = require_Numeric();
+    var Whitespace_1 = require_Whitespace();
+    var utils_1 = require_utils2();
+    var Newline = CharCodes_1.default.Newline;
+    var CarriageReturn = CharCodes_1.default.CarriageReturn;
+    var BaseParser = (
+      /** @class */
+      (function() {
+        function BaseParser2(bytes, capNumbers) {
+          if (capNumbers === void 0) {
+            capNumbers = false;
+          }
+          this.bytes = bytes;
+          this.capNumbers = capNumbers;
+        }
+        BaseParser2.prototype.parseRawInt = function() {
+          var value = "";
+          while (!this.bytes.done()) {
+            var byte = this.bytes.peek();
+            if (!Numeric_1.IsDigit[byte])
+              break;
+            value += utils_1.charFromCode(this.bytes.next());
+          }
+          var numberValue = Number(value);
+          if (!value || !isFinite(numberValue)) {
+            throw new errors_1.NumberParsingError(this.bytes.position(), value);
+          }
+          return numberValue;
+        };
+        BaseParser2.prototype.parseRawNumber = function() {
+          var value = "";
+          while (!this.bytes.done()) {
+            var byte = this.bytes.peek();
+            if (!Numeric_1.IsNumeric[byte])
+              break;
+            value += utils_1.charFromCode(this.bytes.next());
+            if (byte === CharCodes_1.default.Period)
+              break;
+          }
+          while (!this.bytes.done()) {
+            var byte = this.bytes.peek();
+            if (!Numeric_1.IsDigit[byte])
+              break;
+            value += utils_1.charFromCode(this.bytes.next());
+          }
+          var numberValue = Number(value);
+          if (!value || !isFinite(numberValue)) {
+            throw new errors_1.NumberParsingError(this.bytes.position(), value);
+          }
+          if (numberValue > Number.MAX_SAFE_INTEGER) {
+            if (this.capNumbers) {
+              var msg = "Parsed number that is too large for some PDF readers: " + value + ", using Number.MAX_SAFE_INTEGER instead.";
+              console.warn(msg);
+              return Number.MAX_SAFE_INTEGER;
+            } else {
+              var msg = "Parsed number that is too large for some PDF readers: " + value + ", not capping.";
+              console.warn(msg);
+            }
+          }
+          return numberValue;
+        };
+        BaseParser2.prototype.skipWhitespace = function() {
+          while (!this.bytes.done() && Whitespace_1.IsWhitespace[this.bytes.peek()]) {
+            this.bytes.next();
+          }
+        };
+        BaseParser2.prototype.skipLine = function() {
+          while (!this.bytes.done()) {
+            var byte = this.bytes.peek();
+            if (byte === Newline || byte === CarriageReturn)
+              return;
+            this.bytes.next();
+          }
+        };
+        BaseParser2.prototype.skipComment = function() {
+          if (this.bytes.peek() !== CharCodes_1.default.Percent)
+            return false;
+          while (!this.bytes.done()) {
+            var byte = this.bytes.peek();
+            if (byte === Newline || byte === CarriageReturn)
+              return true;
+            this.bytes.next();
+          }
+          return true;
+        };
+        BaseParser2.prototype.skipWhitespaceAndComments = function() {
+          this.skipWhitespace();
+          while (this.skipComment())
+            this.skipWhitespace();
+        };
+        BaseParser2.prototype.matchKeyword = function(keyword) {
+          var initialOffset = this.bytes.offset();
+          for (var idx = 0, len = keyword.length; idx < len; idx++) {
+            if (this.bytes.done() || this.bytes.next() !== keyword[idx]) {
+              this.bytes.moveTo(initialOffset);
+              return false;
+            }
+          }
+          return true;
+        };
+        return BaseParser2;
+      })()
+    );
+    exports2.default = BaseParser;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/parser/ByteStream.js
+var require_ByteStream = __commonJS({
+  "node_modules/pdf-lib/cjs/core/parser/ByteStream.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var errors_1 = require_errors2();
+    var decode_1 = require_decode();
+    var CharCodes_1 = tslib_1.__importDefault(require_CharCodes());
+    var ByteStream = (
+      /** @class */
+      (function() {
+        function ByteStream2(bytes) {
+          this.idx = 0;
+          this.line = 0;
+          this.column = 0;
+          this.bytes = bytes;
+          this.length = this.bytes.length;
+        }
+        ByteStream2.prototype.moveTo = function(offset) {
+          this.idx = offset;
+        };
+        ByteStream2.prototype.next = function() {
+          var byte = this.bytes[this.idx++];
+          if (byte === CharCodes_1.default.Newline) {
+            this.line += 1;
+            this.column = 0;
+          } else {
+            this.column += 1;
+          }
+          return byte;
+        };
+        ByteStream2.prototype.assertNext = function(expected) {
+          if (this.peek() !== expected) {
+            throw new errors_1.NextByteAssertionError(this.position(), expected, this.peek());
+          }
+          return this.next();
+        };
+        ByteStream2.prototype.peek = function() {
+          return this.bytes[this.idx];
+        };
+        ByteStream2.prototype.peekAhead = function(steps) {
+          return this.bytes[this.idx + steps];
+        };
+        ByteStream2.prototype.peekAt = function(offset) {
+          return this.bytes[offset];
+        };
+        ByteStream2.prototype.done = function() {
+          return this.idx >= this.length;
+        };
+        ByteStream2.prototype.offset = function() {
+          return this.idx;
+        };
+        ByteStream2.prototype.slice = function(start, end) {
+          return this.bytes.slice(start, end);
+        };
+        ByteStream2.prototype.position = function() {
+          return { line: this.line, column: this.column, offset: this.idx };
+        };
+        ByteStream2.of = function(bytes) {
+          return new ByteStream2(bytes);
+        };
+        ByteStream2.fromPDFRawStream = function(rawStream) {
+          return ByteStream2.of(decode_1.decodePDFRawStream(rawStream).decode());
+        };
+        return ByteStream2;
+      })()
+    );
+    exports2.default = ByteStream;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/syntax/Keywords.js
+var require_Keywords = __commonJS({
+  "node_modules/pdf-lib/cjs/core/syntax/Keywords.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.Keywords = void 0;
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var CharCodes_1 = tslib_1.__importDefault(require_CharCodes());
+    var Space = CharCodes_1.default.Space;
+    var CarriageReturn = CharCodes_1.default.CarriageReturn;
+    var Newline = CharCodes_1.default.Newline;
+    var stream = [
+      CharCodes_1.default.s,
+      CharCodes_1.default.t,
+      CharCodes_1.default.r,
+      CharCodes_1.default.e,
+      CharCodes_1.default.a,
+      CharCodes_1.default.m
+    ];
+    var endstream = [
+      CharCodes_1.default.e,
+      CharCodes_1.default.n,
+      CharCodes_1.default.d,
+      CharCodes_1.default.s,
+      CharCodes_1.default.t,
+      CharCodes_1.default.r,
+      CharCodes_1.default.e,
+      CharCodes_1.default.a,
+      CharCodes_1.default.m
+    ];
+    exports2.Keywords = {
+      header: [
+        CharCodes_1.default.Percent,
+        CharCodes_1.default.P,
+        CharCodes_1.default.D,
+        CharCodes_1.default.F,
+        CharCodes_1.default.Dash
+      ],
+      eof: [
+        CharCodes_1.default.Percent,
+        CharCodes_1.default.Percent,
+        CharCodes_1.default.E,
+        CharCodes_1.default.O,
+        CharCodes_1.default.F
+      ],
+      obj: [CharCodes_1.default.o, CharCodes_1.default.b, CharCodes_1.default.j],
+      endobj: [
+        CharCodes_1.default.e,
+        CharCodes_1.default.n,
+        CharCodes_1.default.d,
+        CharCodes_1.default.o,
+        CharCodes_1.default.b,
+        CharCodes_1.default.j
+      ],
+      xref: [CharCodes_1.default.x, CharCodes_1.default.r, CharCodes_1.default.e, CharCodes_1.default.f],
+      trailer: [
+        CharCodes_1.default.t,
+        CharCodes_1.default.r,
+        CharCodes_1.default.a,
+        CharCodes_1.default.i,
+        CharCodes_1.default.l,
+        CharCodes_1.default.e,
+        CharCodes_1.default.r
+      ],
+      startxref: [
+        CharCodes_1.default.s,
+        CharCodes_1.default.t,
+        CharCodes_1.default.a,
+        CharCodes_1.default.r,
+        CharCodes_1.default.t,
+        CharCodes_1.default.x,
+        CharCodes_1.default.r,
+        CharCodes_1.default.e,
+        CharCodes_1.default.f
+      ],
+      true: [CharCodes_1.default.t, CharCodes_1.default.r, CharCodes_1.default.u, CharCodes_1.default.e],
+      false: [CharCodes_1.default.f, CharCodes_1.default.a, CharCodes_1.default.l, CharCodes_1.default.s, CharCodes_1.default.e],
+      null: [CharCodes_1.default.n, CharCodes_1.default.u, CharCodes_1.default.l, CharCodes_1.default.l],
+      stream,
+      streamEOF1: tslib_1.__spreadArrays(stream, [Space, CarriageReturn, Newline]),
+      streamEOF2: tslib_1.__spreadArrays(stream, [CarriageReturn, Newline]),
+      streamEOF3: tslib_1.__spreadArrays(stream, [CarriageReturn]),
+      streamEOF4: tslib_1.__spreadArrays(stream, [Newline]),
+      endstream,
+      EOF1endstream: tslib_1.__spreadArrays([CarriageReturn, Newline], endstream),
+      EOF2endstream: tslib_1.__spreadArrays([CarriageReturn], endstream),
+      EOF3endstream: tslib_1.__spreadArrays([Newline], endstream)
+    };
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/parser/PDFObjectParser.js
+var require_PDFObjectParser = __commonJS({
+  "node_modules/pdf-lib/cjs/core/parser/PDFObjectParser.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var errors_1 = require_errors2();
+    var PDFArray_1 = tslib_1.__importDefault(require_PDFArray());
+    var PDFBool_1 = tslib_1.__importDefault(require_PDFBool());
+    var PDFDict_1 = tslib_1.__importDefault(require_PDFDict());
+    var PDFHexString_1 = tslib_1.__importDefault(require_PDFHexString());
+    var PDFName_1 = tslib_1.__importDefault(require_PDFName());
+    var PDFNull_1 = tslib_1.__importDefault(require_PDFNull());
+    var PDFNumber_1 = tslib_1.__importDefault(require_PDFNumber());
+    var PDFRawStream_1 = tslib_1.__importDefault(require_PDFRawStream());
+    var PDFRef_1 = tslib_1.__importDefault(require_PDFRef());
+    var PDFString_1 = tslib_1.__importDefault(require_PDFString());
+    var BaseParser_1 = tslib_1.__importDefault(require_BaseParser());
+    var ByteStream_1 = tslib_1.__importDefault(require_ByteStream());
+    var PDFCatalog_1 = tslib_1.__importDefault(require_PDFCatalog());
+    var PDFPageLeaf_1 = tslib_1.__importDefault(require_PDFPageLeaf());
+    var PDFPageTree_1 = tslib_1.__importDefault(require_PDFPageTree());
+    var CharCodes_1 = tslib_1.__importDefault(require_CharCodes());
+    var Delimiters_1 = require_Delimiters();
+    var Keywords_1 = require_Keywords();
+    var Numeric_1 = require_Numeric();
+    var Whitespace_1 = require_Whitespace();
+    var utils_1 = require_utils2();
+    var PDFObjectParser = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFObjectParser2, _super);
+        function PDFObjectParser2(byteStream, context, capNumbers) {
+          if (capNumbers === void 0) {
+            capNumbers = false;
+          }
+          var _this = _super.call(this, byteStream, capNumbers) || this;
+          _this.context = context;
+          return _this;
+        }
+        PDFObjectParser2.prototype.parseObject = function() {
+          this.skipWhitespaceAndComments();
+          if (this.matchKeyword(Keywords_1.Keywords.true))
+            return PDFBool_1.default.True;
+          if (this.matchKeyword(Keywords_1.Keywords.false))
+            return PDFBool_1.default.False;
+          if (this.matchKeyword(Keywords_1.Keywords.null))
+            return PDFNull_1.default;
+          var byte = this.bytes.peek();
+          if (byte === CharCodes_1.default.LessThan && this.bytes.peekAhead(1) === CharCodes_1.default.LessThan) {
+            return this.parseDictOrStream();
+          }
+          if (byte === CharCodes_1.default.LessThan)
+            return this.parseHexString();
+          if (byte === CharCodes_1.default.LeftParen)
+            return this.parseString();
+          if (byte === CharCodes_1.default.ForwardSlash)
+            return this.parseName();
+          if (byte === CharCodes_1.default.LeftSquareBracket)
+            return this.parseArray();
+          if (Numeric_1.IsNumeric[byte])
+            return this.parseNumberOrRef();
+          throw new errors_1.PDFObjectParsingError(this.bytes.position(), byte);
+        };
+        PDFObjectParser2.prototype.parseNumberOrRef = function() {
+          var firstNum = this.parseRawNumber();
+          this.skipWhitespaceAndComments();
+          var lookaheadStart = this.bytes.offset();
+          if (Numeric_1.IsDigit[this.bytes.peek()]) {
+            var secondNum = this.parseRawNumber();
+            this.skipWhitespaceAndComments();
+            if (this.bytes.peek() === CharCodes_1.default.R) {
+              this.bytes.assertNext(CharCodes_1.default.R);
+              return PDFRef_1.default.of(firstNum, secondNum);
+            }
+          }
+          this.bytes.moveTo(lookaheadStart);
+          return PDFNumber_1.default.of(firstNum);
+        };
+        PDFObjectParser2.prototype.parseHexString = function() {
+          var value = "";
+          this.bytes.assertNext(CharCodes_1.default.LessThan);
+          while (!this.bytes.done() && this.bytes.peek() !== CharCodes_1.default.GreaterThan) {
+            value += utils_1.charFromCode(this.bytes.next());
+          }
+          this.bytes.assertNext(CharCodes_1.default.GreaterThan);
+          return PDFHexString_1.default.of(value);
+        };
+        PDFObjectParser2.prototype.parseString = function() {
+          var nestingLvl = 0;
+          var isEscaped = false;
+          var value = "";
+          while (!this.bytes.done()) {
+            var byte = this.bytes.next();
+            value += utils_1.charFromCode(byte);
+            if (!isEscaped) {
+              if (byte === CharCodes_1.default.LeftParen)
+                nestingLvl += 1;
+              if (byte === CharCodes_1.default.RightParen)
+                nestingLvl -= 1;
+            }
+            if (byte === CharCodes_1.default.BackSlash) {
+              isEscaped = !isEscaped;
+            } else if (isEscaped) {
+              isEscaped = false;
+            }
+            if (nestingLvl === 0) {
+              return PDFString_1.default.of(value.substring(1, value.length - 1));
+            }
+          }
+          throw new errors_1.UnbalancedParenthesisError(this.bytes.position());
+        };
+        PDFObjectParser2.prototype.parseName = function() {
+          this.bytes.assertNext(CharCodes_1.default.ForwardSlash);
+          var name = "";
+          while (!this.bytes.done()) {
+            var byte = this.bytes.peek();
+            if (Whitespace_1.IsWhitespace[byte] || Delimiters_1.IsDelimiter[byte])
+              break;
+            name += utils_1.charFromCode(byte);
+            this.bytes.next();
+          }
+          return PDFName_1.default.of(name);
+        };
+        PDFObjectParser2.prototype.parseArray = function() {
+          this.bytes.assertNext(CharCodes_1.default.LeftSquareBracket);
+          this.skipWhitespaceAndComments();
+          var pdfArray = PDFArray_1.default.withContext(this.context);
+          while (this.bytes.peek() !== CharCodes_1.default.RightSquareBracket) {
+            var element = this.parseObject();
+            pdfArray.push(element);
+            this.skipWhitespaceAndComments();
+          }
+          this.bytes.assertNext(CharCodes_1.default.RightSquareBracket);
+          return pdfArray;
+        };
+        PDFObjectParser2.prototype.parseDict = function() {
+          this.bytes.assertNext(CharCodes_1.default.LessThan);
+          this.bytes.assertNext(CharCodes_1.default.LessThan);
+          this.skipWhitespaceAndComments();
+          var dict = /* @__PURE__ */ new Map();
+          while (!this.bytes.done() && this.bytes.peek() !== CharCodes_1.default.GreaterThan && this.bytes.peekAhead(1) !== CharCodes_1.default.GreaterThan) {
+            var key = this.parseName();
+            var value = this.parseObject();
+            dict.set(key, value);
+            this.skipWhitespaceAndComments();
+          }
+          this.skipWhitespaceAndComments();
+          this.bytes.assertNext(CharCodes_1.default.GreaterThan);
+          this.bytes.assertNext(CharCodes_1.default.GreaterThan);
+          var Type = dict.get(PDFName_1.default.of("Type"));
+          if (Type === PDFName_1.default.of("Catalog")) {
+            return PDFCatalog_1.default.fromMapWithContext(dict, this.context);
+          } else if (Type === PDFName_1.default.of("Pages")) {
+            return PDFPageTree_1.default.fromMapWithContext(dict, this.context);
+          } else if (Type === PDFName_1.default.of("Page")) {
+            return PDFPageLeaf_1.default.fromMapWithContext(dict, this.context);
+          } else {
+            return PDFDict_1.default.fromMapWithContext(dict, this.context);
+          }
+        };
+        PDFObjectParser2.prototype.parseDictOrStream = function() {
+          var startPos = this.bytes.position();
+          var dict = this.parseDict();
+          this.skipWhitespaceAndComments();
+          if (!this.matchKeyword(Keywords_1.Keywords.streamEOF1) && !this.matchKeyword(Keywords_1.Keywords.streamEOF2) && !this.matchKeyword(Keywords_1.Keywords.streamEOF3) && !this.matchKeyword(Keywords_1.Keywords.streamEOF4) && !this.matchKeyword(Keywords_1.Keywords.stream)) {
+            return dict;
+          }
+          var start = this.bytes.offset();
+          var end;
+          var Length = dict.get(PDFName_1.default.of("Length"));
+          if (Length instanceof PDFNumber_1.default) {
+            end = start + Length.asNumber();
+            this.bytes.moveTo(end);
+            this.skipWhitespaceAndComments();
+            if (!this.matchKeyword(Keywords_1.Keywords.endstream)) {
+              this.bytes.moveTo(start);
+              end = this.findEndOfStreamFallback(startPos);
+            }
+          } else {
+            end = this.findEndOfStreamFallback(startPos);
+          }
+          var contents = this.bytes.slice(start, end);
+          return PDFRawStream_1.default.of(dict, contents);
+        };
+        PDFObjectParser2.prototype.findEndOfStreamFallback = function(startPos) {
+          var nestingLvl = 1;
+          var end = this.bytes.offset();
+          while (!this.bytes.done()) {
+            end = this.bytes.offset();
+            if (this.matchKeyword(Keywords_1.Keywords.stream)) {
+              nestingLvl += 1;
+            } else if (this.matchKeyword(Keywords_1.Keywords.EOF1endstream) || this.matchKeyword(Keywords_1.Keywords.EOF2endstream) || this.matchKeyword(Keywords_1.Keywords.EOF3endstream) || this.matchKeyword(Keywords_1.Keywords.endstream)) {
+              nestingLvl -= 1;
+            } else {
+              this.bytes.next();
+            }
+            if (nestingLvl === 0)
+              break;
+          }
+          if (nestingLvl !== 0)
+            throw new errors_1.PDFStreamParsingError(startPos);
+          return end;
+        };
+        PDFObjectParser2.forBytes = function(bytes, context, capNumbers) {
+          return new PDFObjectParser2(ByteStream_1.default.of(bytes), context, capNumbers);
+        };
+        PDFObjectParser2.forByteStream = function(byteStream, context, capNumbers) {
+          if (capNumbers === void 0) {
+            capNumbers = false;
+          }
+          return new PDFObjectParser2(byteStream, context, capNumbers);
+        };
+        return PDFObjectParser2;
+      })(BaseParser_1.default)
+    );
+    exports2.default = PDFObjectParser;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/parser/PDFObjectStreamParser.js
+var require_PDFObjectStreamParser = __commonJS({
+  "node_modules/pdf-lib/cjs/core/parser/PDFObjectStreamParser.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var errors_1 = require_errors2();
+    var PDFName_1 = tslib_1.__importDefault(require_PDFName());
+    var PDFNumber_1 = tslib_1.__importDefault(require_PDFNumber());
+    var PDFRef_1 = tslib_1.__importDefault(require_PDFRef());
+    var ByteStream_1 = tslib_1.__importDefault(require_ByteStream());
+    var PDFObjectParser_1 = tslib_1.__importDefault(require_PDFObjectParser());
+    var utils_1 = require_utils2();
+    var PDFObjectStreamParser = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFObjectStreamParser2, _super);
+        function PDFObjectStreamParser2(rawStream, shouldWaitForTick) {
+          var _this = _super.call(this, ByteStream_1.default.fromPDFRawStream(rawStream), rawStream.dict.context) || this;
+          var dict = rawStream.dict;
+          _this.alreadyParsed = false;
+          _this.shouldWaitForTick = shouldWaitForTick || (function() {
+            return false;
+          });
+          _this.firstOffset = dict.lookup(PDFName_1.default.of("First"), PDFNumber_1.default).asNumber();
+          _this.objectCount = dict.lookup(PDFName_1.default.of("N"), PDFNumber_1.default).asNumber();
+          return _this;
+        }
+        PDFObjectStreamParser2.prototype.parseIntoContext = function() {
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            var offsetsAndObjectNumbers, idx, len, _a, objectNumber, offset, object, ref;
+            return tslib_1.__generator(this, function(_b) {
+              switch (_b.label) {
+                case 0:
+                  if (this.alreadyParsed) {
+                    throw new errors_1.ReparseError("PDFObjectStreamParser", "parseIntoContext");
+                  }
+                  this.alreadyParsed = true;
+                  offsetsAndObjectNumbers = this.parseOffsetsAndObjectNumbers();
+                  idx = 0, len = offsetsAndObjectNumbers.length;
+                  _b.label = 1;
+                case 1:
+                  if (!(idx < len)) return [3, 4];
+                  _a = offsetsAndObjectNumbers[idx], objectNumber = _a.objectNumber, offset = _a.offset;
+                  this.bytes.moveTo(this.firstOffset + offset);
+                  object = this.parseObject();
+                  ref = PDFRef_1.default.of(objectNumber, 0);
+                  this.context.assign(ref, object);
+                  if (!this.shouldWaitForTick()) return [3, 3];
+                  return [4, utils_1.waitForTick()];
+                case 2:
+                  _b.sent();
+                  _b.label = 3;
+                case 3:
+                  idx++;
+                  return [3, 1];
+                case 4:
+                  return [
+                    2
+                    /*return*/
+                  ];
+              }
+            });
+          });
+        };
+        PDFObjectStreamParser2.prototype.parseOffsetsAndObjectNumbers = function() {
+          var offsetsAndObjectNumbers = [];
+          for (var idx = 0, len = this.objectCount; idx < len; idx++) {
+            this.skipWhitespaceAndComments();
+            var objectNumber = this.parseRawInt();
+            this.skipWhitespaceAndComments();
+            var offset = this.parseRawInt();
+            offsetsAndObjectNumbers.push({ objectNumber, offset });
+          }
+          return offsetsAndObjectNumbers;
+        };
+        PDFObjectStreamParser2.forStream = function(rawStream, shouldWaitForTick) {
+          return new PDFObjectStreamParser2(rawStream, shouldWaitForTick);
+        };
+        return PDFObjectStreamParser2;
+      })(PDFObjectParser_1.default)
+    );
+    exports2.default = PDFObjectStreamParser;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/parser/PDFXRefStreamParser.js
+var require_PDFXRefStreamParser = __commonJS({
+  "node_modules/pdf-lib/cjs/core/parser/PDFXRefStreamParser.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var errors_1 = require_errors2();
+    var PDFArray_1 = tslib_1.__importDefault(require_PDFArray());
+    var PDFName_1 = tslib_1.__importDefault(require_PDFName());
+    var PDFNumber_1 = tslib_1.__importDefault(require_PDFNumber());
+    var PDFRef_1 = tslib_1.__importDefault(require_PDFRef());
+    var ByteStream_1 = tslib_1.__importDefault(require_ByteStream());
+    var PDFXRefStreamParser = (
+      /** @class */
+      (function() {
+        function PDFXRefStreamParser2(rawStream) {
+          this.alreadyParsed = false;
+          this.dict = rawStream.dict;
+          this.bytes = ByteStream_1.default.fromPDFRawStream(rawStream);
+          this.context = this.dict.context;
+          var Size = this.dict.lookup(PDFName_1.default.of("Size"), PDFNumber_1.default);
+          var Index = this.dict.lookup(PDFName_1.default.of("Index"));
+          if (Index instanceof PDFArray_1.default) {
+            this.subsections = [];
+            for (var idx = 0, len = Index.size(); idx < len; idx += 2) {
+              var firstObjectNumber = Index.lookup(idx + 0, PDFNumber_1.default).asNumber();
+              var length_1 = Index.lookup(idx + 1, PDFNumber_1.default).asNumber();
+              this.subsections.push({ firstObjectNumber, length: length_1 });
+            }
+          } else {
+            this.subsections = [{ firstObjectNumber: 0, length: Size.asNumber() }];
+          }
+          var W = this.dict.lookup(PDFName_1.default.of("W"), PDFArray_1.default);
+          this.byteWidths = [-1, -1, -1];
+          for (var idx = 0, len = W.size(); idx < len; idx++) {
+            this.byteWidths[idx] = W.lookup(idx, PDFNumber_1.default).asNumber();
+          }
+        }
+        PDFXRefStreamParser2.prototype.parseIntoContext = function() {
+          if (this.alreadyParsed) {
+            throw new errors_1.ReparseError("PDFXRefStreamParser", "parseIntoContext");
+          }
+          this.alreadyParsed = true;
+          this.context.trailerInfo = {
+            Root: this.dict.get(PDFName_1.default.of("Root")),
+            Encrypt: this.dict.get(PDFName_1.default.of("Encrypt")),
+            Info: this.dict.get(PDFName_1.default.of("Info")),
+            ID: this.dict.get(PDFName_1.default.of("ID"))
+          };
+          var entries = this.parseEntries();
+          return entries;
+        };
+        PDFXRefStreamParser2.prototype.parseEntries = function() {
+          var entries = [];
+          var _a = this.byteWidths, typeFieldWidth = _a[0], offsetFieldWidth = _a[1], genFieldWidth = _a[2];
+          for (var subsectionIdx = 0, subsectionLen = this.subsections.length; subsectionIdx < subsectionLen; subsectionIdx++) {
+            var _b = this.subsections[subsectionIdx], firstObjectNumber = _b.firstObjectNumber, length_2 = _b.length;
+            for (var objIdx = 0; objIdx < length_2; objIdx++) {
+              var type = 0;
+              for (var idx = 0, len = typeFieldWidth; idx < len; idx++) {
+                type = type << 8 | this.bytes.next();
+              }
+              var offset = 0;
+              for (var idx = 0, len = offsetFieldWidth; idx < len; idx++) {
+                offset = offset << 8 | this.bytes.next();
+              }
+              var generationNumber = 0;
+              for (var idx = 0, len = genFieldWidth; idx < len; idx++) {
+                generationNumber = generationNumber << 8 | this.bytes.next();
+              }
+              if (typeFieldWidth === 0)
+                type = 1;
+              var objectNumber = firstObjectNumber + objIdx;
+              var entry = {
+                ref: PDFRef_1.default.of(objectNumber, generationNumber),
+                offset,
+                deleted: type === 0,
+                inObjectStream: type === 2
+              };
+              entries.push(entry);
+            }
+          }
+          return entries;
+        };
+        PDFXRefStreamParser2.forStream = function(rawStream) {
+          return new PDFXRefStreamParser2(rawStream);
+        };
+        return PDFXRefStreamParser2;
+      })()
+    );
+    exports2.default = PDFXRefStreamParser;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/parser/PDFParser.js
+var require_PDFParser = __commonJS({
+  "node_modules/pdf-lib/cjs/core/parser/PDFParser.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var PDFCrossRefSection_1 = tslib_1.__importDefault(require_PDFCrossRefSection());
+    var PDFHeader_1 = tslib_1.__importDefault(require_PDFHeader());
+    var PDFTrailer_1 = tslib_1.__importDefault(require_PDFTrailer());
+    var errors_1 = require_errors2();
+    var PDFDict_1 = tslib_1.__importDefault(require_PDFDict());
+    var PDFInvalidObject_1 = tslib_1.__importDefault(require_PDFInvalidObject());
+    var PDFName_1 = tslib_1.__importDefault(require_PDFName());
+    var PDFRawStream_1 = tslib_1.__importDefault(require_PDFRawStream());
+    var PDFRef_1 = tslib_1.__importDefault(require_PDFRef());
+    var ByteStream_1 = tslib_1.__importDefault(require_ByteStream());
+    var PDFObjectParser_1 = tslib_1.__importDefault(require_PDFObjectParser());
+    var PDFObjectStreamParser_1 = tslib_1.__importDefault(require_PDFObjectStreamParser());
+    var PDFXRefStreamParser_1 = tslib_1.__importDefault(require_PDFXRefStreamParser());
+    var PDFContext_1 = tslib_1.__importDefault(require_PDFContext());
+    var CharCodes_1 = tslib_1.__importDefault(require_CharCodes());
+    var Keywords_1 = require_Keywords();
+    var Numeric_1 = require_Numeric();
+    var utils_1 = require_utils2();
+    var PDFParser = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFParser2, _super);
+        function PDFParser2(pdfBytes, objectsPerTick, throwOnInvalidObject, capNumbers) {
+          if (objectsPerTick === void 0) {
+            objectsPerTick = Infinity;
+          }
+          if (throwOnInvalidObject === void 0) {
+            throwOnInvalidObject = false;
+          }
+          if (capNumbers === void 0) {
+            capNumbers = false;
+          }
+          var _this = _super.call(this, ByteStream_1.default.of(pdfBytes), PDFContext_1.default.create(), capNumbers) || this;
+          _this.alreadyParsed = false;
+          _this.parsedObjects = 0;
+          _this.shouldWaitForTick = function() {
+            _this.parsedObjects += 1;
+            return _this.parsedObjects % _this.objectsPerTick === 0;
+          };
+          _this.objectsPerTick = objectsPerTick;
+          _this.throwOnInvalidObject = throwOnInvalidObject;
+          return _this;
+        }
+        PDFParser2.prototype.parseDocument = function() {
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            var prevOffset, offset;
+            return tslib_1.__generator(this, function(_a) {
+              switch (_a.label) {
+                case 0:
+                  if (this.alreadyParsed) {
+                    throw new errors_1.ReparseError("PDFParser", "parseDocument");
+                  }
+                  this.alreadyParsed = true;
+                  this.context.header = this.parseHeader();
+                  _a.label = 1;
+                case 1:
+                  if (!!this.bytes.done()) return [3, 3];
+                  return [4, this.parseDocumentSection()];
+                case 2:
+                  _a.sent();
+                  offset = this.bytes.offset();
+                  if (offset === prevOffset) {
+                    throw new errors_1.StalledParserError(this.bytes.position());
+                  }
+                  prevOffset = offset;
+                  return [3, 1];
+                case 3:
+                  this.maybeRecoverRoot();
+                  if (this.context.lookup(PDFRef_1.default.of(0))) {
+                    console.warn("Removing parsed object: 0 0 R");
+                    this.context.delete(PDFRef_1.default.of(0));
+                  }
+                  return [2, this.context];
+              }
+            });
+          });
+        };
+        PDFParser2.prototype.maybeRecoverRoot = function() {
+          var isValidCatalog = function(obj) {
+            return obj instanceof PDFDict_1.default && obj.lookup(PDFName_1.default.of("Type")) === PDFName_1.default.of("Catalog");
+          };
+          var catalog = this.context.lookup(this.context.trailerInfo.Root);
+          if (!isValidCatalog(catalog)) {
+            var indirectObjects = this.context.enumerateIndirectObjects();
+            for (var idx = 0, len = indirectObjects.length; idx < len; idx++) {
+              var _a = indirectObjects[idx], ref = _a[0], object = _a[1];
+              if (isValidCatalog(object)) {
+                this.context.trailerInfo.Root = ref;
+              }
+            }
+          }
+        };
+        PDFParser2.prototype.parseHeader = function() {
+          while (!this.bytes.done()) {
+            if (this.matchKeyword(Keywords_1.Keywords.header)) {
+              var major = this.parseRawInt();
+              this.bytes.assertNext(CharCodes_1.default.Period);
+              var minor = this.parseRawInt();
+              var header = PDFHeader_1.default.forVersion(major, minor);
+              this.skipBinaryHeaderComment();
+              return header;
+            }
+            this.bytes.next();
+          }
+          throw new errors_1.MissingPDFHeaderError(this.bytes.position());
+        };
+        PDFParser2.prototype.parseIndirectObjectHeader = function() {
+          this.skipWhitespaceAndComments();
+          var objectNumber = this.parseRawInt();
+          this.skipWhitespaceAndComments();
+          var generationNumber = this.parseRawInt();
+          this.skipWhitespaceAndComments();
+          if (!this.matchKeyword(Keywords_1.Keywords.obj)) {
+            throw new errors_1.MissingKeywordError(this.bytes.position(), Keywords_1.Keywords.obj);
+          }
+          return PDFRef_1.default.of(objectNumber, generationNumber);
+        };
+        PDFParser2.prototype.matchIndirectObjectHeader = function() {
+          var initialOffset = this.bytes.offset();
+          try {
+            this.parseIndirectObjectHeader();
+            return true;
+          } catch (e) {
+            this.bytes.moveTo(initialOffset);
+            return false;
+          }
+        };
+        PDFParser2.prototype.parseIndirectObject = function() {
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            var ref, object;
+            return tslib_1.__generator(this, function(_a) {
+              switch (_a.label) {
+                case 0:
+                  ref = this.parseIndirectObjectHeader();
+                  this.skipWhitespaceAndComments();
+                  object = this.parseObject();
+                  this.skipWhitespaceAndComments();
+                  this.matchKeyword(Keywords_1.Keywords.endobj);
+                  if (!(object instanceof PDFRawStream_1.default && object.dict.lookup(PDFName_1.default.of("Type")) === PDFName_1.default.of("ObjStm"))) return [3, 2];
+                  return [4, PDFObjectStreamParser_1.default.forStream(object, this.shouldWaitForTick).parseIntoContext()];
+                case 1:
+                  _a.sent();
+                  return [3, 3];
+                case 2:
+                  if (object instanceof PDFRawStream_1.default && object.dict.lookup(PDFName_1.default.of("Type")) === PDFName_1.default.of("XRef")) {
+                    PDFXRefStreamParser_1.default.forStream(object).parseIntoContext();
+                  } else {
+                    this.context.assign(ref, object);
+                  }
+                  _a.label = 3;
+                case 3:
+                  return [2, ref];
+              }
+            });
+          });
+        };
+        PDFParser2.prototype.tryToParseInvalidIndirectObject = function() {
+          var startPos = this.bytes.position();
+          var msg = "Trying to parse invalid object: " + JSON.stringify(startPos) + ")";
+          if (this.throwOnInvalidObject)
+            throw new Error(msg);
+          console.warn(msg);
+          var ref = this.parseIndirectObjectHeader();
+          console.warn("Invalid object ref: " + ref);
+          this.skipWhitespaceAndComments();
+          var start = this.bytes.offset();
+          var failed = true;
+          while (!this.bytes.done()) {
+            if (this.matchKeyword(Keywords_1.Keywords.endobj)) {
+              failed = false;
+            }
+            if (!failed)
+              break;
+            this.bytes.next();
+          }
+          if (failed)
+            throw new errors_1.PDFInvalidObjectParsingError(startPos);
+          var end = this.bytes.offset() - Keywords_1.Keywords.endobj.length;
+          var object = PDFInvalidObject_1.default.of(this.bytes.slice(start, end));
+          this.context.assign(ref, object);
+          return ref;
+        };
+        PDFParser2.prototype.parseIndirectObjects = function() {
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            var initialOffset, e_1;
+            return tslib_1.__generator(this, function(_a) {
+              switch (_a.label) {
+                case 0:
+                  this.skipWhitespaceAndComments();
+                  _a.label = 1;
+                case 1:
+                  if (!(!this.bytes.done() && Numeric_1.IsDigit[this.bytes.peek()])) return [3, 8];
+                  initialOffset = this.bytes.offset();
+                  _a.label = 2;
+                case 2:
+                  _a.trys.push([2, 4, , 5]);
+                  return [4, this.parseIndirectObject()];
+                case 3:
+                  _a.sent();
+                  return [3, 5];
+                case 4:
+                  e_1 = _a.sent();
+                  this.bytes.moveTo(initialOffset);
+                  this.tryToParseInvalidIndirectObject();
+                  return [3, 5];
+                case 5:
+                  this.skipWhitespaceAndComments();
+                  this.skipJibberish();
+                  if (!this.shouldWaitForTick()) return [3, 7];
+                  return [4, utils_1.waitForTick()];
+                case 6:
+                  _a.sent();
+                  _a.label = 7;
+                case 7:
+                  return [3, 1];
+                case 8:
+                  return [
+                    2
+                    /*return*/
+                  ];
+              }
+            });
+          });
+        };
+        PDFParser2.prototype.maybeParseCrossRefSection = function() {
+          this.skipWhitespaceAndComments();
+          if (!this.matchKeyword(Keywords_1.Keywords.xref))
+            return;
+          this.skipWhitespaceAndComments();
+          var objectNumber = -1;
+          var xref = PDFCrossRefSection_1.default.createEmpty();
+          while (!this.bytes.done() && Numeric_1.IsDigit[this.bytes.peek()]) {
+            var firstInt = this.parseRawInt();
+            this.skipWhitespaceAndComments();
+            var secondInt = this.parseRawInt();
+            this.skipWhitespaceAndComments();
+            var byte = this.bytes.peek();
+            if (byte === CharCodes_1.default.n || byte === CharCodes_1.default.f) {
+              var ref = PDFRef_1.default.of(objectNumber, secondInt);
+              if (this.bytes.next() === CharCodes_1.default.n) {
+                xref.addEntry(ref, firstInt);
+              } else {
+                xref.addDeletedEntry(ref, firstInt);
+              }
+              objectNumber += 1;
+            } else {
+              objectNumber = firstInt;
+            }
+            this.skipWhitespaceAndComments();
+          }
+          return xref;
+        };
+        PDFParser2.prototype.maybeParseTrailerDict = function() {
+          this.skipWhitespaceAndComments();
+          if (!this.matchKeyword(Keywords_1.Keywords.trailer))
+            return;
+          this.skipWhitespaceAndComments();
+          var dict = this.parseDict();
+          var context = this.context;
+          context.trailerInfo = {
+            Root: dict.get(PDFName_1.default.of("Root")) || context.trailerInfo.Root,
+            Encrypt: dict.get(PDFName_1.default.of("Encrypt")) || context.trailerInfo.Encrypt,
+            Info: dict.get(PDFName_1.default.of("Info")) || context.trailerInfo.Info,
+            ID: dict.get(PDFName_1.default.of("ID")) || context.trailerInfo.ID
+          };
+        };
+        PDFParser2.prototype.maybeParseTrailer = function() {
+          this.skipWhitespaceAndComments();
+          if (!this.matchKeyword(Keywords_1.Keywords.startxref))
+            return;
+          this.skipWhitespaceAndComments();
+          var offset = this.parseRawInt();
+          this.skipWhitespace();
+          this.matchKeyword(Keywords_1.Keywords.eof);
+          this.skipWhitespaceAndComments();
+          this.matchKeyword(Keywords_1.Keywords.eof);
+          this.skipWhitespaceAndComments();
+          return PDFTrailer_1.default.forLastCrossRefSectionOffset(offset);
+        };
+        PDFParser2.prototype.parseDocumentSection = function() {
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            return tslib_1.__generator(this, function(_a) {
+              switch (_a.label) {
+                case 0:
+                  return [4, this.parseIndirectObjects()];
+                case 1:
+                  _a.sent();
+                  this.maybeParseCrossRefSection();
+                  this.maybeParseTrailerDict();
+                  this.maybeParseTrailer();
+                  this.skipJibberish();
+                  return [
+                    2
+                    /*return*/
+                  ];
+              }
+            });
+          });
+        };
+        PDFParser2.prototype.skipJibberish = function() {
+          this.skipWhitespaceAndComments();
+          while (!this.bytes.done()) {
+            var initialOffset = this.bytes.offset();
+            var byte = this.bytes.peek();
+            var isAlphaNumeric = byte >= CharCodes_1.default.Space && byte <= CharCodes_1.default.Tilde;
+            if (isAlphaNumeric) {
+              if (this.matchKeyword(Keywords_1.Keywords.xref) || this.matchKeyword(Keywords_1.Keywords.trailer) || this.matchKeyword(Keywords_1.Keywords.startxref) || this.matchIndirectObjectHeader()) {
+                this.bytes.moveTo(initialOffset);
+                break;
+              }
+            }
+            this.bytes.next();
+          }
+        };
+        PDFParser2.prototype.skipBinaryHeaderComment = function() {
+          this.skipWhitespaceAndComments();
+          try {
+            var initialOffset = this.bytes.offset();
+            this.parseIndirectObjectHeader();
+            this.bytes.moveTo(initialOffset);
+          } catch (e) {
+            this.bytes.next();
+            this.skipWhitespaceAndComments();
+          }
+        };
+        PDFParser2.forBytesWithOptions = function(pdfBytes, objectsPerTick, throwOnInvalidObject, capNumbers) {
+          return new PDFParser2(pdfBytes, objectsPerTick, throwOnInvalidObject, capNumbers);
+        };
+        return PDFParser2;
+      })(PDFObjectParser_1.default)
+    );
+    exports2.default = PDFParser;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/annotation/flags.js
+var require_flags2 = __commonJS({
+  "node_modules/pdf-lib/cjs/core/annotation/flags.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.AnnotationFlags = void 0;
+    var flag = function(bitIndex) {
+      return 1 << bitIndex;
+    };
+    var AnnotationFlags;
+    (function(AnnotationFlags2) {
+      AnnotationFlags2[AnnotationFlags2["Invisible"] = flag(1 - 1)] = "Invisible";
+      AnnotationFlags2[AnnotationFlags2["Hidden"] = flag(2 - 1)] = "Hidden";
+      AnnotationFlags2[AnnotationFlags2["Print"] = flag(3 - 1)] = "Print";
+      AnnotationFlags2[AnnotationFlags2["NoZoom"] = flag(4 - 1)] = "NoZoom";
+      AnnotationFlags2[AnnotationFlags2["NoRotate"] = flag(5 - 1)] = "NoRotate";
+      AnnotationFlags2[AnnotationFlags2["NoView"] = flag(6 - 1)] = "NoView";
+      AnnotationFlags2[AnnotationFlags2["ReadOnly"] = flag(7 - 1)] = "ReadOnly";
+      AnnotationFlags2[AnnotationFlags2["Locked"] = flag(8 - 1)] = "Locked";
+      AnnotationFlags2[AnnotationFlags2["ToggleNoView"] = flag(9 - 1)] = "ToggleNoView";
+      AnnotationFlags2[AnnotationFlags2["LockedContents"] = flag(10 - 1)] = "LockedContents";
+    })(AnnotationFlags = exports2.AnnotationFlags || (exports2.AnnotationFlags = {}));
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/annotation/index.js
+var require_annotation = __commonJS({
+  "node_modules/pdf-lib/cjs/core/annotation/index.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var PDFAnnotation_1 = require_PDFAnnotation();
+    Object.defineProperty(exports2, "PDFAnnotation", { enumerable: true, get: function() {
+      return PDFAnnotation_1.default;
+    } });
+    var PDFWidgetAnnotation_1 = require_PDFWidgetAnnotation();
+    Object.defineProperty(exports2, "PDFWidgetAnnotation", { enumerable: true, get: function() {
+      return PDFWidgetAnnotation_1.default;
+    } });
+    var AppearanceCharacteristics_1 = require_AppearanceCharacteristics();
+    Object.defineProperty(exports2, "AppearanceCharacteristics", { enumerable: true, get: function() {
+      return AppearanceCharacteristics_1.default;
+    } });
+    tslib_1.__exportStar(require_flags2(), exports2);
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/index.js
+var require_core = __commonJS({
+  "node_modules/pdf-lib/cjs/core/index.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    tslib_1.__exportStar(require_errors2(), exports2);
+    var CharCodes_1 = require_CharCodes();
+    Object.defineProperty(exports2, "CharCodes", { enumerable: true, get: function() {
+      return CharCodes_1.default;
+    } });
+    var PDFContext_1 = require_PDFContext();
+    Object.defineProperty(exports2, "PDFContext", { enumerable: true, get: function() {
+      return PDFContext_1.default;
+    } });
+    var PDFObjectCopier_1 = require_PDFObjectCopier();
+    Object.defineProperty(exports2, "PDFObjectCopier", { enumerable: true, get: function() {
+      return PDFObjectCopier_1.default;
+    } });
+    var PDFWriter_1 = require_PDFWriter();
+    Object.defineProperty(exports2, "PDFWriter", { enumerable: true, get: function() {
+      return PDFWriter_1.default;
+    } });
+    var PDFStreamWriter_1 = require_PDFStreamWriter();
+    Object.defineProperty(exports2, "PDFStreamWriter", { enumerable: true, get: function() {
+      return PDFStreamWriter_1.default;
+    } });
+    var PDFHeader_1 = require_PDFHeader();
+    Object.defineProperty(exports2, "PDFHeader", { enumerable: true, get: function() {
+      return PDFHeader_1.default;
+    } });
+    var PDFTrailer_1 = require_PDFTrailer();
+    Object.defineProperty(exports2, "PDFTrailer", { enumerable: true, get: function() {
+      return PDFTrailer_1.default;
+    } });
+    var PDFTrailerDict_1 = require_PDFTrailerDict();
+    Object.defineProperty(exports2, "PDFTrailerDict", { enumerable: true, get: function() {
+      return PDFTrailerDict_1.default;
+    } });
+    var PDFCrossRefSection_1 = require_PDFCrossRefSection();
+    Object.defineProperty(exports2, "PDFCrossRefSection", { enumerable: true, get: function() {
+      return PDFCrossRefSection_1.default;
+    } });
+    var StandardFontEmbedder_1 = require_StandardFontEmbedder();
+    Object.defineProperty(exports2, "StandardFontEmbedder", { enumerable: true, get: function() {
+      return StandardFontEmbedder_1.default;
+    } });
+    var CustomFontEmbedder_1 = require_CustomFontEmbedder();
+    Object.defineProperty(exports2, "CustomFontEmbedder", { enumerable: true, get: function() {
+      return CustomFontEmbedder_1.default;
+    } });
+    var CustomFontSubsetEmbedder_1 = require_CustomFontSubsetEmbedder();
+    Object.defineProperty(exports2, "CustomFontSubsetEmbedder", { enumerable: true, get: function() {
+      return CustomFontSubsetEmbedder_1.default;
+    } });
+    var FileEmbedder_1 = require_FileEmbedder();
+    Object.defineProperty(exports2, "FileEmbedder", { enumerable: true, get: function() {
+      return FileEmbedder_1.default;
+    } });
+    Object.defineProperty(exports2, "AFRelationship", { enumerable: true, get: function() {
+      return FileEmbedder_1.AFRelationship;
+    } });
+    var JpegEmbedder_1 = require_JpegEmbedder();
+    Object.defineProperty(exports2, "JpegEmbedder", { enumerable: true, get: function() {
+      return JpegEmbedder_1.default;
+    } });
+    var PngEmbedder_1 = require_PngEmbedder();
+    Object.defineProperty(exports2, "PngEmbedder", { enumerable: true, get: function() {
+      return PngEmbedder_1.default;
+    } });
+    var PDFPageEmbedder_1 = require_PDFPageEmbedder();
+    Object.defineProperty(exports2, "PDFPageEmbedder", { enumerable: true, get: function() {
+      return PDFPageEmbedder_1.default;
+    } });
+    var ViewerPreferences_1 = require_ViewerPreferences();
+    Object.defineProperty(exports2, "ViewerPreferences", { enumerable: true, get: function() {
+      return ViewerPreferences_1.default;
+    } });
+    Object.defineProperty(exports2, "NonFullScreenPageMode", { enumerable: true, get: function() {
+      return ViewerPreferences_1.NonFullScreenPageMode;
+    } });
+    Object.defineProperty(exports2, "ReadingDirection", { enumerable: true, get: function() {
+      return ViewerPreferences_1.ReadingDirection;
+    } });
+    Object.defineProperty(exports2, "PrintScaling", { enumerable: true, get: function() {
+      return ViewerPreferences_1.PrintScaling;
+    } });
+    Object.defineProperty(exports2, "Duplex", { enumerable: true, get: function() {
+      return ViewerPreferences_1.Duplex;
+    } });
+    var PDFObject_1 = require_PDFObject();
+    Object.defineProperty(exports2, "PDFObject", { enumerable: true, get: function() {
+      return PDFObject_1.default;
+    } });
+    var PDFBool_1 = require_PDFBool();
+    Object.defineProperty(exports2, "PDFBool", { enumerable: true, get: function() {
+      return PDFBool_1.default;
+    } });
+    var PDFNumber_1 = require_PDFNumber();
+    Object.defineProperty(exports2, "PDFNumber", { enumerable: true, get: function() {
+      return PDFNumber_1.default;
+    } });
+    var PDFString_1 = require_PDFString();
+    Object.defineProperty(exports2, "PDFString", { enumerable: true, get: function() {
+      return PDFString_1.default;
+    } });
+    var PDFHexString_1 = require_PDFHexString();
+    Object.defineProperty(exports2, "PDFHexString", { enumerable: true, get: function() {
+      return PDFHexString_1.default;
+    } });
+    var PDFName_1 = require_PDFName();
+    Object.defineProperty(exports2, "PDFName", { enumerable: true, get: function() {
+      return PDFName_1.default;
+    } });
+    var PDFNull_1 = require_PDFNull();
+    Object.defineProperty(exports2, "PDFNull", { enumerable: true, get: function() {
+      return PDFNull_1.default;
+    } });
+    var PDFArray_1 = require_PDFArray();
+    Object.defineProperty(exports2, "PDFArray", { enumerable: true, get: function() {
+      return PDFArray_1.default;
+    } });
+    var PDFDict_1 = require_PDFDict();
+    Object.defineProperty(exports2, "PDFDict", { enumerable: true, get: function() {
+      return PDFDict_1.default;
+    } });
+    var PDFRef_1 = require_PDFRef();
+    Object.defineProperty(exports2, "PDFRef", { enumerable: true, get: function() {
+      return PDFRef_1.default;
+    } });
+    var PDFInvalidObject_1 = require_PDFInvalidObject();
+    Object.defineProperty(exports2, "PDFInvalidObject", { enumerable: true, get: function() {
+      return PDFInvalidObject_1.default;
+    } });
+    var PDFStream_1 = require_PDFStream();
+    Object.defineProperty(exports2, "PDFStream", { enumerable: true, get: function() {
+      return PDFStream_1.default;
+    } });
+    var PDFRawStream_1 = require_PDFRawStream();
+    Object.defineProperty(exports2, "PDFRawStream", { enumerable: true, get: function() {
+      return PDFRawStream_1.default;
+    } });
+    var PDFCatalog_1 = require_PDFCatalog();
+    Object.defineProperty(exports2, "PDFCatalog", { enumerable: true, get: function() {
+      return PDFCatalog_1.default;
+    } });
+    var PDFContentStream_1 = require_PDFContentStream();
+    Object.defineProperty(exports2, "PDFContentStream", { enumerable: true, get: function() {
+      return PDFContentStream_1.default;
+    } });
+    var PDFCrossRefStream_1 = require_PDFCrossRefStream();
+    Object.defineProperty(exports2, "PDFCrossRefStream", { enumerable: true, get: function() {
+      return PDFCrossRefStream_1.default;
+    } });
+    var PDFObjectStream_1 = require_PDFObjectStream();
+    Object.defineProperty(exports2, "PDFObjectStream", { enumerable: true, get: function() {
+      return PDFObjectStream_1.default;
+    } });
+    var PDFPageTree_1 = require_PDFPageTree();
+    Object.defineProperty(exports2, "PDFPageTree", { enumerable: true, get: function() {
+      return PDFPageTree_1.default;
+    } });
+    var PDFPageLeaf_1 = require_PDFPageLeaf();
+    Object.defineProperty(exports2, "PDFPageLeaf", { enumerable: true, get: function() {
+      return PDFPageLeaf_1.default;
+    } });
+    var PDFFlateStream_1 = require_PDFFlateStream();
+    Object.defineProperty(exports2, "PDFFlateStream", { enumerable: true, get: function() {
+      return PDFFlateStream_1.default;
+    } });
+    var PDFOperator_1 = require_PDFOperator();
+    Object.defineProperty(exports2, "PDFOperator", { enumerable: true, get: function() {
+      return PDFOperator_1.default;
+    } });
+    var PDFOperatorNames_1 = require_PDFOperatorNames();
+    Object.defineProperty(exports2, "PDFOperatorNames", { enumerable: true, get: function() {
+      return PDFOperatorNames_1.default;
+    } });
+    var PDFObjectParser_1 = require_PDFObjectParser();
+    Object.defineProperty(exports2, "PDFObjectParser", { enumerable: true, get: function() {
+      return PDFObjectParser_1.default;
+    } });
+    var PDFObjectStreamParser_1 = require_PDFObjectStreamParser();
+    Object.defineProperty(exports2, "PDFObjectStreamParser", { enumerable: true, get: function() {
+      return PDFObjectStreamParser_1.default;
+    } });
+    var PDFParser_1 = require_PDFParser();
+    Object.defineProperty(exports2, "PDFParser", { enumerable: true, get: function() {
+      return PDFParser_1.default;
+    } });
+    var PDFXRefStreamParser_1 = require_PDFXRefStreamParser();
+    Object.defineProperty(exports2, "PDFXRefStreamParser", { enumerable: true, get: function() {
+      return PDFXRefStreamParser_1.default;
+    } });
+    var decode_1 = require_decode();
+    Object.defineProperty(exports2, "decodePDFRawStream", { enumerable: true, get: function() {
+      return decode_1.decodePDFRawStream;
+    } });
+    tslib_1.__exportStar(require_annotation(), exports2);
+    tslib_1.__exportStar(require_acroform(), exports2);
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/objects.js
+var require_objects2 = __commonJS({
+  "node_modules/pdf-lib/cjs/api/objects.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.asNumber = exports2.asPDFNumber = exports2.asPDFName = void 0;
+    var core_1 = require_core();
+    exports2.asPDFName = function(name) {
+      return name instanceof core_1.PDFName ? name : core_1.PDFName.of(name);
+    };
+    exports2.asPDFNumber = function(num) {
+      return num instanceof core_1.PDFNumber ? num : core_1.PDFNumber.of(num);
+    };
+    exports2.asNumber = function(num) {
+      return num instanceof core_1.PDFNumber ? num.asNumber() : num;
+    };
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/rotations.js
+var require_rotations = __commonJS({
+  "node_modules/pdf-lib/cjs/api/rotations.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.rotateRectangle = exports2.adjustDimsForRotation = exports2.reduceRotation = exports2.toDegrees = exports2.toRadians = exports2.radiansToDegrees = exports2.degreesToRadians = exports2.degrees = exports2.radians = exports2.RotationTypes = void 0;
+    var utils_1 = require_utils2();
+    var RotationTypes;
+    (function(RotationTypes2) {
+      RotationTypes2["Degrees"] = "degrees";
+      RotationTypes2["Radians"] = "radians";
+    })(RotationTypes = exports2.RotationTypes || (exports2.RotationTypes = {}));
+    exports2.radians = function(radianAngle) {
+      utils_1.assertIs(radianAngle, "radianAngle", ["number"]);
+      return { type: RotationTypes.Radians, angle: radianAngle };
+    };
+    exports2.degrees = function(degreeAngle) {
+      utils_1.assertIs(degreeAngle, "degreeAngle", ["number"]);
+      return { type: RotationTypes.Degrees, angle: degreeAngle };
+    };
+    var Radians = RotationTypes.Radians;
+    var Degrees = RotationTypes.Degrees;
+    exports2.degreesToRadians = function(degree) {
+      return degree * Math.PI / 180;
+    };
+    exports2.radiansToDegrees = function(radian) {
+      return radian * 180 / Math.PI;
+    };
+    exports2.toRadians = function(rotation) {
+      return rotation.type === Radians ? rotation.angle : rotation.type === Degrees ? exports2.degreesToRadians(rotation.angle) : utils_1.error("Invalid rotation: " + JSON.stringify(rotation));
+    };
+    exports2.toDegrees = function(rotation) {
+      return rotation.type === Radians ? exports2.radiansToDegrees(rotation.angle) : rotation.type === Degrees ? rotation.angle : utils_1.error("Invalid rotation: " + JSON.stringify(rotation));
+    };
+    exports2.reduceRotation = function(degreeAngle) {
+      if (degreeAngle === void 0) {
+        degreeAngle = 0;
+      }
+      var quadrants = degreeAngle / 90 % 4;
+      if (quadrants === 0)
+        return 0;
+      if (quadrants === 1)
+        return 90;
+      if (quadrants === 2)
+        return 180;
+      if (quadrants === 3)
+        return 270;
+      return 0;
+    };
+    exports2.adjustDimsForRotation = function(dims, degreeAngle) {
+      if (degreeAngle === void 0) {
+        degreeAngle = 0;
+      }
+      var rotation = exports2.reduceRotation(degreeAngle);
+      return rotation === 90 || rotation === 270 ? { width: dims.height, height: dims.width } : { width: dims.width, height: dims.height };
+    };
+    exports2.rotateRectangle = function(rectangle, borderWidth, degreeAngle) {
+      if (borderWidth === void 0) {
+        borderWidth = 0;
+      }
+      if (degreeAngle === void 0) {
+        degreeAngle = 0;
+      }
+      var x = rectangle.x, y = rectangle.y, w = rectangle.width, h = rectangle.height;
+      var r = exports2.reduceRotation(degreeAngle);
+      var b = borderWidth / 2;
+      if (r === 0)
+        return { x: x - b, y: y - b, width: w, height: h };
+      else if (r === 90)
+        return { x: x - h + b, y: y - b, width: h, height: w };
+      else if (r === 180)
+        return { x: x - w + b, y: y - h + b, width: w, height: h };
+      else if (r === 270)
+        return { x: x - b, y: y - w + b, width: h, height: w };
+      else
+        return { x: x - b, y: y - b, width: w, height: h };
+    };
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/operators.js
+var require_operators = __commonJS({
+  "node_modules/pdf-lib/cjs/api/operators.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.endMarkedContent = exports2.beginMarkedContent = exports2.setStrokingCmykColor = exports2.setFillingCmykColor = exports2.setStrokingRgbColor = exports2.setFillingRgbColor = exports2.setStrokingGrayscaleColor = exports2.setFillingGrayscaleColor = exports2.drawObject = exports2.rotateAndSkewTextDegreesAndTranslate = exports2.rotateAndSkewTextRadiansAndTranslate = exports2.setTextMatrix = exports2.setTextRenderingMode = exports2.TextRenderingMode = exports2.setTextRise = exports2.setLineHeight = exports2.setCharacterSqueeze = exports2.setWordSpacing = exports2.setCharacterSpacing = exports2.setFontAndSize = exports2.endText = exports2.beginText = exports2.showText = exports2.moveText = exports2.nextLine = exports2.endPath = exports2.fillAndStroke = exports2.fill = exports2.stroke = exports2.square = exports2.rectangle = exports2.lineTo = exports2.moveTo = exports2.closePath = exports2.appendQuadraticCurve = exports2.appendBezierCurve = exports2.setLineWidth = exports2.popGraphicsState = exports2.pushGraphicsState = exports2.setGraphicsState = exports2.setLineJoin = exports2.LineJoinStyle = exports2.setLineCap = exports2.LineCapStyle = exports2.restoreDashPattern = exports2.setDashPattern = exports2.skewDegrees = exports2.skewRadians = exports2.rotateDegrees = exports2.rotateRadians = exports2.scale = exports2.translate = exports2.concatTransformationMatrix = exports2.clipEvenOdd = exports2.clip = void 0;
+    var objects_1 = require_objects2();
+    var rotations_1 = require_rotations();
+    var core_1 = require_core();
+    exports2.clip = function() {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.ClipNonZero);
+    };
+    exports2.clipEvenOdd = function() {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.ClipEvenOdd);
+    };
+    var cos = Math.cos;
+    var sin = Math.sin;
+    var tan = Math.tan;
+    exports2.concatTransformationMatrix = function(a, b, c, d, e, f) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.ConcatTransformationMatrix, [
+        objects_1.asPDFNumber(a),
+        objects_1.asPDFNumber(b),
+        objects_1.asPDFNumber(c),
+        objects_1.asPDFNumber(d),
+        objects_1.asPDFNumber(e),
+        objects_1.asPDFNumber(f)
+      ]);
+    };
+    exports2.translate = function(xPos, yPos) {
+      return exports2.concatTransformationMatrix(1, 0, 0, 1, xPos, yPos);
+    };
+    exports2.scale = function(xPos, yPos) {
+      return exports2.concatTransformationMatrix(xPos, 0, 0, yPos, 0, 0);
+    };
+    exports2.rotateRadians = function(angle) {
+      return exports2.concatTransformationMatrix(cos(objects_1.asNumber(angle)), sin(objects_1.asNumber(angle)), -sin(objects_1.asNumber(angle)), cos(objects_1.asNumber(angle)), 0, 0);
+    };
+    exports2.rotateDegrees = function(angle) {
+      return exports2.rotateRadians(rotations_1.degreesToRadians(objects_1.asNumber(angle)));
+    };
+    exports2.skewRadians = function(xSkewAngle, ySkewAngle) {
+      return exports2.concatTransformationMatrix(1, tan(objects_1.asNumber(xSkewAngle)), tan(objects_1.asNumber(ySkewAngle)), 1, 0, 0);
+    };
+    exports2.skewDegrees = function(xSkewAngle, ySkewAngle) {
+      return exports2.skewRadians(rotations_1.degreesToRadians(objects_1.asNumber(xSkewAngle)), rotations_1.degreesToRadians(objects_1.asNumber(ySkewAngle)));
+    };
+    exports2.setDashPattern = function(dashArray, dashPhase) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.SetLineDashPattern, [
+        "[" + dashArray.map(objects_1.asPDFNumber).join(" ") + "]",
+        objects_1.asPDFNumber(dashPhase)
+      ]);
+    };
+    exports2.restoreDashPattern = function() {
+      return exports2.setDashPattern([], 0);
+    };
+    var LineCapStyle;
+    (function(LineCapStyle2) {
+      LineCapStyle2[LineCapStyle2["Butt"] = 0] = "Butt";
+      LineCapStyle2[LineCapStyle2["Round"] = 1] = "Round";
+      LineCapStyle2[LineCapStyle2["Projecting"] = 2] = "Projecting";
+    })(LineCapStyle = exports2.LineCapStyle || (exports2.LineCapStyle = {}));
+    exports2.setLineCap = function(style) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.SetLineCapStyle, [objects_1.asPDFNumber(style)]);
+    };
+    var LineJoinStyle;
+    (function(LineJoinStyle2) {
+      LineJoinStyle2[LineJoinStyle2["Miter"] = 0] = "Miter";
+      LineJoinStyle2[LineJoinStyle2["Round"] = 1] = "Round";
+      LineJoinStyle2[LineJoinStyle2["Bevel"] = 2] = "Bevel";
+    })(LineJoinStyle = exports2.LineJoinStyle || (exports2.LineJoinStyle = {}));
+    exports2.setLineJoin = function(style) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.SetLineJoinStyle, [objects_1.asPDFNumber(style)]);
+    };
+    exports2.setGraphicsState = function(state) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.SetGraphicsStateParams, [objects_1.asPDFName(state)]);
+    };
+    exports2.pushGraphicsState = function() {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.PushGraphicsState);
+    };
+    exports2.popGraphicsState = function() {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.PopGraphicsState);
+    };
+    exports2.setLineWidth = function(width) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.SetLineWidth, [objects_1.asPDFNumber(width)]);
+    };
+    exports2.appendBezierCurve = function(x1, y1, x2, y2, x3, y3) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.AppendBezierCurve, [
+        objects_1.asPDFNumber(x1),
+        objects_1.asPDFNumber(y1),
+        objects_1.asPDFNumber(x2),
+        objects_1.asPDFNumber(y2),
+        objects_1.asPDFNumber(x3),
+        objects_1.asPDFNumber(y3)
+      ]);
+    };
+    exports2.appendQuadraticCurve = function(x1, y1, x2, y2) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.CurveToReplicateInitialPoint, [
+        objects_1.asPDFNumber(x1),
+        objects_1.asPDFNumber(y1),
+        objects_1.asPDFNumber(x2),
+        objects_1.asPDFNumber(y2)
+      ]);
+    };
+    exports2.closePath = function() {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.ClosePath);
+    };
+    exports2.moveTo = function(xPos, yPos) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.MoveTo, [objects_1.asPDFNumber(xPos), objects_1.asPDFNumber(yPos)]);
+    };
+    exports2.lineTo = function(xPos, yPos) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.LineTo, [objects_1.asPDFNumber(xPos), objects_1.asPDFNumber(yPos)]);
+    };
+    exports2.rectangle = function(xPos, yPos, width, height) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.AppendRectangle, [
+        objects_1.asPDFNumber(xPos),
+        objects_1.asPDFNumber(yPos),
+        objects_1.asPDFNumber(width),
+        objects_1.asPDFNumber(height)
+      ]);
+    };
+    exports2.square = function(xPos, yPos, size) {
+      return exports2.rectangle(xPos, yPos, size, size);
+    };
+    exports2.stroke = function() {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.StrokePath);
+    };
+    exports2.fill = function() {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.FillNonZero);
+    };
+    exports2.fillAndStroke = function() {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.FillNonZeroAndStroke);
+    };
+    exports2.endPath = function() {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.EndPath);
+    };
+    exports2.nextLine = function() {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.NextLine);
+    };
+    exports2.moveText = function(x, y) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.MoveText, [objects_1.asPDFNumber(x), objects_1.asPDFNumber(y)]);
+    };
+    exports2.showText = function(text) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.ShowText, [text]);
+    };
+    exports2.beginText = function() {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.BeginText);
+    };
+    exports2.endText = function() {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.EndText);
+    };
+    exports2.setFontAndSize = function(name, size) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.SetFontAndSize, [objects_1.asPDFName(name), objects_1.asPDFNumber(size)]);
+    };
+    exports2.setCharacterSpacing = function(spacing) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.SetCharacterSpacing, [objects_1.asPDFNumber(spacing)]);
+    };
+    exports2.setWordSpacing = function(spacing) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.SetWordSpacing, [objects_1.asPDFNumber(spacing)]);
+    };
+    exports2.setCharacterSqueeze = function(squeeze) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.SetTextHorizontalScaling, [objects_1.asPDFNumber(squeeze)]);
+    };
+    exports2.setLineHeight = function(lineHeight) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.SetTextLineHeight, [objects_1.asPDFNumber(lineHeight)]);
+    };
+    exports2.setTextRise = function(rise) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.SetTextRise, [objects_1.asPDFNumber(rise)]);
+    };
+    var TextRenderingMode;
+    (function(TextRenderingMode2) {
+      TextRenderingMode2[TextRenderingMode2["Fill"] = 0] = "Fill";
+      TextRenderingMode2[TextRenderingMode2["Outline"] = 1] = "Outline";
+      TextRenderingMode2[TextRenderingMode2["FillAndOutline"] = 2] = "FillAndOutline";
+      TextRenderingMode2[TextRenderingMode2["Invisible"] = 3] = "Invisible";
+      TextRenderingMode2[TextRenderingMode2["FillAndClip"] = 4] = "FillAndClip";
+      TextRenderingMode2[TextRenderingMode2["OutlineAndClip"] = 5] = "OutlineAndClip";
+      TextRenderingMode2[TextRenderingMode2["FillAndOutlineAndClip"] = 6] = "FillAndOutlineAndClip";
+      TextRenderingMode2[TextRenderingMode2["Clip"] = 7] = "Clip";
+    })(TextRenderingMode = exports2.TextRenderingMode || (exports2.TextRenderingMode = {}));
+    exports2.setTextRenderingMode = function(mode) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.SetTextRenderingMode, [objects_1.asPDFNumber(mode)]);
+    };
+    exports2.setTextMatrix = function(a, b, c, d, e, f) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.SetTextMatrix, [
+        objects_1.asPDFNumber(a),
+        objects_1.asPDFNumber(b),
+        objects_1.asPDFNumber(c),
+        objects_1.asPDFNumber(d),
+        objects_1.asPDFNumber(e),
+        objects_1.asPDFNumber(f)
+      ]);
+    };
+    exports2.rotateAndSkewTextRadiansAndTranslate = function(rotationAngle, xSkewAngle, ySkewAngle, x, y) {
+      return exports2.setTextMatrix(cos(objects_1.asNumber(rotationAngle)), sin(objects_1.asNumber(rotationAngle)) + tan(objects_1.asNumber(xSkewAngle)), -sin(objects_1.asNumber(rotationAngle)) + tan(objects_1.asNumber(ySkewAngle)), cos(objects_1.asNumber(rotationAngle)), x, y);
+    };
+    exports2.rotateAndSkewTextDegreesAndTranslate = function(rotationAngle, xSkewAngle, ySkewAngle, x, y) {
+      return exports2.rotateAndSkewTextRadiansAndTranslate(rotations_1.degreesToRadians(objects_1.asNumber(rotationAngle)), rotations_1.degreesToRadians(objects_1.asNumber(xSkewAngle)), rotations_1.degreesToRadians(objects_1.asNumber(ySkewAngle)), x, y);
+    };
+    exports2.drawObject = function(name) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.DrawObject, [objects_1.asPDFName(name)]);
+    };
+    exports2.setFillingGrayscaleColor = function(gray) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.NonStrokingColorGray, [objects_1.asPDFNumber(gray)]);
+    };
+    exports2.setStrokingGrayscaleColor = function(gray) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.StrokingColorGray, [objects_1.asPDFNumber(gray)]);
+    };
+    exports2.setFillingRgbColor = function(red, green, blue) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.NonStrokingColorRgb, [
+        objects_1.asPDFNumber(red),
+        objects_1.asPDFNumber(green),
+        objects_1.asPDFNumber(blue)
+      ]);
+    };
+    exports2.setStrokingRgbColor = function(red, green, blue) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.StrokingColorRgb, [
+        objects_1.asPDFNumber(red),
+        objects_1.asPDFNumber(green),
+        objects_1.asPDFNumber(blue)
+      ]);
+    };
+    exports2.setFillingCmykColor = function(cyan, magenta, yellow, key) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.NonStrokingColorCmyk, [
+        objects_1.asPDFNumber(cyan),
+        objects_1.asPDFNumber(magenta),
+        objects_1.asPDFNumber(yellow),
+        objects_1.asPDFNumber(key)
+      ]);
+    };
+    exports2.setStrokingCmykColor = function(cyan, magenta, yellow, key) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.StrokingColorCmyk, [
+        objects_1.asPDFNumber(cyan),
+        objects_1.asPDFNumber(magenta),
+        objects_1.asPDFNumber(yellow),
+        objects_1.asPDFNumber(key)
+      ]);
+    };
+    exports2.beginMarkedContent = function(tag) {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.BeginMarkedContent, [objects_1.asPDFName(tag)]);
+    };
+    exports2.endMarkedContent = function() {
+      return core_1.PDFOperator.of(core_1.PDFOperatorNames.EndMarkedContent);
+    };
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/colors.js
+var require_colors = __commonJS({
+  "node_modules/pdf-lib/cjs/api/colors.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.colorToComponents = exports2.componentsToColor = exports2.setStrokingColor = exports2.setFillingColor = exports2.cmyk = exports2.rgb = exports2.grayscale = exports2.ColorTypes = void 0;
+    var operators_1 = require_operators();
+    var utils_1 = require_utils2();
+    var ColorTypes;
+    (function(ColorTypes2) {
+      ColorTypes2["Grayscale"] = "Grayscale";
+      ColorTypes2["RGB"] = "RGB";
+      ColorTypes2["CMYK"] = "CMYK";
+    })(ColorTypes = exports2.ColorTypes || (exports2.ColorTypes = {}));
+    exports2.grayscale = function(gray) {
+      utils_1.assertRange(gray, "gray", 0, 1);
+      return { type: ColorTypes.Grayscale, gray };
+    };
+    exports2.rgb = function(red, green, blue) {
+      utils_1.assertRange(red, "red", 0, 1);
+      utils_1.assertRange(green, "green", 0, 1);
+      utils_1.assertRange(blue, "blue", 0, 1);
+      return { type: ColorTypes.RGB, red, green, blue };
+    };
+    exports2.cmyk = function(cyan, magenta, yellow, key) {
+      utils_1.assertRange(cyan, "cyan", 0, 1);
+      utils_1.assertRange(magenta, "magenta", 0, 1);
+      utils_1.assertRange(yellow, "yellow", 0, 1);
+      utils_1.assertRange(key, "key", 0, 1);
+      return { type: ColorTypes.CMYK, cyan, magenta, yellow, key };
+    };
+    var Grayscale = ColorTypes.Grayscale;
+    var RGB = ColorTypes.RGB;
+    var CMYK = ColorTypes.CMYK;
+    exports2.setFillingColor = function(color) {
+      return color.type === Grayscale ? operators_1.setFillingGrayscaleColor(color.gray) : color.type === RGB ? operators_1.setFillingRgbColor(color.red, color.green, color.blue) : color.type === CMYK ? operators_1.setFillingCmykColor(color.cyan, color.magenta, color.yellow, color.key) : utils_1.error("Invalid color: " + JSON.stringify(color));
+    };
+    exports2.setStrokingColor = function(color) {
+      return color.type === Grayscale ? operators_1.setStrokingGrayscaleColor(color.gray) : color.type === RGB ? operators_1.setStrokingRgbColor(color.red, color.green, color.blue) : color.type === CMYK ? operators_1.setStrokingCmykColor(color.cyan, color.magenta, color.yellow, color.key) : utils_1.error("Invalid color: " + JSON.stringify(color));
+    };
+    exports2.componentsToColor = function(comps, scale) {
+      if (scale === void 0) {
+        scale = 1;
+      }
+      return (comps === null || comps === void 0 ? void 0 : comps.length) === 1 ? exports2.grayscale(comps[0] * scale) : (comps === null || comps === void 0 ? void 0 : comps.length) === 3 ? exports2.rgb(comps[0] * scale, comps[1] * scale, comps[2] * scale) : (comps === null || comps === void 0 ? void 0 : comps.length) === 4 ? exports2.cmyk(comps[0] * scale, comps[1] * scale, comps[2] * scale, comps[3] * scale) : void 0;
+    };
+    exports2.colorToComponents = function(color) {
+      return color.type === Grayscale ? [color.gray] : color.type === RGB ? [color.red, color.green, color.blue] : color.type === CMYK ? [color.cyan, color.magenta, color.yellow, color.key] : utils_1.error("Invalid color: " + JSON.stringify(color));
+    };
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/svgPath.js
+var require_svgPath = __commonJS({
+  "node_modules/pdf-lib/cjs/api/svgPath.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.svgPathToOperators = void 0;
+    var operators_1 = require_operators();
+    var cx = 0;
+    var cy = 0;
+    var px = 0;
+    var py = 0;
+    var sx = 0;
+    var sy = 0;
+    var parameters = /* @__PURE__ */ new Map([
+      ["A", 7],
+      ["a", 7],
+      ["C", 6],
+      ["c", 6],
+      ["H", 1],
+      ["h", 1],
+      ["L", 2],
+      ["l", 2],
+      ["M", 2],
+      ["m", 2],
+      ["Q", 4],
+      ["q", 4],
+      ["S", 4],
+      ["s", 4],
+      ["T", 2],
+      ["t", 2],
+      ["V", 1],
+      ["v", 1],
+      ["Z", 0],
+      ["z", 0]
+    ]);
+    var parse = function(path) {
+      var cmd;
+      var ret = [];
+      var args = [];
+      var curArg = "";
+      var foundDecimal = false;
+      var params = 0;
+      for (var _i = 0, path_1 = path; _i < path_1.length; _i++) {
+        var c = path_1[_i];
+        if (parameters.has(c)) {
+          params = parameters.get(c);
+          if (cmd) {
+            if (curArg.length > 0) {
+              args[args.length] = +curArg;
+            }
+            ret[ret.length] = { cmd, args };
+            args = [];
+            curArg = "";
+            foundDecimal = false;
+          }
+          cmd = c;
+        } else if ([" ", ","].includes(c) || c === "-" && curArg.length > 0 && curArg[curArg.length - 1] !== "e" || c === "." && foundDecimal) {
+          if (curArg.length === 0) {
+            continue;
+          }
+          if (args.length === params) {
+            ret[ret.length] = { cmd, args };
+            args = [+curArg];
+            if (cmd === "M") {
+              cmd = "L";
+            }
+            if (cmd === "m") {
+              cmd = "l";
+            }
+          } else {
+            args[args.length] = +curArg;
+          }
+          foundDecimal = c === ".";
+          curArg = ["-", "."].includes(c) ? c : "";
+        } else {
+          curArg += c;
+          if (c === ".") {
+            foundDecimal = true;
+          }
+        }
+      }
+      if (curArg.length > 0) {
+        if (args.length === params) {
+          ret[ret.length] = { cmd, args };
+          args = [+curArg];
+          if (cmd === "M") {
+            cmd = "L";
+          }
+          if (cmd === "m") {
+            cmd = "l";
+          }
+        } else {
+          args[args.length] = +curArg;
+        }
+      }
+      ret[ret.length] = { cmd, args };
+      return ret;
+    };
+    var apply = function(commands) {
+      cx = cy = px = py = sx = sy = 0;
+      var cmds = [];
+      for (var i = 0; i < commands.length; i++) {
+        var c = commands[i];
+        if (c.cmd && typeof runners[c.cmd] === "function") {
+          var cmd = runners[c.cmd](c.args);
+          if (Array.isArray(cmd)) {
+            cmds = cmds.concat(cmd);
+          } else {
+            cmds.push(cmd);
+          }
+        }
+      }
+      return cmds;
+    };
+    var runners = {
+      M: function(a) {
+        cx = a[0];
+        cy = a[1];
+        px = py = null;
+        sx = cx;
+        sy = cy;
+        return operators_1.moveTo(cx, cy);
+      },
+      m: function(a) {
+        cx += a[0];
+        cy += a[1];
+        px = py = null;
+        sx = cx;
+        sy = cy;
+        return operators_1.moveTo(cx, cy);
+      },
+      C: function(a) {
+        cx = a[4];
+        cy = a[5];
+        px = a[2];
+        py = a[3];
+        return operators_1.appendBezierCurve(a[0], a[1], a[2], a[3], a[4], a[5]);
+      },
+      c: function(a) {
+        var cmd = operators_1.appendBezierCurve(a[0] + cx, a[1] + cy, a[2] + cx, a[3] + cy, a[4] + cx, a[5] + cy);
+        px = cx + a[2];
+        py = cy + a[3];
+        cx += a[4];
+        cy += a[5];
+        return cmd;
+      },
+      S: function(a) {
+        if (px === null || py === null) {
+          px = cx;
+          py = cy;
+        }
+        var cmd = operators_1.appendBezierCurve(cx - (px - cx), cy - (py - cy), a[0], a[1], a[2], a[3]);
+        px = a[0];
+        py = a[1];
+        cx = a[2];
+        cy = a[3];
+        return cmd;
+      },
+      s: function(a) {
+        if (px === null || py === null) {
+          px = cx;
+          py = cy;
+        }
+        var cmd = operators_1.appendBezierCurve(cx - (px - cx), cy - (py - cy), cx + a[0], cy + a[1], cx + a[2], cy + a[3]);
+        px = cx + a[0];
+        py = cy + a[1];
+        cx += a[2];
+        cy += a[3];
+        return cmd;
+      },
+      Q: function(a) {
+        px = a[0];
+        py = a[1];
+        cx = a[2];
+        cy = a[3];
+        return operators_1.appendQuadraticCurve(a[0], a[1], cx, cy);
+      },
+      q: function(a) {
+        var cmd = operators_1.appendQuadraticCurve(a[0] + cx, a[1] + cy, a[2] + cx, a[3] + cy);
+        px = cx + a[0];
+        py = cy + a[1];
+        cx += a[2];
+        cy += a[3];
+        return cmd;
+      },
+      T: function(a) {
+        if (px === null || py === null) {
+          px = cx;
+          py = cy;
+        } else {
+          px = cx - (px - cx);
+          py = cy - (py - cy);
+        }
+        var cmd = operators_1.appendQuadraticCurve(px, py, a[0], a[1]);
+        px = cx - (px - cx);
+        py = cy - (py - cy);
+        cx = a[0];
+        cy = a[1];
+        return cmd;
+      },
+      t: function(a) {
+        if (px === null || py === null) {
+          px = cx;
+          py = cy;
+        } else {
+          px = cx - (px - cx);
+          py = cy - (py - cy);
+        }
+        var cmd = operators_1.appendQuadraticCurve(px, py, cx + a[0], cy + a[1]);
+        cx += a[0];
+        cy += a[1];
+        return cmd;
+      },
+      A: function(a) {
+        var cmds = solveArc(cx, cy, a);
+        cx = a[5];
+        cy = a[6];
+        return cmds;
+      },
+      a: function(a) {
+        a[5] += cx;
+        a[6] += cy;
+        var cmds = solveArc(cx, cy, a);
+        cx = a[5];
+        cy = a[6];
+        return cmds;
+      },
+      L: function(a) {
+        cx = a[0];
+        cy = a[1];
+        px = py = null;
+        return operators_1.lineTo(cx, cy);
+      },
+      l: function(a) {
+        cx += a[0];
+        cy += a[1];
+        px = py = null;
+        return operators_1.lineTo(cx, cy);
+      },
+      H: function(a) {
+        cx = a[0];
+        px = py = null;
+        return operators_1.lineTo(cx, cy);
+      },
+      h: function(a) {
+        cx += a[0];
+        px = py = null;
+        return operators_1.lineTo(cx, cy);
+      },
+      V: function(a) {
+        cy = a[0];
+        px = py = null;
+        return operators_1.lineTo(cx, cy);
+      },
+      v: function(a) {
+        cy += a[0];
+        px = py = null;
+        return operators_1.lineTo(cx, cy);
+      },
+      Z: function() {
+        var cmd = operators_1.closePath();
+        cx = sx;
+        cy = sy;
+        return cmd;
+      },
+      z: function() {
+        var cmd = operators_1.closePath();
+        cx = sx;
+        cy = sy;
+        return cmd;
+      }
+    };
+    var solveArc = function(x, y, coords) {
+      var rx = coords[0], ry = coords[1], rot = coords[2], large = coords[3], sweep = coords[4], ex = coords[5], ey = coords[6];
+      var segs = arcToSegments(ex, ey, rx, ry, large, sweep, rot, x, y);
+      var cmds = [];
+      for (var _i = 0, segs_1 = segs; _i < segs_1.length; _i++) {
+        var seg = segs_1[_i];
+        var bez = segmentToBezier.apply(void 0, seg);
+        cmds.push(operators_1.appendBezierCurve.apply(void 0, bez));
+      }
+      return cmds;
+    };
+    var arcToSegments = function(x, y, rx, ry, large, sweep, rotateX, ox, oy) {
+      var th = rotateX * (Math.PI / 180);
+      var sinTh = Math.sin(th);
+      var cosTh = Math.cos(th);
+      rx = Math.abs(rx);
+      ry = Math.abs(ry);
+      px = cosTh * (ox - x) * 0.5 + sinTh * (oy - y) * 0.5;
+      py = cosTh * (oy - y) * 0.5 - sinTh * (ox - x) * 0.5;
+      var pl = px * px / (rx * rx) + py * py / (ry * ry);
+      if (pl > 1) {
+        pl = Math.sqrt(pl);
+        rx *= pl;
+        ry *= pl;
+      }
+      var a00 = cosTh / rx;
+      var a01 = sinTh / rx;
+      var a10 = -sinTh / ry;
+      var a11 = cosTh / ry;
+      var x0 = a00 * ox + a01 * oy;
+      var y0 = a10 * ox + a11 * oy;
+      var x1 = a00 * x + a01 * y;
+      var y1 = a10 * x + a11 * y;
+      var d = (x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0);
+      var sfactorSq = 1 / d - 0.25;
+      if (sfactorSq < 0) {
+        sfactorSq = 0;
+      }
+      var sfactor = Math.sqrt(sfactorSq);
+      if (sweep === large) {
+        sfactor = -sfactor;
+      }
+      var xc = 0.5 * (x0 + x1) - sfactor * (y1 - y0);
+      var yc = 0.5 * (y0 + y1) + sfactor * (x1 - x0);
+      var th0 = Math.atan2(y0 - yc, x0 - xc);
+      var th1 = Math.atan2(y1 - yc, x1 - xc);
+      var thArc = th1 - th0;
+      if (thArc < 0 && sweep === 1) {
+        thArc += 2 * Math.PI;
+      } else if (thArc > 0 && sweep === 0) {
+        thArc -= 2 * Math.PI;
+      }
+      var segments = Math.ceil(Math.abs(thArc / (Math.PI * 0.5 + 1e-3)));
+      var result = [];
+      for (var i = 0; i < segments; i++) {
+        var th2 = th0 + i * thArc / segments;
+        var th3 = th0 + (i + 1) * thArc / segments;
+        result[i] = [xc, yc, th2, th3, rx, ry, sinTh, cosTh];
+      }
+      return result;
+    };
+    var segmentToBezier = function(cx1, cy1, th0, th1, rx, ry, sinTh, cosTh) {
+      var a00 = cosTh * rx;
+      var a01 = -sinTh * ry;
+      var a10 = sinTh * rx;
+      var a11 = cosTh * ry;
+      var thHalf = 0.5 * (th1 - th0);
+      var t = 8 / 3 * Math.sin(thHalf * 0.5) * Math.sin(thHalf * 0.5) / Math.sin(thHalf);
+      var x1 = cx1 + Math.cos(th0) - t * Math.sin(th0);
+      var y1 = cy1 + Math.sin(th0) + t * Math.cos(th0);
+      var x3 = cx1 + Math.cos(th1);
+      var y3 = cy1 + Math.sin(th1);
+      var x2 = x3 + t * Math.sin(th1);
+      var y2 = y3 - t * Math.cos(th1);
+      var result = [
+        a00 * x1 + a01 * y1,
+        a10 * x1 + a11 * y1,
+        a00 * x2 + a01 * y2,
+        a10 * x2 + a11 * y2,
+        a00 * x3 + a01 * y3,
+        a10 * x3 + a11 * y3
+      ];
+      return result;
+    };
+    exports2.svgPathToOperators = function(path) {
+      return apply(parse(path));
+    };
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/operations.js
+var require_operations = __commonJS({
+  "node_modules/pdf-lib/cjs/api/operations.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.drawOptionList = exports2.drawTextField = exports2.drawTextLines = exports2.drawButton = exports2.drawRadioButton = exports2.drawCheckBox = exports2.rotateInPlace = exports2.drawCheckMark = exports2.drawSvgPath = exports2.drawEllipse = exports2.drawEllipsePath = exports2.drawRectangle = exports2.drawLine = exports2.drawPage = exports2.drawImage = exports2.drawLinesOfText = exports2.drawText = void 0;
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var colors_1 = require_colors();
+    var operators_1 = require_operators();
+    var rotations_1 = require_rotations();
+    var svgPath_1 = require_svgPath();
+    var objects_1 = require_objects2();
+    exports2.drawText = function(line, options) {
+      return [
+        operators_1.pushGraphicsState(),
+        options.graphicsState && operators_1.setGraphicsState(options.graphicsState),
+        operators_1.beginText(),
+        colors_1.setFillingColor(options.color),
+        operators_1.setFontAndSize(options.font, options.size),
+        operators_1.rotateAndSkewTextRadiansAndTranslate(rotations_1.toRadians(options.rotate), rotations_1.toRadians(options.xSkew), rotations_1.toRadians(options.ySkew), options.x, options.y),
+        operators_1.showText(line),
+        operators_1.endText(),
+        operators_1.popGraphicsState()
+      ].filter(Boolean);
+    };
+    exports2.drawLinesOfText = function(lines, options) {
+      var operators = [
+        operators_1.pushGraphicsState(),
+        options.graphicsState && operators_1.setGraphicsState(options.graphicsState),
+        operators_1.beginText(),
+        colors_1.setFillingColor(options.color),
+        operators_1.setFontAndSize(options.font, options.size),
+        operators_1.setLineHeight(options.lineHeight),
+        operators_1.rotateAndSkewTextRadiansAndTranslate(rotations_1.toRadians(options.rotate), rotations_1.toRadians(options.xSkew), rotations_1.toRadians(options.ySkew), options.x, options.y)
+      ].filter(Boolean);
+      for (var idx = 0, len = lines.length; idx < len; idx++) {
+        operators.push(operators_1.showText(lines[idx]), operators_1.nextLine());
+      }
+      operators.push(operators_1.endText(), operators_1.popGraphicsState());
+      return operators;
+    };
+    exports2.drawImage = function(name, options) {
+      return [
+        operators_1.pushGraphicsState(),
+        options.graphicsState && operators_1.setGraphicsState(options.graphicsState),
+        operators_1.translate(options.x, options.y),
+        operators_1.rotateRadians(rotations_1.toRadians(options.rotate)),
+        operators_1.scale(options.width, options.height),
+        operators_1.skewRadians(rotations_1.toRadians(options.xSkew), rotations_1.toRadians(options.ySkew)),
+        operators_1.drawObject(name),
+        operators_1.popGraphicsState()
+      ].filter(Boolean);
+    };
+    exports2.drawPage = function(name, options) {
+      return [
+        operators_1.pushGraphicsState(),
+        options.graphicsState && operators_1.setGraphicsState(options.graphicsState),
+        operators_1.translate(options.x, options.y),
+        operators_1.rotateRadians(rotations_1.toRadians(options.rotate)),
+        operators_1.scale(options.xScale, options.yScale),
+        operators_1.skewRadians(rotations_1.toRadians(options.xSkew), rotations_1.toRadians(options.ySkew)),
+        operators_1.drawObject(name),
+        operators_1.popGraphicsState()
+      ].filter(Boolean);
+    };
+    exports2.drawLine = function(options) {
+      var _a, _b;
+      return [
+        operators_1.pushGraphicsState(),
+        options.graphicsState && operators_1.setGraphicsState(options.graphicsState),
+        options.color && colors_1.setStrokingColor(options.color),
+        operators_1.setLineWidth(options.thickness),
+        operators_1.setDashPattern((_a = options.dashArray) !== null && _a !== void 0 ? _a : [], (_b = options.dashPhase) !== null && _b !== void 0 ? _b : 0),
+        operators_1.moveTo(options.start.x, options.start.y),
+        options.lineCap && operators_1.setLineCap(options.lineCap),
+        operators_1.moveTo(options.start.x, options.start.y),
+        operators_1.lineTo(options.end.x, options.end.y),
+        operators_1.stroke(),
+        operators_1.popGraphicsState()
+      ].filter(Boolean);
+    };
+    exports2.drawRectangle = function(options) {
+      var _a, _b;
+      return [
+        operators_1.pushGraphicsState(),
+        options.graphicsState && operators_1.setGraphicsState(options.graphicsState),
+        options.color && colors_1.setFillingColor(options.color),
+        options.borderColor && colors_1.setStrokingColor(options.borderColor),
+        operators_1.setLineWidth(options.borderWidth),
+        options.borderLineCap && operators_1.setLineCap(options.borderLineCap),
+        operators_1.setDashPattern((_a = options.borderDashArray) !== null && _a !== void 0 ? _a : [], (_b = options.borderDashPhase) !== null && _b !== void 0 ? _b : 0),
+        operators_1.translate(options.x, options.y),
+        operators_1.rotateRadians(rotations_1.toRadians(options.rotate)),
+        operators_1.skewRadians(rotations_1.toRadians(options.xSkew), rotations_1.toRadians(options.ySkew)),
+        operators_1.moveTo(0, 0),
+        operators_1.lineTo(0, options.height),
+        operators_1.lineTo(options.width, options.height),
+        operators_1.lineTo(options.width, 0),
+        operators_1.closePath(),
+        // prettier-ignore
+        options.color && options.borderWidth ? operators_1.fillAndStroke() : options.color ? operators_1.fill() : options.borderColor ? operators_1.stroke() : operators_1.closePath(),
+        operators_1.popGraphicsState()
+      ].filter(Boolean);
+    };
+    var KAPPA = 4 * ((Math.sqrt(2) - 1) / 3);
+    exports2.drawEllipsePath = function(config) {
+      var x = objects_1.asNumber(config.x);
+      var y = objects_1.asNumber(config.y);
+      var xScale = objects_1.asNumber(config.xScale);
+      var yScale = objects_1.asNumber(config.yScale);
+      x -= xScale;
+      y -= yScale;
+      var ox = xScale * KAPPA;
+      var oy = yScale * KAPPA;
+      var xe = x + xScale * 2;
+      var ye = y + yScale * 2;
+      var xm = x + xScale;
+      var ym = y + yScale;
+      return [
+        operators_1.pushGraphicsState(),
+        operators_1.moveTo(x, ym),
+        operators_1.appendBezierCurve(x, ym - oy, xm - ox, y, xm, y),
+        operators_1.appendBezierCurve(xm + ox, y, xe, ym - oy, xe, ym),
+        operators_1.appendBezierCurve(xe, ym + oy, xm + ox, ye, xm, ye),
+        operators_1.appendBezierCurve(xm - ox, ye, x, ym + oy, x, ym),
+        operators_1.popGraphicsState()
+      ];
+    };
+    var drawEllipseCurves = function(config) {
+      var centerX = objects_1.asNumber(config.x);
+      var centerY = objects_1.asNumber(config.y);
+      var xScale = objects_1.asNumber(config.xScale);
+      var yScale = objects_1.asNumber(config.yScale);
+      var x = -xScale;
+      var y = -yScale;
+      var ox = xScale * KAPPA;
+      var oy = yScale * KAPPA;
+      var xe = x + xScale * 2;
+      var ye = y + yScale * 2;
+      var xm = x + xScale;
+      var ym = y + yScale;
+      return [
+        operators_1.translate(centerX, centerY),
+        operators_1.rotateRadians(rotations_1.toRadians(config.rotate)),
+        operators_1.moveTo(x, ym),
+        operators_1.appendBezierCurve(x, ym - oy, xm - ox, y, xm, y),
+        operators_1.appendBezierCurve(xm + ox, y, xe, ym - oy, xe, ym),
+        operators_1.appendBezierCurve(xe, ym + oy, xm + ox, ye, xm, ye),
+        operators_1.appendBezierCurve(xm - ox, ye, x, ym + oy, x, ym)
+      ];
+    };
+    exports2.drawEllipse = function(options) {
+      var _a, _b, _c;
+      return tslib_1.__spreadArrays([
+        operators_1.pushGraphicsState(),
+        options.graphicsState && operators_1.setGraphicsState(options.graphicsState),
+        options.color && colors_1.setFillingColor(options.color),
+        options.borderColor && colors_1.setStrokingColor(options.borderColor),
+        operators_1.setLineWidth(options.borderWidth),
+        options.borderLineCap && operators_1.setLineCap(options.borderLineCap),
+        operators_1.setDashPattern((_a = options.borderDashArray) !== null && _a !== void 0 ? _a : [], (_b = options.borderDashPhase) !== null && _b !== void 0 ? _b : 0)
+      ], options.rotate === void 0 ? exports2.drawEllipsePath({
+        x: options.x,
+        y: options.y,
+        xScale: options.xScale,
+        yScale: options.yScale
+      }) : drawEllipseCurves({
+        x: options.x,
+        y: options.y,
+        xScale: options.xScale,
+        yScale: options.yScale,
+        rotate: (_c = options.rotate) !== null && _c !== void 0 ? _c : rotations_1.degrees(0)
+      }), [
+        // prettier-ignore
