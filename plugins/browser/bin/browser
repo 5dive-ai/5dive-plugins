@@ -473,8 +473,9 @@ usage() {
   5dive browser proxy clear           # go out directly from this box again
 
   5dive browser doc [--append=<file>]
-                                      # print the agent-facing workflow doc (any harness),
-                                      # or install it into a seat's AGENTS.md / CLAUDE.md
+                                      # print the full browser manual (any harness), or
+                                      # install the short resident block into a seat's
+                                      # AGENTS.md / CLAUDE.md
 
   A security challenge (CAPTCHA, 2FA, "unusual activity") is a HARD STOP that asks
   for a person. 5dive does not attempt to solve one. What this is: persistent
@@ -11783,7 +11784,14 @@ _host_profile() {  # <name> -> the profile, rc 1 when it is not that case
 # can read it, and `--append` installs it into that seat's instruction file.
 # The block is marker-fenced and re-installing REPLACES it: an upgrade must not
 # leave two divergent copies of a rule about spending a customer's only link.
+#
+# DIVE-10586: the block a seat KEEPS (AGENTS.md) and the manual it READS are two
+# files. The whole manual used to be the installed block: 33.8 KB, ~8.7k tokens on
+# every fresh thread of every non-Claude seat, before the first message. Now the
+# installed block is the few rules that must be resident plus a pointer, and a
+# bare `doc` prints the manual (MANUAL.md) on demand.
 DOC_FILE="${FIVEDIVE_BROWSER_DOC:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/AGENTS.md}"
+MANUAL_FILE="${FIVEDIVE_BROWSER_MANUAL:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/MANUAL.md}"
 DOC_BEGIN='<!-- 5dive:browser:begin -->'
 DOC_END='<!-- 5dive:browser:end -->'
 
@@ -12487,8 +12495,11 @@ cmd_doc() {
       *) die "$E_USAGE" "unknown flag for doc: $a" ;;
     esac
   done
+  if [[ -z "$target" ]]; then
+    [[ -r "$MANUAL_FILE" ]] || die "$E_UNAVAILABLE" "the browser manual is missing from this install ($MANUAL_FILE)"
+    cat "$MANUAL_FILE"; return 0
+  fi
   [[ -r "$DOC_FILE" ]] || die "$E_UNAVAILABLE" "the agent doc is missing from this install ($DOC_FILE)"
-  if [[ -z "$target" ]]; then cat "$DOC_FILE"; return 0; fi
 
   [[ -d "$(dirname "$target")" ]] || die "$E_USAGE" "no such directory: $(dirname "$target") — refusing to create one"
   [[ -e "$target" ]] || : > "$target"

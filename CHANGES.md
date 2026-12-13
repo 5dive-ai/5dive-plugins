@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed — browser 1.111.0 mirror: a seat's AGENTS.md carries a 1.5 KB browser block, not the 33.8 KB manual (DIVE-10586)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10586-slim-block (1.111.0). The `5dive:browser` block every Codex, pi, opencode or grok seat gets in its AGENTS.md was the whole manual, about 8.7k tokens on every fresh thread (box reports 3432, 3433). It is now 1.5 KB: the rules that must stay loaded and a pointer to the `use-browser` skill or `5dive browser doc`. The manual moved to `plugins/browser/MANUAL.md`, which `5dive browser doc` prints.
+
 ### Fixed — browser 1.110.1 mirror: a live Telegram login no longer reads UNKNOWN on status (DIVE-10556)
 
 - `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10556-cold-unknown (1.110.1, on top of 1.110.0). When a quick `status` look sees neither marker and the adapter names a longer wait, it looks again in a served browser it starts and stops; Telegram waits 25 s there. The UNKNOWN line says "acting verbs stay refused" only when they do (box report 3331). Parity runs the new `browser_status_served_look_unit.sh`.
