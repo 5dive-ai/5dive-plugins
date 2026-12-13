@@ -1,8 +1,16 @@
 ## Unreleased
 
-### Fixed — browser 1.109.3 mirror: a live Telegram login no longer reads UNKNOWN on status (DIVE-10556)
+### Fixed — browser 1.110.1 mirror: a live Telegram login no longer reads UNKNOWN on status (DIVE-10556)
 
-- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10556-cold-unknown (1.109.3). When a quick `status` look sees neither marker and the adapter names a longer wait, it looks again in a served browser it starts and stops; Telegram waits 25 s there. The UNKNOWN line says "acting verbs stay refused" only when they do (box report 3331). Parity runs the new `browser_status_served_look_unit.sh`.
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10556-cold-unknown (1.110.1, on top of 1.110.0). When a quick `status` look sees neither marker and the adapter names a longer wait, it looks again in a served browser it starts and stops; Telegram waits 25 s there. The UNKNOWN line says "acting verbs stay refused" only when they do (box report 3331). Parity runs the new `browser_status_served_look_unit.sh`.
+
+### Fixed — hosted 0.6.1: a new team's first job survives the switch to the owner's own AI, and shows on Tasks from the first minute (DIVE-10544)
+
+- lodar, 12-13, signing up as a Market Publishers buyer: the report he picked during onboarding was never worked and Tasks showed nothing. The first job went to the team lead as a one-shot `agent ask` typed into its window. Three minutes later he connected his own AI, the box moved the team onto it, and that move restarts every seat. The fresh session never saw the ask, nothing re-sent it, and the job stayed "running" with no task on the board.
+- A team lead's first job is now an open task on the board, assigned to the lead in the team's project, high priority, no grader, from the moment it starts. The lead plans it and hands parts to the team. The owner sees it on Tasks while it runs, and a restarted seat picks it up again from the board. When the lead closes it, its result is the first message, as before, and the done report names the task. A restarted run waits on the task it already filed, never a second one. The wait ends after 24 hours from filing (the unit's hard limit is now 97 hours).
+- A solo agent is still asked directly, and now a restart mid-job no longer loses the job: the seat's unit is watched while the ask waits. A new start of the unit ends that ask, and the job is sent again to the new session, at most 3 times (`resent` on the record).
+- Not a lead (a solo project, a member, an archived team, an unreadable project list), or a board that refuses the row: asked as before. A cancelled team task fails the job with the reason.
+- `tests/hosted_first_job_unit.sh`: TM1-TM6 (the team task) and RS1-RS2 (the restart re-send), plus NC3-NC5: a copy that never watches the seat, one without the open-task check and one that always asks are each caught. J0 and W4 re-pinned to the new limit and the new carried body. 66 arms, 66 pass.
 
 ### Fixed — dashboard 0.5.53: an agent working a task stops posting progress in the owner's app chat (DIVE-10516)
 
@@ -41,6 +49,10 @@
 - The end-of-call task is the record both ways (🗣 heard / → translated), so the owner keeps what was agreed. If the other side does not pick up, or Microsoft refuses to add them, the owner hears it in their language, the line hangs up after 7 s, and the record says why.
 - Same live-arm residual as DIVE-9956 (no test tenant; lodar 2026-12-06: the first client's tenant is the e2e). Added to its unverified list: the `participants:add` body for a phone number on a Teams resource-account call, and whether ACS's mixed stream carries the bot's own audio (the echo gate covers it either way).
 - `test/dive10455-teams-phone-interpret.test.ts`: 10 arms against fakes of ACS and OpenAI. Mutations, each red: no echo gate, barge-in stopping a translation, tools run in interpret mode, the other side added twice, the session minted with the agent's own setup. `tests/teams_phone_cli_unit.sh`: 3 new arms for the verb.
+
+### Fixed — browser 1.110.0 mirror: a refused saved sign-in says what the site said, and a suspended account stops (DIVE-10553)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10553-signin-refused (1.110.0). An `act` that typed a saved login and got the sign-in form back now quotes the site's own line (box report 3327: «This account has been suspended. Please contact us.», hidden for 5 days while a job signed in every 30 min) and names the next step: suspended or "contact us" → stop and tell the owner; a wrong login → `login-ask --saved-failed`. Saved values are masked in the quote; still exit 75, `--json` adds `signin_error`. The parity job runs the new `browser_signin_refused_unit.sh`.
 
 ### Fixed — browser 1.109.2 mirror: a slow page is read as far as it got, and a page still drawing is waited for (DIVE-10483)
 

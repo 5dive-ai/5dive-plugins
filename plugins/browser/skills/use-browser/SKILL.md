@@ -165,6 +165,8 @@ back on (`5dive browser gate` lists them), the verb stops (75) and says so: ask 
 - A sign-in form: look in the Vault before you ask the owner. `login-ask` and `connect-request`
   check it first: if a login is saved for the site they send nothing (exit 69) and name it, so
   sign in with that item. Ask anyway (`--saved-failed`) only after that sign-in is refused.
+- A saved sign-in the site refused (75, `signin_refused`): the refusal quotes the site's own line.
+  Suspended, locked or "contact us": STOP, never sign in again, tell the owner what it said.
 - A sign-in form with no saved login: never ask for a password in chat. Run
   `5dive browser login-ask <site>`; on your next turn fill `"saved":"<name>.login"` / `.password` / `.2fa`
   (input mode: click the field, then `{"op":"type","saved":"<name>.password"}`).
