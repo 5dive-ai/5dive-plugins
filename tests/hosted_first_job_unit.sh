@@ -85,16 +85,22 @@ exit "${STUB_SDRUN_RC:-0}"
 EOF
 # systemctl: `is-active` answers STUB_ACTIVE_RC (0 = a live unit, the default).
 # DIVE-10544: `show -p InvocationID` answers the seat's unit id: nothing unless
-# STUB_SEAT is set; flip = inv-A for the first STUB_RESTART_AFTER reads, then
-# inv-B (one restart); churn = a new id on every read (it never stops restarting).
+# STUB_SEAT is set. The id is tied to the ASK COUNTER (ask.n), not only to how
+# often it is read, so a restart is only ever seen after the ask it ends has
+# been counted (the seat poll's sleep is a no-op here; a read-count id raced
+# the background ask and failed RS1/RS2 about 1 run in 6):
+#   flip  = inv-A until ask.n >= 1 AND the read count is past STUB_RESTART_AFTER,
+#           then inv-B (one restart, during the first ask);
+#   churn = inv-<ask.n>: every counted ask is followed by a restart (it never stops).
 cat >"$TMP/bin/systemctl" <<'EOF'
 #!/usr/bin/env bash
 [[ "$1" == is-active ]] && exit "${STUB_ACTIVE_RC:-0}"
 if [[ "$1" == show ]]; then
   n=$(( $(cat "$STUB_DIR/seat.n" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$STUB_DIR/seat.n"
+  a=$(cat "$STUB_DIR/ask.n" 2>/dev/null); a=${a:-0}
   case "${STUB_SEAT:-}" in
-    flip)  (( n <= ${STUB_RESTART_AFTER:-2} )) && echo inv-A || echo inv-B ;;
-    churn) echo "inv-$n" ;;
+    flip)  (( a >= 1 && n > ${STUB_RESTART_AFTER:-2} )) && echo inv-B || echo inv-A ;;
+    churn) echo "inv-$a" ;;
   esac
 fi
 exit 0
@@ -147,7 +153,10 @@ if [[ "$1 $2 $3" == "--json task show" ]]; then
   jq -cn --arg s "$st" --arg i "$4" --arg r "${STUB_TS_RESULT:-}" '{ok:true, data:{task:{ident:$i, status:$s, result:(if $r == "" then null else $r end)}}}'
   exit 0
 fi
-n=$(( $(cat "$STUB_DIR/ask.n" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$STUB_DIR/ask.n"
+# ask.n is replaced by rename, never truncated in place, so the systemctl stub
+# reads either the old count or the new one (an ask killed mid-write leaves
+# the old count, and its restart has not been seen yet).
+n=$(( $(cat "$STUB_DIR/ask.n" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$STUB_DIR/ask.n.$$" && mv -f "$STUB_DIR/ask.n.$$" "$STUB_DIR/ask.n"
 printf '%s\n' "$@" >"$STUB_DIR/ask.argv"
 for a in "$@"; do [[ "$a" == --message-file=* ]] && cp "${a#--message-file=}" "$STUB_DIR/ask.prompt"; done
 case "${STUB_ASK:-ok}" in
