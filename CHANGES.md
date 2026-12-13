@@ -46,6 +46,10 @@
 - Same live-arm residual as DIVE-9956 (no test tenant; lodar 2026-12-06: the first client's tenant is the e2e). Added to its unverified list: the `participants:add` body for a phone number on a Teams resource-account call, and whether ACS's mixed stream carries the bot's own audio (the echo gate covers it either way).
 - `test/dive10455-teams-phone-interpret.test.ts`: 10 arms against fakes of ACS and OpenAI. Mutations, each red: no echo gate, barge-in stopping a translation, tools run in interpret mode, the other side added twice, the session minted with the agent's own setup. `tests/teams_phone_cli_unit.sh`: 3 new arms for the verb.
 
+### Fixed — browser 1.110.0 mirror: a refused saved sign-in says what the site said, and a suspended account stops (DIVE-10553)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10553-signin-refused (1.110.0). An `act` that typed a saved login and got the sign-in form back now quotes the site's own line (box report 3327: «This account has been suspended. Please contact us.», hidden for 5 days while a job signed in every 30 min) and names the next step: suspended or "contact us" → stop and tell the owner; a wrong login → `login-ask --saved-failed`. Saved values are masked in the quote; still exit 75, `--json` adds `signin_error`. The parity job runs the new `browser_signin_refused_unit.sh`.
+
 ### Fixed — browser 1.109.2 mirror: a slow page is read as far as it got, and a page still drawing is waited for (DIVE-10483)
 
 - `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser#213 (1.109.2); it also carries 1.104.0 to 1.109.1, which this copy had not taken yet. On a served browser, a page whose DOMContentLoaded came after the 30 s goto timeout exited 69 with nothing (box report 3016); it now comes back with what had loaded, `partial: true`, exit 76. A page still blank after the settle is looked at again every 500 ms for up to 10 s. A failed read leaves no empty artifacts directory, and the browser's reason is one plain line.
