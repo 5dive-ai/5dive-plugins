@@ -7,7 +7,7 @@ import {
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import {
-  CONTROL_OPS, ChannelDispatcher, DEVELOPER_INSTRUCTIONS, GOAL_OPS, isEffortLevel, isModelId, isThreadId, ownerChatIds, parseOutboundMessage,
+  CONTROL_OPS, ChannelDispatcher, DEVELOPER_INSTRUCTIONS, GOAL_OPS, isEffortLevel, isModelId, isThreadId, ownerChatIds, parseOutboundMessage, wellFormedJson,
   type DispatchMessage, type DispatchRoute, type UsageSample,
 } from './dispatcher-core.ts'
 import { installLifecycle, recordLifecycle } from './lifecycle.ts'
@@ -265,7 +265,7 @@ class JsonRpcProcess {
 
 function atomicJson(path: string, value: unknown): void {
   const tmp = `${path}.${process.pid}.tmp`
-  writeFileSync(tmp, JSON.stringify(value) + '\n', { mode: 0o600 })
+  writeFileSync(tmp, wellFormedJson(value) + '\n', { mode: 0o600 })
   renameSync(tmp, path)
 }
 

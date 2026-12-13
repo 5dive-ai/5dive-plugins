@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Fixed — telegram-codex 0.5.72: a Codex agent's saved state is always valid JSON (DIVE-10587)
+
+- Box report 3434: `~/.codex/channels/dispatcher/state.json` held a lone UTF-16 surrogate escape, and jq refused the file ("Invalid \uXXXX\uXXXX surrogate pair escape"). The bridge clipped text (transcript lines, progress and note statuses, snippets, error text, `lastTurnError.detail`, a lost-thread reason) by UTF-16 units, so a cut inside an emoji left half of it; `JSON.stringify` writes that as `\udXXX`.
+- Every clip now goes through `clipUnits`/`clipEllipsis`, which back off a split character. The state write (`atomicJson`) uses `wellFormedJson`, which turns any lone surrogate in a string or key into U+FFFD, so no future clip can write a file jq refuses. A state.json that is already broken still loads (the bridge's own `JSON.parse` accepts it) and is written clean on the next save.
+- `test/dive10587-codex-wellformed-state.test.ts`: 10 arms; each clip site with an emoji straddling its limit, then `jq .` on the written state exits 0 and the text round-trips. With the back-off and the well-formed pass removed, 8 arms go red with the box report's jq error.
+
 ### Fixed — telegram-codex 0.5.71: a Codex agent moved to its own AI provider no longer stops when its conversation gets long (DIVE-10585)
 
 - Box report 3431: two Codex seats moved from the ChatGPT login to the owner's own provider (`fivedive-custom`) failed compaction with "Error running remote compact task: Your access token could not be refreshed", and stopped answering. Codex pins a thread to the provider it was started on: `thread/resume` keeps it, and codex 0.173 refuses a `modelProvider` override ("Cannot change this thread's model provider"). The dispatcher kept resuming the seat's old `openai` thread, so its compaction ran OpenAI's remote compact on the expired login. Measured on real codex 0.173.0 (no login): config says `fivedive-custom`, the resumed thread reports `openai` and its compaction reaches OpenAI (401). A fresh thread reports `fivedive-custom` and compacts against the configured server.
