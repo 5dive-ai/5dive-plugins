@@ -3223,7 +3223,13 @@ _signin_guard() {
   # the same account chooser was refused on one try and passed on the next.
   # lib/google-signin.cjs answers from the page alone.
   if [[ -n "$u" ]] && _google_page_guard "$f" "$u"; then return 0; fi
-  (( _GENERIC_UNCONFIRMED )) || return 0
+  if (( ! _GENERIC_UNCONFIRMED )); then
+    # DIVE-10553: a login confirmed by an adapter, or no login at all (the public
+    # profile), skips the generic check. A saved login typed there that lands on a
+    # sign-in form WITH the site's own line about it is still the site refusing it.
+    [[ -n "${_SIGNIN_SAVED_JSON:-}" ]] && _page_signin_form "$f" && _signin_site_said "$f" >/dev/null || return 0
+    _signin_refuse "$f" "the page that came back is a sign-in form, not the page you asked for. Refusing; no evidence was written."
+  fi
   if [[ -n "$u" ]] && grep -qiE "$GENERIC_SIGNIN_URL" <<<"$u"; then
     _signin_google_offer "$f" "$u" && return 0
     _signin_verify_offer "$f" "$u" && return 0
@@ -3259,7 +3265,7 @@ _signin_site_said() {  # <html-file> -> {"message","kind"} or nothing
 }
 
 _signin_refuse() {  # <html-file> <today's refusal words>  — never returns
-  local f="$1" base="$2" said msg kind site="${_PG_SITE:-<site>}" who next
+  local f="$1" base="$2" said msg kind site="${_SIGNIN_SITE:-${_PG_SITE:-<site>}}" who next
   local auth="If this account should be signed in, a person logs in again: 5dive browser auth $site"
   said=$(_signin_site_said "$f") || said=""
   msg=$(jq -r '.message // ""' <<<"${said:-null}" 2>/dev/null)
@@ -3287,7 +3293,7 @@ _signin_refuse() {  # <html-file> <today's refusal words>  — never returns
 # The --json line of a refused saved sign-in, on stdout, before the refusal (75).
 _signin_refused_json() {  # <message> <kind> <next>
   (( ${_SIGNIN_JSON:-0} )) || return 0
-  jq -nc --arg site "${_PG_SITE:-}" --arg names "${_SIGNIN_SAVED_NAMES:-}" --arg m "$1" --arg k "$2" --arg n "$3" \
+  jq -nc --arg site "${_SIGNIN_SITE:-${_PG_SITE:-}}" --arg names "${_SIGNIN_SAVED_NAMES:-}" --arg m "$1" --arg k "$2" --arg n "$3" \
     '{verdict:"signin_refused", site:$site, saved:($names | split(", ") | map(select(length > 0))),
       signin_error:(if $m == "" then null else {message:$m, kind:$k} end)} + (if $n == "" then {} else {next:$n} end)'
 }
@@ -10262,11 +10268,12 @@ cmd_act() {
   # DIVE-10553: a saved login was typed, so a sign-in page now is the site
   # refusing it; the guard quotes the site's own line (values masked again).
   if [[ -n "$saved_json" ]]; then
-    _SIGNIN_SAVED_JSON="$saved_json" _SIGNIN_JSON="$json"
+    _SIGNIN_SAVED_JSON="$saved_json" _SIGNIN_JSON="$json" _SIGNIN_SITE="$site"
+    _is_public "$site" && _SIGNIN_SITE="$(_url_site "${final:-$url}")"   # the site, not the profile's name
     _SIGNIN_SAVED_NAMES=$(jq -r '[.[] | .saved // empty | split(".")[0]] | unique | join(", ")' <<<"$steps" 2>/dev/null)
   fi
   _signin_guard "$stage/page.html" "$final"
-  _SIGNIN_SAVED_JSON="" _SIGNIN_SAVED_NAMES=""
+  _SIGNIN_SAVED_JSON="" _SIGNIN_SAVED_NAMES="" _SIGNIN_SITE=""
   _challenge_hint "$stage/page.html" "$final" "" "" "$site"
 
   # THE SAME TRIPLE A SNAPSHOT LEAVES (DIVE-4983): page.md and page.meta.json from
