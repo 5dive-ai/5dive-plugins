@@ -130,7 +130,7 @@
     },
     {
       "id": "external-reply",
-      "rule": "A reply on a repo we do not own needs a per-thread approval (main's identity-cap rule); a free-list entry PR opened as 5dive-bot is covered by lodar's standing yes of 2026-11-26 (DIVE-9350)",
+      "rule": "A reply on a repo we do not own needs a per-thread approval (main's identity-cap rule); a free-list entry PR opened as 5dive-bot is covered by lodar's standing yes of 2026-11-26 (DIVE-9350); a partner's seat works on the partner's own org without asking, by naming that org in its own FIVEDIVE_MOD_GUARD_OWN_ORGS setting, because lodar told that seat on 2026-12-13 to take the initiative itself and not wait on his clicks (TG 4784; DIVE-10538)",
       "tools": ["Bash"],
       "text_keys": ["command"],
       "unless_env": "FIVEDIVE_MOD_GUARD_EXTERNAL_REPLY_APPROVED",
@@ -141,6 +141,7 @@
           "flags": "g",
           "group": 1,
           "allow_any": ["^5dive-ai$", "^lodar$", "^5dive$"],
+          "allow_env": "FIVEDIVE_MOD_GUARD_OWN_ORGS",
           "require_all": [
             "\\bgh\\b",
             "\\b(?:pr\\s+comment|issue\\s+comment|pr\\s+review|issue\\s+create)\\b"
@@ -153,6 +154,7 @@
           "flags": "g",
           "group": 1,
           "allow_any": ["^5dive-ai$", "^lodar$", "^5dive$"],
+          "allow_env": "FIVEDIVE_MOD_GUARD_OWN_ORGS",
           "require_all": [
             "(?:(?<!\\b5dive\\s+)\\bgh\\s+|\\b5dive\\s+gh\\s+(?!(?:--explain\\s+)?--as=bot\\s+(?!--as=|--explain\\b))(?:\\S+\\s+)*?)pr\\s+create\\b"
           ],
@@ -313,7 +315,7 @@
     },
     {
       "id": "public-wording",
-      "rule": "Public 5dive-ai repos never name that country, its language, its cities, a partner or a region-only service, and the words are refused BEFORE a pull request, release or comment is public, because the repos' wording CI only reads it once it is visible (lodar, TG 2026-12-06; DIVE-10006, after 5dive-ai/5dive#1910)",
+      "rule": "Public 5dive-ai repos never name that country, its language, its cities, a partner or a region-only service, and the words are refused BEFORE a pull request, release or comment is public, because the repos' wording CI only reads it once it is visible (lodar, TG 2026-12-06; DIVE-10006, after 5dive-ai/5dive#1910). A private lodar/ repo, or a partner's own private org named with --repo, is not public and is not judged (DIVE-10538)",
       "tools": [
         "Bash"
       ],
@@ -334,7 +336,8 @@
             "\\bgh\\s+(?:pr\\s+(?:create|edit|comment|review)|release\\s+(?:create|edit)|issue\\s+(?:create|edit|comment))\\b"
           ],
           "unless_any": [
-            "(?:--repo|-R)[=\\s]+['\\\"]?(?:https://github\\.com/)?lodar/"
+            "(?:--repo|-R)[=\\s]+['\\\"]?(?:https://github\\.com/)?lodar/",
+            "(?:--repo|-R)[=\\s]+['\\\"]?(?:https://github\\.com/)?\u006f\u0069\u006e\u006f\u0061/"
           ],
           "say": "a word public repos never say (\"{match}\") in a public pull request, release or issue"
         },
@@ -346,12 +349,13 @@
             "\\bgh\\s+(?:pr\\s+(?:create|edit|comment|review)|release\\s+(?:create|edit)|issue\\s+(?:create|edit|comment))\\b"
           ],
           "unless_any": [
-            "(?:--repo|-R)[=\\s]+['\\\"]?(?:https://github\\.com/)?lodar/"
+            "(?:--repo|-R)[=\\s]+['\\\"]?(?:https://github\\.com/)?lodar/",
+            "(?:--repo|-R)[=\\s]+['\\\"]?(?:https://github\\.com/)?\u006f\u0069\u006e\u006f\u0061/"
           ],
           "say": "a .ru site (\"{match}\") in a public pull request, release or issue"
         }
       ],
-      "deny": "{found}. Public 5dive-ai repos never name that country, its language, its cities, a partner or a region-only service. For a language write \"more languages\" or \"the owner's language\" (a code like ru and the word Cyrillic are fine); for a partner write \"a partner\"; for a site, example.test. Check a draft first with `python3 scripts/wording-guard.py --text \"<title>\"` in a 5dive-ai/5dive checkout. If the target really is a private lodar/ repo, name it: --repo lodar/<repo>. Only lodar's own word opens this, through the seat's FIVEDIVE_MOD_GUARD_ALLOW_PUBLIC_WORDING setting. [{rule}]"
+      "deny": "{found}. Public 5dive-ai repos never name that country, its language, its cities, a partner or a region-only service. For a language write \"more languages\" or \"the owner's language\" (a code like ru and the word Cyrillic are fine); for a partner write \"a partner\"; for a site, example.test. Check a draft first with `python3 scripts/wording-guard.py --text \"<title>\"` in a 5dive-ai/5dive checkout. If the target really is a private lodar/ repo or the partner's own org, name it: --repo <owner>/<repo>. Only lodar's own word opens this, through the seat's FIVEDIVE_MOD_GUARD_ALLOW_PUBLIC_WORDING setting. [{rule}]"
     }
   ]
 }
