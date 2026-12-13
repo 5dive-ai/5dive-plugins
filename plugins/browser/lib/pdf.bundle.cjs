@@ -5316,3 +5316,2152 @@ var require_Symbol_compressed = __commonJS({
 // node_modules/@pdf-lib/standard-fonts/lib/ZapfDingbats.compressed.json
 var require_ZapfDingbats_compressed = __commonJS({
   "node_modules/@pdf-lib/standard-fonts/lib/ZapfDingbats.compressed.json"(exports2, module2) {
+    module2.exports = "eJxtmNtu20YQhl+F4FULyMGeD7pz3AY1ChtG7NpFA18w1NomIlECSRcxgrx7SVk7+wOdG8H5OJydf2Z2d5gf9cV+t0v9VK/r+6vXsXlOlbHe28paq229qj/t++m62aXZ4J/m8PRb1z9/baZxefK63Z6eXN5dVMvTCh83u277xr/6kLrnl2XNq7TpXnczuZyabdee98/b2VzM/x4/dd/T5qab2pd6PQ2vaVVfvDRD005puE3Lu7eH1HbN9hTjx4/77/X6y5lcnUmjVzHIVVDicVX/1W/SsO36dLMfu6nb9/X6TAoBD+5euvZbn8axXtuZ36dhPJrVQqgPQoh5hev91LWLkIv94W1Ygq9+aX+tZAx2tfz64284/sblN/rqfLP/mqrbt3FKu7G67Nv9cNgPzZQ2H6rz7bb6vLgZq89pTMO/M/xfEqturJpqSM/d7GJIm2oamk3aNcO3av80O5xh3yyKmm1193ZIT02bqovTKjP+MAf++7zsZvZ3276kYyWWXB0z99S18/PbafPHQ71W4fjn/fxnFO+ZvkrT0LVzTr78qB/+nk38bHM9exgP8zr1z9U7jt6840YW5uSJKcZOCaBBnKgm5mU8MVNYyMwWFvO7Ukagkmgg6sDWQ5yFFqjzUrLEaQ3BEmiwNsMSaZS0vgWfOkPHWQowNeTUc0kumnxZvsgPxlGai6VTGUqAVCTQ6QkWnc77DKEiLktSUBJKqHIQZ86d8gCpHYoiEzMsb1ubYy8vW50DChB5ZhGqrijD0EqUIeiaEHIfCg5Kpuu0ApiToaGPSY0uaQsyr65L2oKi1yFt1PLaQ3lzfXTgXodGoJYzglndSLDMPg1sTPJpQJHJigw0QrGERqD9YhyTOgONQDUyuF1zaxuokc/BW2ztXCMrGZ9WMW1oQZHIXWNBkSCfRZEL5BMUiZw6CzVSFCfUSGZFNjIldoKDkonTKQiJIGzWmFd3BizJJ9SINoLDriOfUCOZS+zg+KGD1qGiLNMLxtJD1/ns00ON6EzyUCM6vbxhoBKaqbG3DFQCNiL1iHccBPV0DHhQH/JW8EW90dkyFKGywCJU0WkVSvSGeiSUODWFFD0HYdPQVoiRgfPMA+/nnRgiAyNYSjpWNQcNSMrtFCUH4ZIRpSCWocFCSuhCEY6hoUClc0WC52BJlCYYLQdhN+hygRRRlo5BKRRLS6oihSqh+ZzzRGG1Mo4Iz1LoP0qsxDGFzk0JE42ji0jCPejomJKCuwil4m5CiRMEUMVSzVLDUstSx1Juc0oVWMpqY295qVltmtWmWW2a1aZZbZrVplltmtWmWW2G1WZYbYbVZlhthtVmWG2G1WZYbYbVZlhtltVmWW2W1WZZbZbVZlltltVmWW2W1QYjQCh7E2aAQHeGhCFgPoNoy8KNb2wxBhmGKBxoUZXlLGsLI6AsftEDHV0wIURVbANLcTKlGGBIKPOAxCmhePCKUwFzAmpDFRQvjA9R06Hq8TONvshgKDCuRAZTXigUxjxNFfKRo3CLhnIJBMFRvMZpqpNBMlQJzGT5WFQMVQI/AikPMIhEU1aDjqJvQwmjSHB05cC9jbYwc5UtAHNLhDw41ha+lEqF4JaH3gmB61SYcqInxTDmQK8v08vjqv4zDf1N0w3Lf4A8/vwPpfK11w==";
+  }
+});
+
+// node_modules/@pdf-lib/standard-fonts/lib/Font.js
+var require_Font = __commonJS({
+  "node_modules/@pdf-lib/standard-fonts/lib/Font.js"(exports2) {
+    "use strict";
+    var __importDefault2 = exports2 && exports2.__importDefault || function(mod) {
+      return mod && mod.__esModule ? mod : { "default": mod };
+    };
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var utils_1 = require_utils();
+    var Courier_Bold_compressed_json_1 = __importDefault2(require_Courier_Bold_compressed());
+    var Courier_BoldOblique_compressed_json_1 = __importDefault2(require_Courier_BoldOblique_compressed());
+    var Courier_Oblique_compressed_json_1 = __importDefault2(require_Courier_Oblique_compressed());
+    var Courier_compressed_json_1 = __importDefault2(require_Courier_compressed());
+    var Helvetica_Bold_compressed_json_1 = __importDefault2(require_Helvetica_Bold_compressed());
+    var Helvetica_BoldOblique_compressed_json_1 = __importDefault2(require_Helvetica_BoldOblique_compressed());
+    var Helvetica_Oblique_compressed_json_1 = __importDefault2(require_Helvetica_Oblique_compressed());
+    var Helvetica_compressed_json_1 = __importDefault2(require_Helvetica_compressed());
+    var Times_Bold_compressed_json_1 = __importDefault2(require_Times_Bold_compressed());
+    var Times_BoldItalic_compressed_json_1 = __importDefault2(require_Times_BoldItalic_compressed());
+    var Times_Italic_compressed_json_1 = __importDefault2(require_Times_Italic_compressed());
+    var Times_Roman_compressed_json_1 = __importDefault2(require_Times_Roman_compressed());
+    var Symbol_compressed_json_1 = __importDefault2(require_Symbol_compressed());
+    var ZapfDingbats_compressed_json_1 = __importDefault2(require_ZapfDingbats_compressed());
+    var compressedJsonForFontName = {
+      "Courier": Courier_compressed_json_1.default,
+      "Courier-Bold": Courier_Bold_compressed_json_1.default,
+      "Courier-Oblique": Courier_Oblique_compressed_json_1.default,
+      "Courier-BoldOblique": Courier_BoldOblique_compressed_json_1.default,
+      "Helvetica": Helvetica_compressed_json_1.default,
+      "Helvetica-Bold": Helvetica_Bold_compressed_json_1.default,
+      "Helvetica-Oblique": Helvetica_Oblique_compressed_json_1.default,
+      "Helvetica-BoldOblique": Helvetica_BoldOblique_compressed_json_1.default,
+      "Times-Roman": Times_Roman_compressed_json_1.default,
+      "Times-Bold": Times_Bold_compressed_json_1.default,
+      "Times-Italic": Times_Italic_compressed_json_1.default,
+      "Times-BoldItalic": Times_BoldItalic_compressed_json_1.default,
+      "Symbol": Symbol_compressed_json_1.default,
+      "ZapfDingbats": ZapfDingbats_compressed_json_1.default
+    };
+    var FontNames;
+    (function(FontNames2) {
+      FontNames2["Courier"] = "Courier";
+      FontNames2["CourierBold"] = "Courier-Bold";
+      FontNames2["CourierOblique"] = "Courier-Oblique";
+      FontNames2["CourierBoldOblique"] = "Courier-BoldOblique";
+      FontNames2["Helvetica"] = "Helvetica";
+      FontNames2["HelveticaBold"] = "Helvetica-Bold";
+      FontNames2["HelveticaOblique"] = "Helvetica-Oblique";
+      FontNames2["HelveticaBoldOblique"] = "Helvetica-BoldOblique";
+      FontNames2["TimesRoman"] = "Times-Roman";
+      FontNames2["TimesRomanBold"] = "Times-Bold";
+      FontNames2["TimesRomanItalic"] = "Times-Italic";
+      FontNames2["TimesRomanBoldItalic"] = "Times-BoldItalic";
+      FontNames2["Symbol"] = "Symbol";
+      FontNames2["ZapfDingbats"] = "ZapfDingbats";
+    })(FontNames = exports2.FontNames || (exports2.FontNames = {}));
+    var fontCache = {};
+    var Font = (
+      /** @class */
+      (function() {
+        function Font2() {
+          var _this = this;
+          this.getWidthOfGlyph = function(glyphName) {
+            return _this.CharWidths[glyphName];
+          };
+          this.getXAxisKerningForPair = function(leftGlyphName, rightGlyphName) {
+            return (_this.KernPairXAmounts[leftGlyphName] || {})[rightGlyphName];
+          };
+        }
+        Font2.load = function(fontName) {
+          var cachedFont = fontCache[fontName];
+          if (cachedFont)
+            return cachedFont;
+          var json = utils_1.decompressJson(compressedJsonForFontName[fontName]);
+          var font = Object.assign(new Font2(), JSON.parse(json));
+          font.CharWidths = font.CharMetrics.reduce(function(acc, metric) {
+            acc[metric.N] = metric.WX;
+            return acc;
+          }, {});
+          font.KernPairXAmounts = font.KernPairs.reduce(function(acc, _a) {
+            var name1 = _a[0], name2 = _a[1], width = _a[2];
+            if (!acc[name1])
+              acc[name1] = {};
+            acc[name1][name2] = width;
+            return acc;
+          }, {});
+          fontCache[fontName] = font;
+          return font;
+        };
+        return Font2;
+      })()
+    );
+    exports2.Font = Font;
+  }
+});
+
+// node_modules/@pdf-lib/standard-fonts/lib/all-encodings.compressed.json
+var require_all_encodings_compressed = __commonJS({
+  "node_modules/@pdf-lib/standard-fonts/lib/all-encodings.compressed.json"(exports2, module2) {
+    module2.exports = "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";
+  }
+});
+
+// node_modules/@pdf-lib/standard-fonts/lib/Encoding.js
+var require_Encoding = __commonJS({
+  "node_modules/@pdf-lib/standard-fonts/lib/Encoding.js"(exports2) {
+    "use strict";
+    var __importDefault2 = exports2 && exports2.__importDefault || function(mod) {
+      return mod && mod.__esModule ? mod : { "default": mod };
+    };
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var utils_1 = require_utils();
+    var all_encodings_compressed_json_1 = __importDefault2(require_all_encodings_compressed());
+    var decompressedEncodings = utils_1.decompressJson(all_encodings_compressed_json_1.default);
+    var allUnicodeMappings = JSON.parse(decompressedEncodings);
+    var Encoding = (
+      /** @class */
+      /* @__PURE__ */ (function() {
+        function Encoding2(name, unicodeMappings) {
+          var _this = this;
+          this.canEncodeUnicodeCodePoint = function(codePoint) {
+            return codePoint in _this.unicodeMappings;
+          };
+          this.encodeUnicodeCodePoint = function(codePoint) {
+            var mapped = _this.unicodeMappings[codePoint];
+            if (!mapped) {
+              var str = String.fromCharCode(codePoint);
+              var hexCode = "0x" + utils_1.padStart(codePoint.toString(16), 4, "0");
+              var msg = _this.name + ' cannot encode "' + str + '" (' + hexCode + ")";
+              throw new Error(msg);
+            }
+            return { code: mapped[0], name: mapped[1] };
+          };
+          this.name = name;
+          this.supportedCodePoints = Object.keys(unicodeMappings).map(Number).sort(function(a, b) {
+            return a - b;
+          });
+          this.unicodeMappings = unicodeMappings;
+        }
+        return Encoding2;
+      })()
+    );
+    exports2.Encodings = {
+      Symbol: new Encoding("Symbol", allUnicodeMappings.symbol),
+      ZapfDingbats: new Encoding("ZapfDingbats", allUnicodeMappings.zapfdingbats),
+      WinAnsi: new Encoding("WinAnsi", allUnicodeMappings.win1252)
+    };
+  }
+});
+
+// node_modules/@pdf-lib/standard-fonts/lib/index.js
+var require_lib = __commonJS({
+  "node_modules/@pdf-lib/standard-fonts/lib/index.js"(exports2) {
+    "use strict";
+    function __export2(m) {
+      for (var p in m) if (!exports2.hasOwnProperty(p)) exports2[p] = m[p];
+    }
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    __export2(require_Font());
+    __export2(require_Encoding());
+  }
+});
+
+// node_modules/pdf-lib/cjs/utils/objects.js
+var require_objects = __commonJS({
+  "node_modules/pdf-lib/cjs/utils/objects.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.rectanglesAreEqual = exports2.isStandardFont = exports2.StandardFontValues = exports2.values = void 0;
+    var standard_fonts_1 = require_lib();
+    exports2.values = function(obj) {
+      return Object.keys(obj).map(function(k) {
+        return obj[k];
+      });
+    };
+    exports2.StandardFontValues = exports2.values(standard_fonts_1.FontNames);
+    exports2.isStandardFont = function(input) {
+      return exports2.StandardFontValues.includes(input);
+    };
+    exports2.rectanglesAreEqual = function(a, b) {
+      return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+    };
+  }
+});
+
+// node_modules/pdf-lib/cjs/utils/validators.js
+var require_validators = __commonJS({
+  "node_modules/pdf-lib/cjs/utils/validators.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.assertPositive = exports2.assertInteger = exports2.assertMultiple = exports2.assertRangeOrUndefined = exports2.assertRange = exports2.assertEachIs = exports2.assertOrUndefined = exports2.assertIs = exports2.createTypeErrorMsg = exports2.isType = exports2.getType = exports2.assertIsSubset = exports2.assertIsOneOfOrUndefined = exports2.assertIsOneOf = exports2.createValueErrorMsg = exports2.singleQuote = exports2.backtick = void 0;
+    var objects_1 = require_objects();
+    exports2.backtick = function(val) {
+      return "`" + val + "`";
+    };
+    exports2.singleQuote = function(val) {
+      return "'" + val + "'";
+    };
+    var formatValue = function(value) {
+      var type = typeof value;
+      if (type === "string")
+        return exports2.singleQuote(value);
+      else if (type === "undefined")
+        return exports2.backtick(value);
+      else
+        return value;
+    };
+    exports2.createValueErrorMsg = function(value, valueName, values) {
+      var allowedValues = new Array(values.length);
+      for (var idx = 0, len = values.length; idx < len; idx++) {
+        var v = values[idx];
+        allowedValues[idx] = formatValue(v);
+      }
+      var joinedValues = allowedValues.join(" or ");
+      return exports2.backtick(valueName) + " must be one of " + joinedValues + ", but was actually " + formatValue(value);
+    };
+    exports2.assertIsOneOf = function(value, valueName, allowedValues) {
+      if (!Array.isArray(allowedValues)) {
+        allowedValues = objects_1.values(allowedValues);
+      }
+      for (var idx = 0, len = allowedValues.length; idx < len; idx++) {
+        if (value === allowedValues[idx])
+          return;
+      }
+      throw new TypeError(exports2.createValueErrorMsg(value, valueName, allowedValues));
+    };
+    exports2.assertIsOneOfOrUndefined = function(value, valueName, allowedValues) {
+      if (!Array.isArray(allowedValues)) {
+        allowedValues = objects_1.values(allowedValues);
+      }
+      exports2.assertIsOneOf(value, valueName, allowedValues.concat(void 0));
+    };
+    exports2.assertIsSubset = function(values, valueName, allowedValues) {
+      if (!Array.isArray(allowedValues)) {
+        allowedValues = objects_1.values(allowedValues);
+      }
+      for (var idx = 0, len = values.length; idx < len; idx++) {
+        exports2.assertIsOneOf(values[idx], valueName, allowedValues);
+      }
+    };
+    exports2.getType = function(val) {
+      if (val === null)
+        return "null";
+      if (val === void 0)
+        return "undefined";
+      if (typeof val === "string")
+        return "string";
+      if (isNaN(val))
+        return "NaN";
+      if (typeof val === "number")
+        return "number";
+      if (typeof val === "boolean")
+        return "boolean";
+      if (typeof val === "symbol")
+        return "symbol";
+      if (typeof val === "bigint")
+        return "bigint";
+      if (val.constructor && val.constructor.name)
+        return val.constructor.name;
+      if (val.name)
+        return val.name;
+      if (val.constructor)
+        return String(val.constructor);
+      return String(val);
+    };
+    exports2.isType = function(value, type) {
+      if (type === "null")
+        return value === null;
+      if (type === "undefined")
+        return value === void 0;
+      if (type === "string")
+        return typeof value === "string";
+      if (type === "number")
+        return typeof value === "number" && !isNaN(value);
+      if (type === "boolean")
+        return typeof value === "boolean";
+      if (type === "symbol")
+        return typeof value === "symbol";
+      if (type === "bigint")
+        return typeof value === "bigint";
+      if (type === Date)
+        return value instanceof Date;
+      if (type === Array)
+        return value instanceof Array;
+      if (type === Uint8Array)
+        return value instanceof Uint8Array;
+      if (type === ArrayBuffer)
+        return value instanceof ArrayBuffer;
+      if (type === Function)
+        return value instanceof Function;
+      return value instanceof type[0];
+    };
+    exports2.createTypeErrorMsg = function(value, valueName, types) {
+      var allowedTypes = new Array(types.length);
+      for (var idx = 0, len = types.length; idx < len; idx++) {
+        var type = types[idx];
+        if (type === "null")
+          allowedTypes[idx] = exports2.backtick("null");
+        if (type === "undefined")
+          allowedTypes[idx] = exports2.backtick("undefined");
+        if (type === "string")
+          allowedTypes[idx] = exports2.backtick("string");
+        else if (type === "number")
+          allowedTypes[idx] = exports2.backtick("number");
+        else if (type === "boolean")
+          allowedTypes[idx] = exports2.backtick("boolean");
+        else if (type === "symbol")
+          allowedTypes[idx] = exports2.backtick("symbol");
+        else if (type === "bigint")
+          allowedTypes[idx] = exports2.backtick("bigint");
+        else if (type === Array)
+          allowedTypes[idx] = exports2.backtick("Array");
+        else if (type === Uint8Array)
+          allowedTypes[idx] = exports2.backtick("Uint8Array");
+        else if (type === ArrayBuffer)
+          allowedTypes[idx] = exports2.backtick("ArrayBuffer");
+        else
+          allowedTypes[idx] = exports2.backtick(type[1]);
+      }
+      var joinedTypes = allowedTypes.join(" or ");
+      return exports2.backtick(valueName) + " must be of type " + joinedTypes + ", but was actually of type " + exports2.backtick(exports2.getType(value));
+    };
+    exports2.assertIs = function(value, valueName, types) {
+      for (var idx = 0, len = types.length; idx < len; idx++) {
+        if (exports2.isType(value, types[idx]))
+          return;
+      }
+      throw new TypeError(exports2.createTypeErrorMsg(value, valueName, types));
+    };
+    exports2.assertOrUndefined = function(value, valueName, types) {
+      exports2.assertIs(value, valueName, types.concat("undefined"));
+    };
+    exports2.assertEachIs = function(values, valueName, types) {
+      for (var idx = 0, len = values.length; idx < len; idx++) {
+        exports2.assertIs(values[idx], valueName, types);
+      }
+    };
+    exports2.assertRange = function(value, valueName, min, max) {
+      exports2.assertIs(value, valueName, ["number"]);
+      exports2.assertIs(min, "min", ["number"]);
+      exports2.assertIs(max, "max", ["number"]);
+      max = Math.max(min, max);
+      if (value < min || value > max) {
+        throw new Error(exports2.backtick(valueName) + " must be at least " + min + " and at most " + max + ", but was actually " + value);
+      }
+    };
+    exports2.assertRangeOrUndefined = function(value, valueName, min, max) {
+      exports2.assertIs(value, valueName, ["number", "undefined"]);
+      if (typeof value === "number")
+        exports2.assertRange(value, valueName, min, max);
+    };
+    exports2.assertMultiple = function(value, valueName, multiplier) {
+      exports2.assertIs(value, valueName, ["number"]);
+      if (value % multiplier !== 0) {
+        throw new Error(exports2.backtick(valueName) + " must be a multiple of " + multiplier + ", but was actually " + value);
+      }
+    };
+    exports2.assertInteger = function(value, valueName) {
+      if (!Number.isInteger(value)) {
+        throw new Error(exports2.backtick(valueName) + " must be an integer, but was actually " + value);
+      }
+    };
+    exports2.assertPositive = function(value, valueName) {
+      if (![1, 0].includes(Math.sign(value))) {
+        throw new Error(exports2.backtick(valueName) + " must be a positive number or 0, but was actually " + value);
+      }
+    };
+  }
+});
+
+// node_modules/pdf-lib/cjs/utils/pdfDocEncoding.js
+var require_pdfDocEncoding = __commonJS({
+  "node_modules/pdf-lib/cjs/utils/pdfDocEncoding.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.pdfDocEncodingDecode = void 0;
+    var strings_1 = require_strings();
+    var pdfDocEncodingToUnicode = new Uint16Array(256);
+    for (idx = 0; idx < 256; idx++) {
+      pdfDocEncodingToUnicode[idx] = idx;
+    }
+    var idx;
+    pdfDocEncodingToUnicode[22] = strings_1.toCharCode("");
+    pdfDocEncodingToUnicode[24] = strings_1.toCharCode("\u02D8");
+    pdfDocEncodingToUnicode[25] = strings_1.toCharCode("\u02C7");
+    pdfDocEncodingToUnicode[26] = strings_1.toCharCode("\u02C6");
+    pdfDocEncodingToUnicode[27] = strings_1.toCharCode("\u02D9");
+    pdfDocEncodingToUnicode[28] = strings_1.toCharCode("\u02DD");
+    pdfDocEncodingToUnicode[29] = strings_1.toCharCode("\u02DB");
+    pdfDocEncodingToUnicode[30] = strings_1.toCharCode("\u02DA");
+    pdfDocEncodingToUnicode[31] = strings_1.toCharCode("\u02DC");
+    pdfDocEncodingToUnicode[127] = strings_1.toCharCode("\uFFFD");
+    pdfDocEncodingToUnicode[128] = strings_1.toCharCode("\u2022");
+    pdfDocEncodingToUnicode[129] = strings_1.toCharCode("\u2020");
+    pdfDocEncodingToUnicode[130] = strings_1.toCharCode("\u2021");
+    pdfDocEncodingToUnicode[131] = strings_1.toCharCode("\u2026");
+    pdfDocEncodingToUnicode[132] = strings_1.toCharCode("\u2014");
+    pdfDocEncodingToUnicode[133] = strings_1.toCharCode("\u2013");
+    pdfDocEncodingToUnicode[134] = strings_1.toCharCode("\u0192");
+    pdfDocEncodingToUnicode[135] = strings_1.toCharCode("\u2044");
+    pdfDocEncodingToUnicode[136] = strings_1.toCharCode("\u2039");
+    pdfDocEncodingToUnicode[137] = strings_1.toCharCode("\u203A");
+    pdfDocEncodingToUnicode[138] = strings_1.toCharCode("\u2212");
+    pdfDocEncodingToUnicode[139] = strings_1.toCharCode("\u2030");
+    pdfDocEncodingToUnicode[140] = strings_1.toCharCode("\u201E");
+    pdfDocEncodingToUnicode[141] = strings_1.toCharCode("\u201C");
+    pdfDocEncodingToUnicode[142] = strings_1.toCharCode("\u201D");
+    pdfDocEncodingToUnicode[143] = strings_1.toCharCode("\u2018");
+    pdfDocEncodingToUnicode[144] = strings_1.toCharCode("\u2019");
+    pdfDocEncodingToUnicode[145] = strings_1.toCharCode("\u201A");
+    pdfDocEncodingToUnicode[146] = strings_1.toCharCode("\u2122");
+    pdfDocEncodingToUnicode[147] = strings_1.toCharCode("\uFB01");
+    pdfDocEncodingToUnicode[148] = strings_1.toCharCode("\uFB02");
+    pdfDocEncodingToUnicode[149] = strings_1.toCharCode("\u0141");
+    pdfDocEncodingToUnicode[150] = strings_1.toCharCode("\u0152");
+    pdfDocEncodingToUnicode[151] = strings_1.toCharCode("\u0160");
+    pdfDocEncodingToUnicode[152] = strings_1.toCharCode("\u0178");
+    pdfDocEncodingToUnicode[153] = strings_1.toCharCode("\u017D");
+    pdfDocEncodingToUnicode[154] = strings_1.toCharCode("\u0131");
+    pdfDocEncodingToUnicode[155] = strings_1.toCharCode("\u0142");
+    pdfDocEncodingToUnicode[156] = strings_1.toCharCode("\u0153");
+    pdfDocEncodingToUnicode[157] = strings_1.toCharCode("\u0161");
+    pdfDocEncodingToUnicode[158] = strings_1.toCharCode("\u017E");
+    pdfDocEncodingToUnicode[159] = strings_1.toCharCode("\uFFFD");
+    pdfDocEncodingToUnicode[160] = strings_1.toCharCode("\u20AC");
+    pdfDocEncodingToUnicode[173] = strings_1.toCharCode("\uFFFD");
+    exports2.pdfDocEncodingDecode = function(bytes) {
+      var codePoints = new Array(bytes.length);
+      for (var idx2 = 0, len = bytes.length; idx2 < len; idx2++) {
+        codePoints[idx2] = pdfDocEncodingToUnicode[bytes[idx2]];
+      }
+      return String.fromCodePoint.apply(String, codePoints);
+    };
+  }
+});
+
+// node_modules/pdf-lib/cjs/utils/Cache.js
+var require_Cache = __commonJS({
+  "node_modules/pdf-lib/cjs/utils/Cache.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var Cache = (
+      /** @class */
+      (function() {
+        function Cache2(populate) {
+          this.populate = populate;
+          this.value = void 0;
+        }
+        Cache2.prototype.getValue = function() {
+          return this.value;
+        };
+        Cache2.prototype.access = function() {
+          if (!this.value)
+            this.value = this.populate();
+          return this.value;
+        };
+        Cache2.prototype.invalidate = function() {
+          this.value = void 0;
+        };
+        Cache2.populatedBy = function(populate) {
+          return new Cache2(populate);
+        };
+        return Cache2;
+      })()
+    );
+    exports2.default = Cache;
+  }
+});
+
+// node_modules/pdf-lib/cjs/utils/index.js
+var require_utils2 = __commonJS({
+  "node_modules/pdf-lib/cjs/utils/index.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    tslib_1.__exportStar(require_arrays(), exports2);
+    tslib_1.__exportStar(require_async(), exports2);
+    tslib_1.__exportStar(require_strings(), exports2);
+    tslib_1.__exportStar(require_unicode(), exports2);
+    tslib_1.__exportStar(require_numbers(), exports2);
+    tslib_1.__exportStar(require_errors(), exports2);
+    tslib_1.__exportStar(require_base64(), exports2);
+    tslib_1.__exportStar(require_objects(), exports2);
+    tslib_1.__exportStar(require_validators(), exports2);
+    tslib_1.__exportStar(require_pdfDocEncoding(), exports2);
+    var Cache_1 = require_Cache();
+    Object.defineProperty(exports2, "Cache", { enumerable: true, get: function() {
+      return Cache_1.default;
+    } });
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/errors.js
+var require_errors2 = __commonJS({
+  "node_modules/pdf-lib/cjs/core/errors.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.MissingKeywordError = exports2.MissingPDFHeaderError = exports2.StalledParserError = exports2.UnbalancedParenthesisError = exports2.PDFStreamParsingError = exports2.PDFInvalidObjectParsingError = exports2.PDFObjectParsingError = exports2.NextByteAssertionError = exports2.PDFParsingError = exports2.NumberParsingError = exports2.MissingTfOperatorError = exports2.MissingDAEntryError = exports2.MultiSelectValueError = exports2.InvalidAcroFieldValueError = exports2.IndexOutOfBoundsError = exports2.CorruptPageTreeError = exports2.InvalidTargetIndexError = exports2.InvalidPDFDateStringError = exports2.PDFArrayIsNotRectangleError = exports2.PageEmbeddingMismatchedContextError = exports2.UnrecognizedStreamTypeError = exports2.MissingPageContentsEmbeddingError = exports2.MissingCatalogError = exports2.ReparseError = exports2.UnsupportedEncodingError = exports2.UnexpectedObjectTypeError = exports2.PrivateConstructorError = exports2.MethodNotImplementedError = void 0;
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var utils_1 = require_utils2();
+    var MethodNotImplementedError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(MethodNotImplementedError2, _super);
+        function MethodNotImplementedError2(className, methodName) {
+          var _this = this;
+          var msg = "Method " + className + "." + methodName + "() not implemented";
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return MethodNotImplementedError2;
+      })(Error)
+    );
+    exports2.MethodNotImplementedError = MethodNotImplementedError;
+    var PrivateConstructorError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PrivateConstructorError2, _super);
+        function PrivateConstructorError2(className) {
+          var _this = this;
+          var msg = "Cannot construct " + className + " - it has a private constructor";
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return PrivateConstructorError2;
+      })(Error)
+    );
+    exports2.PrivateConstructorError = PrivateConstructorError;
+    var UnexpectedObjectTypeError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(UnexpectedObjectTypeError2, _super);
+        function UnexpectedObjectTypeError2(expected, actual) {
+          var _this = this;
+          var name = function(t) {
+            var _a, _b;
+            return (_a = t === null || t === void 0 ? void 0 : t.name) !== null && _a !== void 0 ? _a : (_b = t === null || t === void 0 ? void 0 : t.constructor) === null || _b === void 0 ? void 0 : _b.name;
+          };
+          var expectedTypes = Array.isArray(expected) ? expected.map(name) : [name(expected)];
+          var msg = "Expected instance of " + expectedTypes.join(" or ") + ", " + ("but got instance of " + (actual ? name(actual) : actual));
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return UnexpectedObjectTypeError2;
+      })(Error)
+    );
+    exports2.UnexpectedObjectTypeError = UnexpectedObjectTypeError;
+    var UnsupportedEncodingError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(UnsupportedEncodingError2, _super);
+        function UnsupportedEncodingError2(encoding) {
+          var _this = this;
+          var msg = encoding + " stream encoding not supported";
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return UnsupportedEncodingError2;
+      })(Error)
+    );
+    exports2.UnsupportedEncodingError = UnsupportedEncodingError;
+    var ReparseError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(ReparseError2, _super);
+        function ReparseError2(className, methodName) {
+          var _this = this;
+          var msg = "Cannot call " + className + "." + methodName + "() more than once";
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return ReparseError2;
+      })(Error)
+    );
+    exports2.ReparseError = ReparseError;
+    var MissingCatalogError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(MissingCatalogError2, _super);
+        function MissingCatalogError2(ref) {
+          var _this = this;
+          var msg = "Missing catalog (ref=" + ref + ")";
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return MissingCatalogError2;
+      })(Error)
+    );
+    exports2.MissingCatalogError = MissingCatalogError;
+    var MissingPageContentsEmbeddingError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(MissingPageContentsEmbeddingError2, _super);
+        function MissingPageContentsEmbeddingError2() {
+          var _this = this;
+          var msg = "Can't embed page with missing Contents";
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return MissingPageContentsEmbeddingError2;
+      })(Error)
+    );
+    exports2.MissingPageContentsEmbeddingError = MissingPageContentsEmbeddingError;
+    var UnrecognizedStreamTypeError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(UnrecognizedStreamTypeError2, _super);
+        function UnrecognizedStreamTypeError2(stream) {
+          var _a, _b, _c;
+          var _this = this;
+          var streamType = (_c = (_b = (_a = stream === null || stream === void 0 ? void 0 : stream.contructor) === null || _a === void 0 ? void 0 : _a.name) !== null && _b !== void 0 ? _b : stream === null || stream === void 0 ? void 0 : stream.name) !== null && _c !== void 0 ? _c : stream;
+          var msg = "Unrecognized stream type: " + streamType;
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return UnrecognizedStreamTypeError2;
+      })(Error)
+    );
+    exports2.UnrecognizedStreamTypeError = UnrecognizedStreamTypeError;
+    var PageEmbeddingMismatchedContextError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PageEmbeddingMismatchedContextError2, _super);
+        function PageEmbeddingMismatchedContextError2() {
+          var _this = this;
+          var msg = "Found mismatched contexts while embedding pages. All pages in the array passed to `PDFDocument.embedPages()` must be from the same document.";
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return PageEmbeddingMismatchedContextError2;
+      })(Error)
+    );
+    exports2.PageEmbeddingMismatchedContextError = PageEmbeddingMismatchedContextError;
+    var PDFArrayIsNotRectangleError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFArrayIsNotRectangleError2, _super);
+        function PDFArrayIsNotRectangleError2(size) {
+          var _this = this;
+          var msg = "Attempted to convert PDFArray with " + size + " elements to rectangle, but must have exactly 4 elements.";
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return PDFArrayIsNotRectangleError2;
+      })(Error)
+    );
+    exports2.PDFArrayIsNotRectangleError = PDFArrayIsNotRectangleError;
+    var InvalidPDFDateStringError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(InvalidPDFDateStringError2, _super);
+        function InvalidPDFDateStringError2(value) {
+          var _this = this;
+          var msg = 'Attempted to convert "' + value + '" to a date, but it does not match the PDF date string format.';
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return InvalidPDFDateStringError2;
+      })(Error)
+    );
+    exports2.InvalidPDFDateStringError = InvalidPDFDateStringError;
+    var InvalidTargetIndexError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(InvalidTargetIndexError2, _super);
+        function InvalidTargetIndexError2(targetIndex, Count) {
+          var _this = this;
+          var msg = "Invalid targetIndex specified: targetIndex=" + targetIndex + " must be less than Count=" + Count;
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return InvalidTargetIndexError2;
+      })(Error)
+    );
+    exports2.InvalidTargetIndexError = InvalidTargetIndexError;
+    var CorruptPageTreeError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(CorruptPageTreeError2, _super);
+        function CorruptPageTreeError2(targetIndex, operation) {
+          var _this = this;
+          var msg = "Failed to " + operation + " at targetIndex=" + targetIndex + " due to corrupt page tree: It is likely that one or more 'Count' entries are invalid";
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return CorruptPageTreeError2;
+      })(Error)
+    );
+    exports2.CorruptPageTreeError = CorruptPageTreeError;
+    var IndexOutOfBoundsError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(IndexOutOfBoundsError2, _super);
+        function IndexOutOfBoundsError2(index, min, max) {
+          var _this = this;
+          var msg = "index should be at least " + min + " and at most " + max + ", but was actually " + index;
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return IndexOutOfBoundsError2;
+      })(Error)
+    );
+    exports2.IndexOutOfBoundsError = IndexOutOfBoundsError;
+    var InvalidAcroFieldValueError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(InvalidAcroFieldValueError2, _super);
+        function InvalidAcroFieldValueError2() {
+          var _this = this;
+          var msg = "Attempted to set invalid field value";
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return InvalidAcroFieldValueError2;
+      })(Error)
+    );
+    exports2.InvalidAcroFieldValueError = InvalidAcroFieldValueError;
+    var MultiSelectValueError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(MultiSelectValueError2, _super);
+        function MultiSelectValueError2() {
+          var _this = this;
+          var msg = "Attempted to select multiple values for single-select field";
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return MultiSelectValueError2;
+      })(Error)
+    );
+    exports2.MultiSelectValueError = MultiSelectValueError;
+    var MissingDAEntryError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(MissingDAEntryError2, _super);
+        function MissingDAEntryError2(fieldName) {
+          var _this = this;
+          var msg = "No /DA (default appearance) entry found for field: " + fieldName;
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return MissingDAEntryError2;
+      })(Error)
+    );
+    exports2.MissingDAEntryError = MissingDAEntryError;
+    var MissingTfOperatorError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(MissingTfOperatorError2, _super);
+        function MissingTfOperatorError2(fieldName) {
+          var _this = this;
+          var msg = "No Tf operator found for DA of field: " + fieldName;
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return MissingTfOperatorError2;
+      })(Error)
+    );
+    exports2.MissingTfOperatorError = MissingTfOperatorError;
+    var NumberParsingError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(NumberParsingError2, _super);
+        function NumberParsingError2(pos, value) {
+          var _this = this;
+          var msg = "Failed to parse number " + ("(line:" + pos.line + " col:" + pos.column + " offset=" + pos.offset + '): "' + value + '"');
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return NumberParsingError2;
+      })(Error)
+    );
+    exports2.NumberParsingError = NumberParsingError;
+    var PDFParsingError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFParsingError2, _super);
+        function PDFParsingError2(pos, details) {
+          var _this = this;
+          var msg = "Failed to parse PDF document " + ("(line:" + pos.line + " col:" + pos.column + " offset=" + pos.offset + "): " + details);
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return PDFParsingError2;
+      })(Error)
+    );
+    exports2.PDFParsingError = PDFParsingError;
+    var NextByteAssertionError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(NextByteAssertionError2, _super);
+        function NextByteAssertionError2(pos, expectedByte, actualByte) {
+          var _this = this;
+          var msg = "Expected next byte to be " + expectedByte + " but it was actually " + actualByte;
+          _this = _super.call(this, pos, msg) || this;
+          return _this;
+        }
+        return NextByteAssertionError2;
+      })(PDFParsingError)
+    );
+    exports2.NextByteAssertionError = NextByteAssertionError;
+    var PDFObjectParsingError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFObjectParsingError2, _super);
+        function PDFObjectParsingError2(pos, byte) {
+          var _this = this;
+          var msg = "Failed to parse PDF object starting with the following byte: " + byte;
+          _this = _super.call(this, pos, msg) || this;
+          return _this;
+        }
+        return PDFObjectParsingError2;
+      })(PDFParsingError)
+    );
+    exports2.PDFObjectParsingError = PDFObjectParsingError;
+    var PDFInvalidObjectParsingError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFInvalidObjectParsingError2, _super);
+        function PDFInvalidObjectParsingError2(pos) {
+          var _this = this;
+          var msg = "Failed to parse invalid PDF object";
+          _this = _super.call(this, pos, msg) || this;
+          return _this;
+        }
+        return PDFInvalidObjectParsingError2;
+      })(PDFParsingError)
+    );
+    exports2.PDFInvalidObjectParsingError = PDFInvalidObjectParsingError;
+    var PDFStreamParsingError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFStreamParsingError2, _super);
+        function PDFStreamParsingError2(pos) {
+          var _this = this;
+          var msg = "Failed to parse PDF stream";
+          _this = _super.call(this, pos, msg) || this;
+          return _this;
+        }
+        return PDFStreamParsingError2;
+      })(PDFParsingError)
+    );
+    exports2.PDFStreamParsingError = PDFStreamParsingError;
+    var UnbalancedParenthesisError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(UnbalancedParenthesisError2, _super);
+        function UnbalancedParenthesisError2(pos) {
+          var _this = this;
+          var msg = "Failed to parse PDF literal string due to unbalanced parenthesis";
+          _this = _super.call(this, pos, msg) || this;
+          return _this;
+        }
+        return UnbalancedParenthesisError2;
+      })(PDFParsingError)
+    );
+    exports2.UnbalancedParenthesisError = UnbalancedParenthesisError;
+    var StalledParserError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(StalledParserError2, _super);
+        function StalledParserError2(pos) {
+          var _this = this;
+          var msg = "Parser stalled";
+          _this = _super.call(this, pos, msg) || this;
+          return _this;
+        }
+        return StalledParserError2;
+      })(PDFParsingError)
+    );
+    exports2.StalledParserError = StalledParserError;
+    var MissingPDFHeaderError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(MissingPDFHeaderError2, _super);
+        function MissingPDFHeaderError2(pos) {
+          var _this = this;
+          var msg = "No PDF header found";
+          _this = _super.call(this, pos, msg) || this;
+          return _this;
+        }
+        return MissingPDFHeaderError2;
+      })(PDFParsingError)
+    );
+    exports2.MissingPDFHeaderError = MissingPDFHeaderError;
+    var MissingKeywordError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(MissingKeywordError2, _super);
+        function MissingKeywordError2(pos, keyword) {
+          var _this = this;
+          var msg = "Did not find expected keyword '" + utils_1.arrayAsString(keyword) + "'";
+          _this = _super.call(this, pos, msg) || this;
+          return _this;
+        }
+        return MissingKeywordError2;
+      })(PDFParsingError)
+    );
+    exports2.MissingKeywordError = MissingKeywordError;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/syntax/CharCodes.js
+var require_CharCodes = __commonJS({
+  "node_modules/pdf-lib/cjs/core/syntax/CharCodes.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var CharCodes;
+    (function(CharCodes2) {
+      CharCodes2[CharCodes2["Null"] = 0] = "Null";
+      CharCodes2[CharCodes2["Backspace"] = 8] = "Backspace";
+      CharCodes2[CharCodes2["Tab"] = 9] = "Tab";
+      CharCodes2[CharCodes2["Newline"] = 10] = "Newline";
+      CharCodes2[CharCodes2["FormFeed"] = 12] = "FormFeed";
+      CharCodes2[CharCodes2["CarriageReturn"] = 13] = "CarriageReturn";
+      CharCodes2[CharCodes2["Space"] = 32] = "Space";
+      CharCodes2[CharCodes2["ExclamationPoint"] = 33] = "ExclamationPoint";
+      CharCodes2[CharCodes2["Hash"] = 35] = "Hash";
+      CharCodes2[CharCodes2["Percent"] = 37] = "Percent";
+      CharCodes2[CharCodes2["LeftParen"] = 40] = "LeftParen";
+      CharCodes2[CharCodes2["RightParen"] = 41] = "RightParen";
+      CharCodes2[CharCodes2["Plus"] = 43] = "Plus";
+      CharCodes2[CharCodes2["Minus"] = 45] = "Minus";
+      CharCodes2[CharCodes2["Dash"] = 45] = "Dash";
+      CharCodes2[CharCodes2["Period"] = 46] = "Period";
+      CharCodes2[CharCodes2["ForwardSlash"] = 47] = "ForwardSlash";
+      CharCodes2[CharCodes2["Zero"] = 48] = "Zero";
+      CharCodes2[CharCodes2["One"] = 49] = "One";
+      CharCodes2[CharCodes2["Two"] = 50] = "Two";
+      CharCodes2[CharCodes2["Three"] = 51] = "Three";
+      CharCodes2[CharCodes2["Four"] = 52] = "Four";
+      CharCodes2[CharCodes2["Five"] = 53] = "Five";
+      CharCodes2[CharCodes2["Six"] = 54] = "Six";
+      CharCodes2[CharCodes2["Seven"] = 55] = "Seven";
+      CharCodes2[CharCodes2["Eight"] = 56] = "Eight";
+      CharCodes2[CharCodes2["Nine"] = 57] = "Nine";
+      CharCodes2[CharCodes2["LessThan"] = 60] = "LessThan";
+      CharCodes2[CharCodes2["GreaterThan"] = 62] = "GreaterThan";
+      CharCodes2[CharCodes2["A"] = 65] = "A";
+      CharCodes2[CharCodes2["D"] = 68] = "D";
+      CharCodes2[CharCodes2["E"] = 69] = "E";
+      CharCodes2[CharCodes2["F"] = 70] = "F";
+      CharCodes2[CharCodes2["O"] = 79] = "O";
+      CharCodes2[CharCodes2["P"] = 80] = "P";
+      CharCodes2[CharCodes2["R"] = 82] = "R";
+      CharCodes2[CharCodes2["LeftSquareBracket"] = 91] = "LeftSquareBracket";
+      CharCodes2[CharCodes2["BackSlash"] = 92] = "BackSlash";
+      CharCodes2[CharCodes2["RightSquareBracket"] = 93] = "RightSquareBracket";
+      CharCodes2[CharCodes2["a"] = 97] = "a";
+      CharCodes2[CharCodes2["b"] = 98] = "b";
+      CharCodes2[CharCodes2["d"] = 100] = "d";
+      CharCodes2[CharCodes2["e"] = 101] = "e";
+      CharCodes2[CharCodes2["f"] = 102] = "f";
+      CharCodes2[CharCodes2["i"] = 105] = "i";
+      CharCodes2[CharCodes2["j"] = 106] = "j";
+      CharCodes2[CharCodes2["l"] = 108] = "l";
+      CharCodes2[CharCodes2["m"] = 109] = "m";
+      CharCodes2[CharCodes2["n"] = 110] = "n";
+      CharCodes2[CharCodes2["o"] = 111] = "o";
+      CharCodes2[CharCodes2["r"] = 114] = "r";
+      CharCodes2[CharCodes2["s"] = 115] = "s";
+      CharCodes2[CharCodes2["t"] = 116] = "t";
+      CharCodes2[CharCodes2["u"] = 117] = "u";
+      CharCodes2[CharCodes2["x"] = 120] = "x";
+      CharCodes2[CharCodes2["LeftCurly"] = 123] = "LeftCurly";
+      CharCodes2[CharCodes2["RightCurly"] = 125] = "RightCurly";
+      CharCodes2[CharCodes2["Tilde"] = 126] = "Tilde";
+    })(CharCodes || (CharCodes = {}));
+    exports2.default = CharCodes;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/document/PDFHeader.js
+var require_PDFHeader = __commonJS({
+  "node_modules/pdf-lib/cjs/core/document/PDFHeader.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var CharCodes_1 = tslib_1.__importDefault(require_CharCodes());
+    var utils_1 = require_utils2();
+    var PDFHeader = (
+      /** @class */
+      (function() {
+        function PDFHeader2(major, minor) {
+          this.major = String(major);
+          this.minor = String(minor);
+        }
+        PDFHeader2.prototype.toString = function() {
+          var bc = utils_1.charFromCode(129);
+          return "%PDF-" + this.major + "." + this.minor + "\n%" + bc + bc + bc + bc;
+        };
+        PDFHeader2.prototype.sizeInBytes = function() {
+          return 12 + this.major.length + this.minor.length;
+        };
+        PDFHeader2.prototype.copyBytesInto = function(buffer, offset) {
+          var initialOffset = offset;
+          buffer[offset++] = CharCodes_1.default.Percent;
+          buffer[offset++] = CharCodes_1.default.P;
+          buffer[offset++] = CharCodes_1.default.D;
+          buffer[offset++] = CharCodes_1.default.F;
+          buffer[offset++] = CharCodes_1.default.Dash;
+          offset += utils_1.copyStringIntoBuffer(this.major, buffer, offset);
+          buffer[offset++] = CharCodes_1.default.Period;
+          offset += utils_1.copyStringIntoBuffer(this.minor, buffer, offset);
+          buffer[offset++] = CharCodes_1.default.Newline;
+          buffer[offset++] = CharCodes_1.default.Percent;
+          buffer[offset++] = 129;
+          buffer[offset++] = 129;
+          buffer[offset++] = 129;
+          buffer[offset++] = 129;
+          return offset - initialOffset;
+        };
+        PDFHeader2.forVersion = function(major, minor) {
+          return new PDFHeader2(major, minor);
+        };
+        return PDFHeader2;
+      })()
+    );
+    exports2.default = PDFHeader;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/objects/PDFObject.js
+var require_PDFObject = __commonJS({
+  "node_modules/pdf-lib/cjs/core/objects/PDFObject.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var errors_1 = require_errors2();
+    var PDFObject = (
+      /** @class */
+      (function() {
+        function PDFObject2() {
+        }
+        PDFObject2.prototype.clone = function(_context) {
+          throw new errors_1.MethodNotImplementedError(this.constructor.name, "clone");
+        };
+        PDFObject2.prototype.toString = function() {
+          throw new errors_1.MethodNotImplementedError(this.constructor.name, "toString");
+        };
+        PDFObject2.prototype.sizeInBytes = function() {
+          throw new errors_1.MethodNotImplementedError(this.constructor.name, "sizeInBytes");
+        };
+        PDFObject2.prototype.copyBytesInto = function(_buffer, _offset) {
+          throw new errors_1.MethodNotImplementedError(this.constructor.name, "copyBytesInto");
+        };
+        return PDFObject2;
+      })()
+    );
+    exports2.default = PDFObject;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/objects/PDFNumber.js
+var require_PDFNumber = __commonJS({
+  "node_modules/pdf-lib/cjs/core/objects/PDFNumber.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var index_1 = require_utils2();
+    var PDFObject_1 = tslib_1.__importDefault(require_PDFObject());
+    var PDFNumber = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFNumber2, _super);
+        function PDFNumber2(value) {
+          var _this = _super.call(this) || this;
+          _this.numberValue = value;
+          _this.stringValue = index_1.numberToString(value);
+          return _this;
+        }
+        PDFNumber2.prototype.asNumber = function() {
+          return this.numberValue;
+        };
+        PDFNumber2.prototype.value = function() {
+          return this.numberValue;
+        };
+        PDFNumber2.prototype.clone = function() {
+          return PDFNumber2.of(this.numberValue);
+        };
+        PDFNumber2.prototype.toString = function() {
+          return this.stringValue;
+        };
+        PDFNumber2.prototype.sizeInBytes = function() {
+          return this.stringValue.length;
+        };
+        PDFNumber2.prototype.copyBytesInto = function(buffer, offset) {
+          offset += index_1.copyStringIntoBuffer(this.stringValue, buffer, offset);
+          return this.stringValue.length;
+        };
+        PDFNumber2.of = function(value) {
+          return new PDFNumber2(value);
+        };
+        return PDFNumber2;
+      })(PDFObject_1.default)
+    );
+    exports2.default = PDFNumber;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/objects/PDFArray.js
+var require_PDFArray = __commonJS({
+  "node_modules/pdf-lib/cjs/core/objects/PDFArray.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var PDFNumber_1 = tslib_1.__importDefault(require_PDFNumber());
+    var PDFObject_1 = tslib_1.__importDefault(require_PDFObject());
+    var CharCodes_1 = tslib_1.__importDefault(require_CharCodes());
+    var errors_1 = require_errors2();
+    var PDFArray = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFArray2, _super);
+        function PDFArray2(context) {
+          var _this = _super.call(this) || this;
+          _this.array = [];
+          _this.context = context;
+          return _this;
+        }
+        PDFArray2.prototype.size = function() {
+          return this.array.length;
+        };
+        PDFArray2.prototype.push = function(object) {
+          this.array.push(object);
+        };
+        PDFArray2.prototype.insert = function(index, object) {
+          this.array.splice(index, 0, object);
+        };
+        PDFArray2.prototype.indexOf = function(object) {
+          var index = this.array.indexOf(object);
+          return index === -1 ? void 0 : index;
+        };
+        PDFArray2.prototype.remove = function(index) {
+          this.array.splice(index, 1);
+        };
+        PDFArray2.prototype.set = function(idx, object) {
+          this.array[idx] = object;
+        };
+        PDFArray2.prototype.get = function(index) {
+          return this.array[index];
+        };
+        PDFArray2.prototype.lookupMaybe = function(index) {
+          var _a;
+          var types = [];
+          for (var _i = 1; _i < arguments.length; _i++) {
+            types[_i - 1] = arguments[_i];
+          }
+          return (_a = this.context).lookupMaybe.apply(_a, tslib_1.__spreadArrays([this.get(index)], types));
+        };
+        PDFArray2.prototype.lookup = function(index) {
+          var _a;
+          var types = [];
+          for (var _i = 1; _i < arguments.length; _i++) {
+            types[_i - 1] = arguments[_i];
+          }
+          return (_a = this.context).lookup.apply(_a, tslib_1.__spreadArrays([this.get(index)], types));
+        };
+        PDFArray2.prototype.asRectangle = function() {
+          if (this.size() !== 4)
+            throw new errors_1.PDFArrayIsNotRectangleError(this.size());
+          var lowerLeftX = this.lookup(0, PDFNumber_1.default).asNumber();
+          var lowerLeftY = this.lookup(1, PDFNumber_1.default).asNumber();
+          var upperRightX = this.lookup(2, PDFNumber_1.default).asNumber();
+          var upperRightY = this.lookup(3, PDFNumber_1.default).asNumber();
+          var x = lowerLeftX;
+          var y = lowerLeftY;
+          var width = upperRightX - lowerLeftX;
+          var height = upperRightY - lowerLeftY;
+          return { x, y, width, height };
+        };
+        PDFArray2.prototype.asArray = function() {
+          return this.array.slice();
+        };
+        PDFArray2.prototype.clone = function(context) {
+          var clone = PDFArray2.withContext(context || this.context);
+          for (var idx = 0, len = this.size(); idx < len; idx++) {
+            clone.push(this.array[idx]);
+          }
+          return clone;
+        };
+        PDFArray2.prototype.toString = function() {
+          var arrayString = "[ ";
+          for (var idx = 0, len = this.size(); idx < len; idx++) {
+            arrayString += this.get(idx).toString();
+            arrayString += " ";
+          }
+          arrayString += "]";
+          return arrayString;
+        };
+        PDFArray2.prototype.sizeInBytes = function() {
+          var size = 3;
+          for (var idx = 0, len = this.size(); idx < len; idx++) {
+            size += this.get(idx).sizeInBytes() + 1;
+          }
+          return size;
+        };
+        PDFArray2.prototype.copyBytesInto = function(buffer, offset) {
+          var initialOffset = offset;
+          buffer[offset++] = CharCodes_1.default.LeftSquareBracket;
+          buffer[offset++] = CharCodes_1.default.Space;
+          for (var idx = 0, len = this.size(); idx < len; idx++) {
+            offset += this.get(idx).copyBytesInto(buffer, offset);
+            buffer[offset++] = CharCodes_1.default.Space;
+          }
+          buffer[offset++] = CharCodes_1.default.RightSquareBracket;
+          return offset - initialOffset;
+        };
+        PDFArray2.prototype.scalePDFNumbers = function(x, y) {
+          for (var idx = 0, len = this.size(); idx < len; idx++) {
+            var el = this.lookup(idx);
+            if (el instanceof PDFNumber_1.default) {
+              var factor = idx % 2 === 0 ? x : y;
+              this.set(idx, PDFNumber_1.default.of(el.asNumber() * factor));
+            }
+          }
+        };
+        PDFArray2.withContext = function(context) {
+          return new PDFArray2(context);
+        };
+        return PDFArray2;
+      })(PDFObject_1.default)
+    );
+    exports2.default = PDFArray;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/objects/PDFBool.js
+var require_PDFBool = __commonJS({
+  "node_modules/pdf-lib/cjs/core/objects/PDFBool.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var errors_1 = require_errors2();
+    var PDFObject_1 = tslib_1.__importDefault(require_PDFObject());
+    var CharCodes_1 = tslib_1.__importDefault(require_CharCodes());
+    var ENFORCER = {};
+    var PDFBool = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFBool2, _super);
+        function PDFBool2(enforcer, value) {
+          var _this = this;
+          if (enforcer !== ENFORCER)
+            throw new errors_1.PrivateConstructorError("PDFBool");
+          _this = _super.call(this) || this;
+          _this.value = value;
+          return _this;
+        }
+        PDFBool2.prototype.asBoolean = function() {
+          return this.value;
+        };
+        PDFBool2.prototype.clone = function() {
+          return this;
+        };
+        PDFBool2.prototype.toString = function() {
+          return String(this.value);
+        };
+        PDFBool2.prototype.sizeInBytes = function() {
+          return this.value ? 4 : 5;
+        };
+        PDFBool2.prototype.copyBytesInto = function(buffer, offset) {
+          if (this.value) {
+            buffer[offset++] = CharCodes_1.default.t;
+            buffer[offset++] = CharCodes_1.default.r;
+            buffer[offset++] = CharCodes_1.default.u;
+            buffer[offset++] = CharCodes_1.default.e;
+            return 4;
+          } else {
+            buffer[offset++] = CharCodes_1.default.f;
+            buffer[offset++] = CharCodes_1.default.a;
+            buffer[offset++] = CharCodes_1.default.l;
+            buffer[offset++] = CharCodes_1.default.s;
+            buffer[offset++] = CharCodes_1.default.e;
+            return 5;
+          }
+        };
+        PDFBool2.True = new PDFBool2(ENFORCER, true);
+        PDFBool2.False = new PDFBool2(ENFORCER, false);
+        return PDFBool2;
+      })(PDFObject_1.default)
+    );
+    exports2.default = PDFBool;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/syntax/Delimiters.js
+var require_Delimiters = __commonJS({
+  "node_modules/pdf-lib/cjs/core/syntax/Delimiters.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.IsDelimiter = void 0;
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var CharCodes_1 = tslib_1.__importDefault(require_CharCodes());
+    exports2.IsDelimiter = new Uint8Array(256);
+    exports2.IsDelimiter[CharCodes_1.default.LeftParen] = 1;
+    exports2.IsDelimiter[CharCodes_1.default.RightParen] = 1;
+    exports2.IsDelimiter[CharCodes_1.default.LessThan] = 1;
+    exports2.IsDelimiter[CharCodes_1.default.GreaterThan] = 1;
+    exports2.IsDelimiter[CharCodes_1.default.LeftSquareBracket] = 1;
+    exports2.IsDelimiter[CharCodes_1.default.RightSquareBracket] = 1;
+    exports2.IsDelimiter[CharCodes_1.default.LeftCurly] = 1;
+    exports2.IsDelimiter[CharCodes_1.default.RightCurly] = 1;
+    exports2.IsDelimiter[CharCodes_1.default.ForwardSlash] = 1;
+    exports2.IsDelimiter[CharCodes_1.default.Percent] = 1;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/syntax/Whitespace.js
+var require_Whitespace = __commonJS({
+  "node_modules/pdf-lib/cjs/core/syntax/Whitespace.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.IsWhitespace = void 0;
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var CharCodes_1 = tslib_1.__importDefault(require_CharCodes());
+    exports2.IsWhitespace = new Uint8Array(256);
+    exports2.IsWhitespace[CharCodes_1.default.Null] = 1;
+    exports2.IsWhitespace[CharCodes_1.default.Tab] = 1;
+    exports2.IsWhitespace[CharCodes_1.default.Newline] = 1;
+    exports2.IsWhitespace[CharCodes_1.default.FormFeed] = 1;
+    exports2.IsWhitespace[CharCodes_1.default.CarriageReturn] = 1;
+    exports2.IsWhitespace[CharCodes_1.default.Space] = 1;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/syntax/Irregular.js
+var require_Irregular = __commonJS({
+  "node_modules/pdf-lib/cjs/core/syntax/Irregular.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.IsIrregular = void 0;
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var CharCodes_1 = tslib_1.__importDefault(require_CharCodes());
+    var Delimiters_1 = require_Delimiters();
+    var Whitespace_1 = require_Whitespace();
+    exports2.IsIrregular = new Uint8Array(256);
+    for (idx = 0, len = 256; idx < len; idx++) {
+      exports2.IsIrregular[idx] = Whitespace_1.IsWhitespace[idx] || Delimiters_1.IsDelimiter[idx] ? 1 : 0;
+    }
+    var idx;
+    var len;
+    exports2.IsIrregular[CharCodes_1.default.Hash] = 1;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/objects/PDFName.js
+var require_PDFName = __commonJS({
+  "node_modules/pdf-lib/cjs/core/objects/PDFName.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var errors_1 = require_errors2();
+    var PDFObject_1 = tslib_1.__importDefault(require_PDFObject());
+    var CharCodes_1 = tslib_1.__importDefault(require_CharCodes());
+    var Irregular_1 = require_Irregular();
+    var utils_1 = require_utils2();
+    var decodeName = function(name) {
+      return name.replace(/#([\dABCDEF]{2})/g, function(_, hex) {
+        return utils_1.charFromHexCode(hex);
+      });
+    };
+    var isRegularChar = function(charCode) {
+      return charCode >= CharCodes_1.default.ExclamationPoint && charCode <= CharCodes_1.default.Tilde && !Irregular_1.IsIrregular[charCode];
+    };
+    var ENFORCER = {};
+    var pool = /* @__PURE__ */ new Map();
+    var PDFName = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFName2, _super);
+        function PDFName2(enforcer, name) {
+          var _this = this;
+          if (enforcer !== ENFORCER)
+            throw new errors_1.PrivateConstructorError("PDFName");
+          _this = _super.call(this) || this;
+          var encodedName = "/";
+          for (var idx = 0, len = name.length; idx < len; idx++) {
+            var character = name[idx];
+            var code = utils_1.toCharCode(character);
+            encodedName += isRegularChar(code) ? character : "#" + utils_1.toHexString(code);
+          }
+          _this.encodedName = encodedName;
+          return _this;
+        }
+        PDFName2.prototype.asBytes = function() {
+          var bytes = [];
+          var hex = "";
+          var escaped = false;
+          var pushByte = function(byte2) {
+            if (byte2 !== void 0)
+              bytes.push(byte2);
+            escaped = false;
+          };
+          for (var idx = 1, len = this.encodedName.length; idx < len; idx++) {
+            var char = this.encodedName[idx];
+            var byte = utils_1.toCharCode(char);
+            var nextChar = this.encodedName[idx + 1];
+            if (!escaped) {
+              if (byte === CharCodes_1.default.Hash)
+                escaped = true;
+              else
+                pushByte(byte);
+            } else {
+              if (byte >= CharCodes_1.default.Zero && byte <= CharCodes_1.default.Nine || byte >= CharCodes_1.default.a && byte <= CharCodes_1.default.f || byte >= CharCodes_1.default.A && byte <= CharCodes_1.default.F) {
+                hex += char;
+                if (hex.length === 2 || !(nextChar >= "0" && nextChar <= "9" || nextChar >= "a" && nextChar <= "f" || nextChar >= "A" && nextChar <= "F")) {
+                  pushByte(parseInt(hex, 16));
+                  hex = "";
+                }
+              } else {
+                pushByte(byte);
+              }
+            }
+          }
+          return new Uint8Array(bytes);
+        };
+        PDFName2.prototype.decodeText = function() {
+          var bytes = this.asBytes();
+          return String.fromCharCode.apply(String, Array.from(bytes));
+        };
+        PDFName2.prototype.asString = function() {
+          return this.encodedName;
+        };
+        PDFName2.prototype.value = function() {
+          return this.encodedName;
+        };
+        PDFName2.prototype.clone = function() {
+          return this;
+        };
+        PDFName2.prototype.toString = function() {
+          return this.encodedName;
+        };
+        PDFName2.prototype.sizeInBytes = function() {
+          return this.encodedName.length;
+        };
+        PDFName2.prototype.copyBytesInto = function(buffer, offset) {
+          offset += utils_1.copyStringIntoBuffer(this.encodedName, buffer, offset);
+          return this.encodedName.length;
+        };
+        PDFName2.of = function(name) {
+          var decodedValue = decodeName(name);
+          var instance = pool.get(decodedValue);
+          if (!instance) {
+            instance = new PDFName2(ENFORCER, decodedValue);
+            pool.set(decodedValue, instance);
+          }
+          return instance;
+        };
+        PDFName2.Length = PDFName2.of("Length");
+        PDFName2.FlateDecode = PDFName2.of("FlateDecode");
+        PDFName2.Resources = PDFName2.of("Resources");
+        PDFName2.Font = PDFName2.of("Font");
+        PDFName2.XObject = PDFName2.of("XObject");
+        PDFName2.ExtGState = PDFName2.of("ExtGState");
+        PDFName2.Contents = PDFName2.of("Contents");
+        PDFName2.Type = PDFName2.of("Type");
+        PDFName2.Parent = PDFName2.of("Parent");
+        PDFName2.MediaBox = PDFName2.of("MediaBox");
+        PDFName2.Page = PDFName2.of("Page");
+        PDFName2.Annots = PDFName2.of("Annots");
+        PDFName2.TrimBox = PDFName2.of("TrimBox");
+        PDFName2.ArtBox = PDFName2.of("ArtBox");
+        PDFName2.BleedBox = PDFName2.of("BleedBox");
+        PDFName2.CropBox = PDFName2.of("CropBox");
+        PDFName2.Rotate = PDFName2.of("Rotate");
+        PDFName2.Title = PDFName2.of("Title");
+        PDFName2.Author = PDFName2.of("Author");
+        PDFName2.Subject = PDFName2.of("Subject");
+        PDFName2.Creator = PDFName2.of("Creator");
+        PDFName2.Keywords = PDFName2.of("Keywords");
+        PDFName2.Producer = PDFName2.of("Producer");
+        PDFName2.CreationDate = PDFName2.of("CreationDate");
+        PDFName2.ModDate = PDFName2.of("ModDate");
+        return PDFName2;
+      })(PDFObject_1.default)
+    );
+    exports2.default = PDFName;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/objects/PDFNull.js
+var require_PDFNull = __commonJS({
+  "node_modules/pdf-lib/cjs/core/objects/PDFNull.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var PDFObject_1 = tslib_1.__importDefault(require_PDFObject());
+    var CharCodes_1 = tslib_1.__importDefault(require_CharCodes());
+    var PDFNull = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFNull2, _super);
+        function PDFNull2() {
+          return _super !== null && _super.apply(this, arguments) || this;
+        }
+        PDFNull2.prototype.asNull = function() {
+          return null;
+        };
+        PDFNull2.prototype.clone = function() {
+          return this;
+        };
+        PDFNull2.prototype.toString = function() {
+          return "null";
+        };
+        PDFNull2.prototype.sizeInBytes = function() {
+          return 4;
+        };
+        PDFNull2.prototype.copyBytesInto = function(buffer, offset) {
+          buffer[offset++] = CharCodes_1.default.n;
+          buffer[offset++] = CharCodes_1.default.u;
+          buffer[offset++] = CharCodes_1.default.l;
+          buffer[offset++] = CharCodes_1.default.l;
+          return 4;
+        };
+        return PDFNull2;
+      })(PDFObject_1.default)
+    );
+    exports2.default = new PDFNull();
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/objects/PDFDict.js
+var require_PDFDict = __commonJS({
+  "node_modules/pdf-lib/cjs/core/objects/PDFDict.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var PDFName_1 = tslib_1.__importDefault(require_PDFName());
+    var PDFNull_1 = tslib_1.__importDefault(require_PDFNull());
+    var PDFObject_1 = tslib_1.__importDefault(require_PDFObject());
+    var CharCodes_1 = tslib_1.__importDefault(require_CharCodes());
+    var PDFDict = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFDict2, _super);
+        function PDFDict2(map, context) {
+          var _this = _super.call(this) || this;
+          _this.dict = map;
+          _this.context = context;
+          return _this;
+        }
+        PDFDict2.prototype.keys = function() {
+          return Array.from(this.dict.keys());
+        };
+        PDFDict2.prototype.values = function() {
+          return Array.from(this.dict.values());
+        };
+        PDFDict2.prototype.entries = function() {
+          return Array.from(this.dict.entries());
+        };
+        PDFDict2.prototype.set = function(key, value) {
+          this.dict.set(key, value);
+        };
+        PDFDict2.prototype.get = function(key, preservePDFNull) {
+          if (preservePDFNull === void 0) {
+            preservePDFNull = false;
+          }
+          var value = this.dict.get(key);
+          if (value === PDFNull_1.default && !preservePDFNull)
+            return void 0;
+          return value;
+        };
+        PDFDict2.prototype.has = function(key) {
+          var value = this.dict.get(key);
+          return value !== void 0 && value !== PDFNull_1.default;
+        };
+        PDFDict2.prototype.lookupMaybe = function(key) {
+          var _a;
+          var types = [];
+          for (var _i = 1; _i < arguments.length; _i++) {
+            types[_i - 1] = arguments[_i];
+          }
+          var preservePDFNull = types.includes(PDFNull_1.default);
+          var value = (_a = this.context).lookupMaybe.apply(_a, tslib_1.__spreadArrays([this.get(key, preservePDFNull)], types));
+          if (value === PDFNull_1.default && !preservePDFNull)
+            return void 0;
+          return value;
+        };
+        PDFDict2.prototype.lookup = function(key) {
+          var _a;
+          var types = [];
+          for (var _i = 1; _i < arguments.length; _i++) {
+            types[_i - 1] = arguments[_i];
+          }
+          var preservePDFNull = types.includes(PDFNull_1.default);
+          var value = (_a = this.context).lookup.apply(_a, tslib_1.__spreadArrays([this.get(key, preservePDFNull)], types));
+          if (value === PDFNull_1.default && !preservePDFNull)
+            return void 0;
+          return value;
+        };
+        PDFDict2.prototype.delete = function(key) {
+          return this.dict.delete(key);
+        };
+        PDFDict2.prototype.asMap = function() {
+          return new Map(this.dict);
+        };
+        PDFDict2.prototype.uniqueKey = function(tag) {
+          if (tag === void 0) {
+            tag = "";
+          }
+          var existingKeys = this.keys();
+          var key = PDFName_1.default.of(this.context.addRandomSuffix(tag, 10));
+          while (existingKeys.includes(key)) {
+            key = PDFName_1.default.of(this.context.addRandomSuffix(tag, 10));
+          }
+          return key;
+        };
+        PDFDict2.prototype.clone = function(context) {
+          var clone = PDFDict2.withContext(context || this.context);
+          var entries = this.entries();
+          for (var idx = 0, len = entries.length; idx < len; idx++) {
+            var _a = entries[idx], key = _a[0], value = _a[1];
+            clone.set(key, value);
+          }
+          return clone;
+        };
+        PDFDict2.prototype.toString = function() {
+          var dictString = "<<\n";
+          var entries = this.entries();
+          for (var idx = 0, len = entries.length; idx < len; idx++) {
+            var _a = entries[idx], key = _a[0], value = _a[1];
+            dictString += key.toString() + " " + value.toString() + "\n";
+          }
+          dictString += ">>";
+          return dictString;
+        };
+        PDFDict2.prototype.sizeInBytes = function() {
+          var size = 5;
+          var entries = this.entries();
+          for (var idx = 0, len = entries.length; idx < len; idx++) {
+            var _a = entries[idx], key = _a[0], value = _a[1];
+            size += key.sizeInBytes() + value.sizeInBytes() + 2;
+          }
+          return size;
+        };
+        PDFDict2.prototype.copyBytesInto = function(buffer, offset) {
+          var initialOffset = offset;
+          buffer[offset++] = CharCodes_1.default.LessThan;
+          buffer[offset++] = CharCodes_1.default.LessThan;
+          buffer[offset++] = CharCodes_1.default.Newline;
+          var entries = this.entries();
+          for (var idx = 0, len = entries.length; idx < len; idx++) {
+            var _a = entries[idx], key = _a[0], value = _a[1];
+            offset += key.copyBytesInto(buffer, offset);
+            buffer[offset++] = CharCodes_1.default.Space;
+            offset += value.copyBytesInto(buffer, offset);
+            buffer[offset++] = CharCodes_1.default.Newline;
+          }
+          buffer[offset++] = CharCodes_1.default.GreaterThan;
+          buffer[offset++] = CharCodes_1.default.GreaterThan;
+          return offset - initialOffset;
+        };
+        PDFDict2.withContext = function(context) {
+          return new PDFDict2(/* @__PURE__ */ new Map(), context);
+        };
+        PDFDict2.fromMapWithContext = function(map, context) {
+          return new PDFDict2(map, context);
+        };
+        return PDFDict2;
+      })(PDFObject_1.default)
+    );
+    exports2.default = PDFDict;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/objects/PDFStream.js
+var require_PDFStream = __commonJS({
+  "node_modules/pdf-lib/cjs/core/objects/PDFStream.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var errors_1 = require_errors2();
+    var PDFName_1 = tslib_1.__importDefault(require_PDFName());
+    var PDFNumber_1 = tslib_1.__importDefault(require_PDFNumber());
+    var PDFObject_1 = tslib_1.__importDefault(require_PDFObject());
+    var CharCodes_1 = tslib_1.__importDefault(require_CharCodes());
+    var PDFStream = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFStream2, _super);
+        function PDFStream2(dict) {
+          var _this = _super.call(this) || this;
+          _this.dict = dict;
+          return _this;
+        }
+        PDFStream2.prototype.clone = function(_context) {
+          throw new errors_1.MethodNotImplementedError(this.constructor.name, "clone");
+        };
+        PDFStream2.prototype.getContentsString = function() {
+          throw new errors_1.MethodNotImplementedError(this.constructor.name, "getContentsString");
+        };
+        PDFStream2.prototype.getContents = function() {
+          throw new errors_1.MethodNotImplementedError(this.constructor.name, "getContents");
+        };
+        PDFStream2.prototype.getContentsSize = function() {
+          throw new errors_1.MethodNotImplementedError(this.constructor.name, "getContentsSize");
+        };
+        PDFStream2.prototype.updateDict = function() {
+          var contentsSize = this.getContentsSize();
+          this.dict.set(PDFName_1.default.Length, PDFNumber_1.default.of(contentsSize));
+        };
+        PDFStream2.prototype.sizeInBytes = function() {
+          this.updateDict();
+          return this.dict.sizeInBytes() + this.getContentsSize() + 18;
+        };
+        PDFStream2.prototype.toString = function() {
+          this.updateDict();
+          var streamString = this.dict.toString();
+          streamString += "\nstream\n";
+          streamString += this.getContentsString();
+          streamString += "\nendstream";
+          return streamString;
+        };
+        PDFStream2.prototype.copyBytesInto = function(buffer, offset) {
+          this.updateDict();
+          var initialOffset = offset;
+          offset += this.dict.copyBytesInto(buffer, offset);
+          buffer[offset++] = CharCodes_1.default.Newline;
+          buffer[offset++] = CharCodes_1.default.s;
+          buffer[offset++] = CharCodes_1.default.t;
+          buffer[offset++] = CharCodes_1.default.r;
+          buffer[offset++] = CharCodes_1.default.e;
+          buffer[offset++] = CharCodes_1.default.a;
+          buffer[offset++] = CharCodes_1.default.m;
+          buffer[offset++] = CharCodes_1.default.Newline;
+          var contents = this.getContents();
+          for (var idx = 0, len = contents.length; idx < len; idx++) {
+            buffer[offset++] = contents[idx];
+          }
+          buffer[offset++] = CharCodes_1.default.Newline;
+          buffer[offset++] = CharCodes_1.default.e;
+          buffer[offset++] = CharCodes_1.default.n;
+          buffer[offset++] = CharCodes_1.default.d;
+          buffer[offset++] = CharCodes_1.default.s;
+          buffer[offset++] = CharCodes_1.default.t;
+          buffer[offset++] = CharCodes_1.default.r;
+          buffer[offset++] = CharCodes_1.default.e;
+          buffer[offset++] = CharCodes_1.default.a;
+          buffer[offset++] = CharCodes_1.default.m;
+          return offset - initialOffset;
+        };
+        return PDFStream2;
+      })(PDFObject_1.default)
+    );
+    exports2.default = PDFStream;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/objects/PDFRawStream.js
+var require_PDFRawStream = __commonJS({
+  "node_modules/pdf-lib/cjs/core/objects/PDFRawStream.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var PDFStream_1 = tslib_1.__importDefault(require_PDFStream());
+    var utils_1 = require_utils2();
+    var PDFRawStream = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFRawStream2, _super);
+        function PDFRawStream2(dict, contents) {
+          var _this = _super.call(this, dict) || this;
+          _this.contents = contents;
+          return _this;
+        }
+        PDFRawStream2.prototype.asUint8Array = function() {
+          return this.contents.slice();
+        };
+        PDFRawStream2.prototype.clone = function(context) {
+          return PDFRawStream2.of(this.dict.clone(context), this.contents.slice());
+        };
+        PDFRawStream2.prototype.getContentsString = function() {
+          return utils_1.arrayAsString(this.contents);
+        };
+        PDFRawStream2.prototype.getContents = function() {
+          return this.contents;
+        };
+        PDFRawStream2.prototype.getContentsSize = function() {
+          return this.contents.length;
+        };
+        PDFRawStream2.of = function(dict, contents) {
+          return new PDFRawStream2(dict, contents);
+        };
+        return PDFRawStream2;
+      })(PDFStream_1.default)
+    );
+    exports2.default = PDFRawStream;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/objects/PDFRef.js
+var require_PDFRef = __commonJS({
+  "node_modules/pdf-lib/cjs/core/objects/PDFRef.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var errors_1 = require_errors2();
+    var PDFObject_1 = tslib_1.__importDefault(require_PDFObject());
+    var utils_1 = require_utils2();
+    var ENFORCER = {};
+    var pool = /* @__PURE__ */ new Map();
+    var PDFRef = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFRef2, _super);
+        function PDFRef2(enforcer, objectNumber, generationNumber) {
+          var _this = this;
+          if (enforcer !== ENFORCER)
+            throw new errors_1.PrivateConstructorError("PDFRef");
+          _this = _super.call(this) || this;
+          _this.objectNumber = objectNumber;
+          _this.generationNumber = generationNumber;
+          _this.tag = objectNumber + " " + generationNumber + " R";
+          return _this;
+        }
+        PDFRef2.prototype.clone = function() {
+          return this;
+        };
+        PDFRef2.prototype.toString = function() {
+          return this.tag;
+        };
+        PDFRef2.prototype.sizeInBytes = function() {
+          return this.tag.length;
+        };
+        PDFRef2.prototype.copyBytesInto = function(buffer, offset) {
+          offset += utils_1.copyStringIntoBuffer(this.tag, buffer, offset);
+          return this.tag.length;
+        };
+        PDFRef2.of = function(objectNumber, generationNumber) {
+          if (generationNumber === void 0) {
+            generationNumber = 0;
+          }
+          var tag = objectNumber + " " + generationNumber + " R";
+          var instance = pool.get(tag);
+          if (!instance) {
+            instance = new PDFRef2(ENFORCER, objectNumber, generationNumber);
+            pool.set(tag, instance);
+          }
+          return instance;
+        };
+        return PDFRef2;
+      })(PDFObject_1.default)
+    );
+    exports2.default = PDFRef;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/operators/PDFOperator.js
+var require_PDFOperator = __commonJS({
+  "node_modules/pdf-lib/cjs/core/operators/PDFOperator.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var PDFObject_1 = tslib_1.__importDefault(require_PDFObject());
+    var CharCodes_1 = tslib_1.__importDefault(require_CharCodes());
+    var utils_1 = require_utils2();
+    var PDFOperator = (
+      /** @class */
+      (function() {
+        function PDFOperator2(name, args) {
+          this.name = name;
+          this.args = args || [];
+        }
+        PDFOperator2.prototype.clone = function(context) {
+          var args = new Array(this.args.length);
+          for (var idx = 0, len = args.length; idx < len; idx++) {
+            var arg = this.args[idx];
+            args[idx] = arg instanceof PDFObject_1.default ? arg.clone(context) : arg;
+          }
+          return PDFOperator2.of(this.name, args);
+        };
+        PDFOperator2.prototype.toString = function() {
+          var value = "";
+          for (var idx = 0, len = this.args.length; idx < len; idx++) {
+            value += String(this.args[idx]) + " ";
+          }
+          value += this.name;
+          return value;
+        };
+        PDFOperator2.prototype.sizeInBytes = function() {
+          var size = 0;
+          for (var idx = 0, len = this.args.length; idx < len; idx++) {
+            var arg = this.args[idx];
+            size += (arg instanceof PDFObject_1.default ? arg.sizeInBytes() : arg.length) + 1;
+          }
+          size += this.name.length;
+          return size;
+        };
+        PDFOperator2.prototype.copyBytesInto = function(buffer, offset) {
+          var initialOffset = offset;
+          for (var idx = 0, len = this.args.length; idx < len; idx++) {
+            var arg = this.args[idx];
+            if (arg instanceof PDFObject_1.default) {
+              offset += arg.copyBytesInto(buffer, offset);
+            } else {
+              offset += utils_1.copyStringIntoBuffer(arg, buffer, offset);
+            }
+            buffer[offset++] = CharCodes_1.default.Space;
+          }
+          offset += utils_1.copyStringIntoBuffer(this.name, buffer, offset);
+          return offset - initialOffset;
+        };
+        PDFOperator2.of = function(name, args) {
+          return new PDFOperator2(name, args);
+        };
+        return PDFOperator2;
+      })()
+    );
+    exports2.default = PDFOperator;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/operators/PDFOperatorNames.js
+var require_PDFOperatorNames = __commonJS({
+  "node_modules/pdf-lib/cjs/core/operators/PDFOperatorNames.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var PDFOperatorNames;
+    (function(PDFOperatorNames2) {
+      PDFOperatorNames2["NonStrokingColor"] = "sc";
+      PDFOperatorNames2["NonStrokingColorN"] = "scn";
+      PDFOperatorNames2["NonStrokingColorRgb"] = "rg";
+      PDFOperatorNames2["NonStrokingColorGray"] = "g";
+      PDFOperatorNames2["NonStrokingColorCmyk"] = "k";
+      PDFOperatorNames2["NonStrokingColorspace"] = "cs";
+      PDFOperatorNames2["StrokingColor"] = "SC";
+      PDFOperatorNames2["StrokingColorN"] = "SCN";
+      PDFOperatorNames2["StrokingColorRgb"] = "RG";
+      PDFOperatorNames2["StrokingColorGray"] = "G";
+      PDFOperatorNames2["StrokingColorCmyk"] = "K";
+      PDFOperatorNames2["StrokingColorspace"] = "CS";
+      PDFOperatorNames2["BeginMarkedContentSequence"] = "BDC";
+      PDFOperatorNames2["BeginMarkedContent"] = "BMC";
+      PDFOperatorNames2["EndMarkedContent"] = "EMC";
+      PDFOperatorNames2["MarkedContentPointWithProps"] = "DP";
+      PDFOperatorNames2["MarkedContentPoint"] = "MP";
+      PDFOperatorNames2["DrawObject"] = "Do";
+      PDFOperatorNames2["ConcatTransformationMatrix"] = "cm";
+      PDFOperatorNames2["PopGraphicsState"] = "Q";
+      PDFOperatorNames2["PushGraphicsState"] = "q";
+      PDFOperatorNames2["SetFlatness"] = "i";
+      PDFOperatorNames2["SetGraphicsStateParams"] = "gs";
+      PDFOperatorNames2["SetLineCapStyle"] = "J";
+      PDFOperatorNames2["SetLineDashPattern"] = "d";
+      PDFOperatorNames2["SetLineJoinStyle"] = "j";
+      PDFOperatorNames2["SetLineMiterLimit"] = "M";
+      PDFOperatorNames2["SetLineWidth"] = "w";
+      PDFOperatorNames2["SetTextMatrix"] = "Tm";
+      PDFOperatorNames2["SetRenderingIntent"] = "ri";
+      PDFOperatorNames2["AppendRectangle"] = "re";
+      PDFOperatorNames2["BeginInlineImage"] = "BI";
+      PDFOperatorNames2["BeginInlineImageData"] = "ID";
+      PDFOperatorNames2["EndInlineImage"] = "EI";
+      PDFOperatorNames2["ClipEvenOdd"] = "W*";
+      PDFOperatorNames2["ClipNonZero"] = "W";
+      PDFOperatorNames2["CloseAndStroke"] = "s";
+      PDFOperatorNames2["CloseFillEvenOddAndStroke"] = "b*";
+      PDFOperatorNames2["CloseFillNonZeroAndStroke"] = "b";
+      PDFOperatorNames2["ClosePath"] = "h";
+      PDFOperatorNames2["AppendBezierCurve"] = "c";
+      PDFOperatorNames2["CurveToReplicateFinalPoint"] = "y";
+      PDFOperatorNames2["CurveToReplicateInitialPoint"] = "v";
+      PDFOperatorNames2["EndPath"] = "n";
+      PDFOperatorNames2["FillEvenOddAndStroke"] = "B*";
+      PDFOperatorNames2["FillEvenOdd"] = "f*";
+      PDFOperatorNames2["FillNonZeroAndStroke"] = "B";
+      PDFOperatorNames2["FillNonZero"] = "f";
+      PDFOperatorNames2["LegacyFillNonZero"] = "F";
+      PDFOperatorNames2["LineTo"] = "l";
+      PDFOperatorNames2["MoveTo"] = "m";
+      PDFOperatorNames2["ShadingFill"] = "sh";
+      PDFOperatorNames2["StrokePath"] = "S";
+      PDFOperatorNames2["BeginText"] = "BT";
+      PDFOperatorNames2["EndText"] = "ET";
+      PDFOperatorNames2["MoveText"] = "Td";
+      PDFOperatorNames2["MoveTextSetLeading"] = "TD";
+      PDFOperatorNames2["NextLine"] = "T*";
+      PDFOperatorNames2["SetCharacterSpacing"] = "Tc";
+      PDFOperatorNames2["SetFontAndSize"] = "Tf";
+      PDFOperatorNames2["SetTextHorizontalScaling"] = "Tz";
+      PDFOperatorNames2["SetTextLineHeight"] = "TL";
+      PDFOperatorNames2["SetTextRenderingMode"] = "Tr";
+      PDFOperatorNames2["SetTextRise"] = "Ts";
+      PDFOperatorNames2["SetWordSpacing"] = "Tw";
+      PDFOperatorNames2["ShowText"] = "Tj";
+      PDFOperatorNames2["ShowTextAdjusted"] = "TJ";
+      PDFOperatorNames2["ShowTextLine"] = "'";
+      PDFOperatorNames2["ShowTextLineAndSpace"] = '"';
+      PDFOperatorNames2["Type3D0"] = "d0";
+      PDFOperatorNames2["Type3D1"] = "d1";
+      PDFOperatorNames2["BeginCompatibilitySection"] = "BX";
+      PDFOperatorNames2["EndCompatibilitySection"] = "EX";
+    })(PDFOperatorNames || (PDFOperatorNames = {}));
+    exports2.default = PDFOperatorNames;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/structures/PDFFlateStream.js
+var require_PDFFlateStream = __commonJS({
+  "node_modules/pdf-lib/cjs/core/structures/PDFFlateStream.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var pako_1 = tslib_1.__importDefault(require_pako());
+    var errors_1 = require_errors2();
+    var PDFName_1 = tslib_1.__importDefault(require_PDFName());
+    var PDFStream_1 = tslib_1.__importDefault(require_PDFStream());
+    var utils_1 = require_utils2();
+    var PDFFlateStream = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFFlateStream2, _super);
+        function PDFFlateStream2(dict, encode) {
+          var _this = _super.call(this, dict) || this;
+          _this.computeContents = function() {
+            var unencodedContents = _this.getUnencodedContents();
+            return _this.encode ? pako_1.default.deflate(unencodedContents) : unencodedContents;
+          };
+          _this.encode = encode;
+          if (encode)
+            dict.set(PDFName_1.default.of("Filter"), PDFName_1.default.of("FlateDecode"));
+          _this.contentsCache = utils_1.Cache.populatedBy(_this.computeContents);
+          return _this;
+        }
+        PDFFlateStream2.prototype.getContents = function() {
+          return this.contentsCache.access();
+        };
+        PDFFlateStream2.prototype.getContentsSize = function() {
+          return this.contentsCache.access().length;
+        };
+        PDFFlateStream2.prototype.getUnencodedContents = function() {
+          throw new errors_1.MethodNotImplementedError(this.constructor.name, "getUnencodedContents");
+        };
+        return PDFFlateStream2;
+      })(PDFStream_1.default)
+    );
+    exports2.default = PDFFlateStream;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/structures/PDFContentStream.js
+var require_PDFContentStream = __commonJS({
+  "node_modules/pdf-lib/cjs/core/structures/PDFContentStream.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var PDFFlateStream_1 = tslib_1.__importDefault(require_PDFFlateStream());
+    var CharCodes_1 = tslib_1.__importDefault(require_CharCodes());
+    var PDFContentStream = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFContentStream2, _super);
+        function PDFContentStream2(dict, operators, encode) {
+          if (encode === void 0) {
+            encode = true;
+          }
+          var _this = _super.call(this, dict, encode) || this;
+          _this.operators = operators;
+          return _this;
+        }
+        PDFContentStream2.prototype.push = function() {
+          var _a;
+          var operators = [];
+          for (var _i = 0; _i < arguments.length; _i++) {
+            operators[_i] = arguments[_i];
+          }
+          (_a = this.operators).push.apply(_a, operators);
+        };
+        PDFContentStream2.prototype.clone = function(context) {
+          var operators = new Array(this.operators.length);
+          for (var idx = 0, len = this.operators.length; idx < len; idx++) {
+            operators[idx] = this.operators[idx].clone(context);
+          }
+          var _a = this, dict = _a.dict, encode = _a.encode;
+          return PDFContentStream2.of(dict.clone(context), operators, encode);
+        };
+        PDFContentStream2.prototype.getContentsString = function() {
+          var value = "";
+          for (var idx = 0, len = this.operators.length; idx < len; idx++) {
+            value += this.operators[idx] + "\n";
+          }
+          return value;
+        };
+        PDFContentStream2.prototype.getUnencodedContents = function() {
+          var buffer = new Uint8Array(this.getUnencodedContentsSize());
+          var offset = 0;
+          for (var idx = 0, len = this.operators.length; idx < len; idx++) {
+            offset += this.operators[idx].copyBytesInto(buffer, offset);
+            buffer[offset++] = CharCodes_1.default.Newline;
+          }
+          return buffer;
+        };
+        PDFContentStream2.prototype.getUnencodedContentsSize = function() {
+          var size = 0;
+          for (var idx = 0, len = this.operators.length; idx < len; idx++) {
+            size += this.operators[idx].sizeInBytes() + 1;
+          }
+          return size;
+        };
+        PDFContentStream2.of = function(dict, operators, encode) {
+          if (encode === void 0) {
+            encode = true;
+          }
+          return new PDFContentStream2(dict, operators, encode);
+        };
+        return PDFContentStream2;
+      })(PDFFlateStream_1.default)
+    );
+    exports2.default = PDFContentStream;
+  }
+});
+
+// node_modules/pdf-lib/cjs/utils/rng.js
+var require_rng = __commonJS({
+  "node_modules/pdf-lib/cjs/utils/rng.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.SimpleRNG = void 0;
+    var SimpleRNG = (
+      /** @class */
+      (function() {
+        function SimpleRNG2(seed) {
+          this.seed = seed;
+        }
+        SimpleRNG2.prototype.nextInt = function() {
+          var x = Math.sin(this.seed++) * 1e4;
+          return x - Math.floor(x);
+        };
+        SimpleRNG2.withSeed = function(seed) {
+          return new SimpleRNG2(seed);
+        };
+        return SimpleRNG2;
+      })()
+    );
+    exports2.SimpleRNG = SimpleRNG;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/PDFContext.js
+var require_PDFContext = __commonJS({
+  "node_modules/pdf-lib/cjs/core/PDFContext.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var pako_1 = tslib_1.__importDefault(require_pako());
