@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Fixed — dashboard 0.5.53: an agent working a task stops posting progress in the owner's app chat (DIVE-10516)
+
+- Every message an agent sends to the app chat pings the owner's phone. The dashboard plugin's instructions said only "anything you want them to see must go through the reply tool", so a turn working a task another agent filed used the chat as its status board (one box: 65 progress lines in 3 days).
+- The default and Antigravity instructions now carry the Telegram plugin's rule (send only: finished, blocked on the owner, or your own mistake; progress goes where you track work) plus one line: a turn working a task another agent filed reports on that task, its result or a gate, and writes in the chat only to answer the owner or when blocked on them. Grok and the chat-only visitor agent keep their own contracts. No push-side change.
+- `test/dive10516-owner-chat-rule.test.ts`: 3 arms. Mutations: the rule dropped from the Antigravity branch, then from the default branch, each red.
+
 ### Added — telegram-codex 0.5.70: /goal, /checkpoint, /resume, /update, the wait-loop guard and «More» on Codex (DIVE-10452)
 
 - The rest of the Codex parity list (DIVE-9629's residual, found again by the DIVE-10435 audit). /goal uses Codex's own thread goal (codex 0.153.3 `thread/goal/set|get|clear`): `/goal <text>`, `status`, `pause`, `resume`, `clear`. A goal set while idle starts a turn on it; a turn Codex starts on its own to continue the goal is adopted, so its answer reaches the chat that set it and the queue waits for it.
