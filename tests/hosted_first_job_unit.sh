@@ -41,6 +41,13 @@
 #           removed must be CAUGHT by I1's "started nothing" check.
 #   NC2     NEGATIVE CONTROL: a copy without the record's task check must be
 #           CAUGHT by T2 (a restarted run files a second task).
+#   TM1-TM6 DIVE-10544: a team lead's job is an OPEN task on the board from the
+#           first minute (no ask); the run waits for it and sends its result;
+#           a restarted run never files a second; not a lead, or a refused
+#           row, asks as before; cancelled and past-the-wait fail.
+#   RS1-RS2 DIVE-10544: a seat restarted mid-ask gets the job again (at most 3
+#           times), so an owner-AI switch no longer loses it.
+#   NC3-NC5 NEGATIVE CONTROLS for RS1, TM2 and TM1.
 # Run: bash tests/hosted_first_job_unit.sh   (no root, no network)
 set -uo pipefail
 
@@ -77,7 +84,27 @@ cat >"$TMP/bin/systemd-run" <<'EOF'
 exit "${STUB_SDRUN_RC:-0}"
 EOF
 # systemctl: `is-active` answers STUB_ACTIVE_RC (0 = a live unit, the default).
-printf '#!/usr/bin/env bash\n[[ "$1" == is-active ]] && exit "${STUB_ACTIVE_RC:-0}"\nexit 0\n' >"$TMP/bin/systemctl"
+# DIVE-10544: `show -p InvocationID` answers the seat's unit id: nothing unless
+# STUB_SEAT is set. The id is tied to the ASK COUNTER (ask.n), not only to how
+# often it is read, so a restart is only ever seen after the ask it ends has
+# been counted (the seat poll's sleep is a no-op here; a read-count id raced
+# the background ask and failed RS1/RS2 about 1 run in 6):
+#   flip  = inv-A until ask.n >= 1 AND the read count is past STUB_RESTART_AFTER,
+#           then inv-B (one restart, during the first ask);
+#   churn = inv-<ask.n>: every counted ask is followed by a restart (it never stops).
+cat >"$TMP/bin/systemctl" <<'EOF'
+#!/usr/bin/env bash
+[[ "$1" == is-active ]] && exit "${STUB_ACTIVE_RC:-0}"
+if [[ "$1" == show ]]; then
+  n=$(( $(cat "$STUB_DIR/seat.n" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$STUB_DIR/seat.n"
+  a=$(cat "$STUB_DIR/ask.n" 2>/dev/null); a=${a:-0}
+  case "${STUB_SEAT:-}" in
+    flip)  (( a >= 1 && n > ${STUB_RESTART_AFTER:-2} )) && echo inv-B || echo inv-A ;;
+    churn) echo "inv-$a" ;;
+  esac
+fi
+exit 0
+EOF
 # curl: argv, stdin, body per call; the status comes from the next line of
 # $STUB_DIR/http.seq (default 200).
 cat >"$TMP/bin/curl" <<'EOF'
@@ -104,12 +131,43 @@ if [[ "$*" == "--json task record-done" ]]; then
   fi
   printf '{"ok":true,"data":{"ident":"DIVE-%s"}}\n' "$n"; exit 0
 fi
-n=$(( $(cat "$STUB_DIR/ask.n" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$STUB_DIR/ask.n"
+# DIVE-10544: the team path's three verbs. `project ls` answers STUB_PROJECTS
+# (no teams by default); `task add` keeps its argv and body, answers TASK-<n>
+# (STUB_TA=fail refuses); `task show` answers the next status of STUB_TS_SEQ
+# (the last one repeats) with STUB_TS_RESULT as the result.
+if [[ "$*" == "--json project ls" ]]; then
+  none='{"ok":true,"data":{"projects":[]}}'; printf '%s\n' "${STUB_PROJECTS:-$none}"; exit 0
+fi
+if [[ "$1 $2 $3" == "--json task add" ]]; then
+  n=$(( $(cat "$STUB_DIR/ta.n" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$STUB_DIR/ta.n"
+  printf '%s\n' "$@" >"$STUB_DIR/ta.argv"
+  for a in "$@"; do [[ "$a" == --body-file=* ]] && cp "${a#--body-file=}" "$STUB_DIR/ta.body"; done
+  [[ "${STUB_TA:-ok}" == fail ]] && { printf '{"ok":false,"error":{"code":3,"class":"validation","message":"refused"}}\n'; exit 3; }
+  printf '{"ok":true,"data":{"ident":"TASK-%s"}}\n' "$n"; exit 0
+fi
+if [[ "$1 $2 $3" == "--json task show" ]]; then
+  n=$(( $(cat "$STUB_DIR/ts.n" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$STUB_DIR/ts.n"
+  echo "$4" >>"$STUB_DIR/ts.idents"
+  read -r -a seq <<<"${STUB_TS_SEQ:-done}"
+  st="${seq[$(( n - 1 < ${#seq[@]} ? n - 1 : ${#seq[@]} - 1 ))]}"
+  jq -cn --arg s "$st" --arg i "$4" --arg r "${STUB_TS_RESULT:-}" '{ok:true, data:{task:{ident:$i, status:$s, result:(if $r == "" then null else $r end)}}}'
+  exit 0
+fi
+# ask.n is replaced by rename, never truncated in place, so the systemctl stub
+# reads either the old count or the new one (an ask killed mid-write leaves
+# the old count, and its restart has not been seen yet).
+n=$(( $(cat "$STUB_DIR/ask.n" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$STUB_DIR/ask.n.$$" && mv -f "$STUB_DIR/ask.n.$$" "$STUB_DIR/ask.n"
 printf '%s\n' "$@" >"$STUB_DIR/ask.argv"
 for a in "$@"; do [[ "$a" == --message-file=* ]] && cp "${a#--message-file=}" "$STUB_DIR/ask.prompt"; done
 case "${STUB_ASK:-ok}" in
   down1) if (( n == 1 )); then printf '{"ok":false,"error":{"code":8,"class":"not_running","message":"tmux session not found"}}\n'; exit 8; fi ;;
   auth)  printf '{"ok":false,"error":{"code":6,"class":"auth_required","message":"agent is not signed in"}}\n'; exit 6 ;;
+  # DIVE-10544: the pane never answers (its session was replaced): the ask waits
+  # until it is killed, bounded at ~3 s with a timeout so a missed kill ends.
+  hang|hang1) if [[ "$STUB_ASK" == hang || $n -eq 1 ]]; then
+           for _ in $(seq 30); do /bin/sleep 0.1; done
+           printf '{"ok":false,"error":{"code":11,"class":"timeout","message":"no reply in time"}}\n'; exit 11
+         fi ;;
 esac
 jq -cn --arg r "${STUB_REPLY:-Here is your plan.}" '{ok:true, data:{name:"ada", reply:$r}}'
 EOF
@@ -142,6 +200,7 @@ chmod +x "$TMP/bin/sleep"
 
 b64() { printf '%s' "$1" | base64 -w0; }
 reset() { rm -rf "$STATE_DIR/first-jobs" "$TMP"/rd.* "$TMP"/sdrun.argv "$TMP"/curl.* "$TMP"/ask.* "$TMP/http.seq" "$TMP/ticks" \
+          "$TMP"/ta.* "$TMP"/ts.* "$TMP"/seat.* \
           "$AGENT_HOME_ROOT"/agent-*/.claude; echo 1000000 >"$TMP/clock"; }
 # run <fn> <args...> in a subshell (fail() exits). Sets OUT, ERR, RC.
 run() { local fn="$1"; shift; ( JSON_MODE=0; "$fn" "$@" ) >"$TMP/out" 2>"$TMP/err"; RC=$?; OUT=$(cat "$TMP/out"); ERR=$(cat "$TMP/err"); }
@@ -334,8 +393,8 @@ reset; run cmd_agent_first_job_run ada "$TOKEN"
 ticks() { cat "$TMP/ticks" 2>/dev/null || echo 0; }
 ev()    { jq -r --arg e "$1" '.events[$e] | if . == null then "none" else "\(.ok)|\(.http)" end' "$(STATE_F)"; }
 start_job ada 'Plan my week'
-grep -qx -- '--property=RuntimeMaxSec=262800' "$TMP/sdrun.argv" \
-  && ok_t "J0 the unit's hard limit is 73h (the ask, then 72h of watching)" || bad_t "J0 RuntimeMaxSec" "$(tr '\n' ' ' <"$TMP/sdrun.argv")"
+grep -qx -- '--property=RuntimeMaxSec=349200' "$TMP/sdrun.argv" \
+  && ok_t "J0 the unit's hard limit is 97h (a team's 24h task wait, then 72h of watching, 1h slack; DIVE-10544)" || bad_t "J0 RuntimeMaxSec" "$(tr '\n' ' ' <"$TMP/sdrun.argv")"
 STUB_START_TICK=1 STUB_SECOND_TICK=2 FIRST_JOB_WATCH_SECS=259200 run cmd_agent_first_job_run ada "$TOKEN"
 want=$(printf '%s\n' "{\"token\":\"$TOKEN\",\"ok\":true,\"botUsername\":\"ada_helper_bot\",\"task\":\"DIVE-1\"}" "{\"token\":\"$TOKEN\",\"event\":\"start\"}" "{\"token\":\"$TOKEN\",\"event\":\"second\"}")
 { [[ $RC -eq 0 && "$(cat "$TMP/curl.bodies")" == "$want" && "$(ticks)" == 2 ]] \
@@ -381,10 +440,85 @@ start_job ada 'Plan my week'; STUB_ASK=auth run cmd_agent_first_job_run ada "$TO
 [[ $RC -ne 0 && "$(ticks)" == 0 && "$(jq -r .status "$(STATE_F)")" == failed ]] \
   && ok_t "J7 a failed job does not watch" || bad_t "J7 failed job" "rc=$RC ticks=$(ticks)"
 
+# ── TM: DIVE-10544 — a team lead's job is an open board task ────────────────
+PROJ='{"ok":true,"data":{"projects":[{"key":"mp","lead_agent":"ada","status":"active","members":["ada","bob"]}]}}'
+TM_JOB='Write the turbine blade market report'
+TM_RES='Your report is ready: reports/turbine-blades.pdf'
+ta_has() { grep -qxF -- "$1" "$TMP/ta.argv" 2>/dev/null; }
+tm1_arm() {
+  start_job ada "$TM_JOB"
+  STUB_PROJECTS="$PROJ" STUB_TS_SEQ="todo in_progress done" STUB_TS_RESULT="$TM_RES" run cmd_agent_first_job_run ada "$TOKEN"
+  [[ $RC -eq 0 && ! -e "$TMP/ask.n" && "$(cat "$TMP/ta.n" 2>/dev/null)" == 1 ]] \
+    && ta_has --assignee=ada && ta_has --project=mp && ta_has --priority=high && ta_has --review=none \
+    && ta_has --task-budget=none && ta_has --from=telegram \
+    && [[ "$(tail -1 "$TMP/ta.argv")" == "$TM_JOB" && "$(tail -2 "$TMP/ta.argv" | head -1)" == -- ]] \
+    && grep -qF "«${TM_JOB}»" "$TMP/ta.body" \
+    && [[ "$(cat "$TMP/ts.n")" == 3 && "$(sort -u "$TMP/ts.idents")" == TASK-1 ]] \
+    && [[ "$(jq -r .text "$REPLY_F")" == "$TM_RES" ]] \
+    && [[ "$(head -1 "$TMP/curl.bodies" | jq -r '[.ok, .task] | join("|")')" == "true|TASK-1" ]] \
+    && [[ "$(rd_count)" == 0 && "$(jq -r '[.mode, .task, .team] | join("|")' "$(STATE_F)")" == "task|TASK-1|mp" ]]
+}
+tm1_arm && ok_t "TM1 a team lead's job is filed at once as an OPEN high task for the lead (team project, no grader, no WIP cap, the job as title, the lead's brief as body), no ask; the run waits todo → in_progress → done and sends the task's result as the first message, naming the task" \
+        || bad_t "TM1 team task" "rc=$RC err=$ERR ask=$(cat "$TMP/ask.n" 2>/dev/null) ta=$(cat "$TMP/ta.n" 2>/dev/null) ts=$(cat "$TMP/ts.n" 2>/dev/null) rd=$(rd_count) st=$(cat "$(STATE_F)" 2>/dev/null)"
+
+tm2_arm() {  # the unit restarted while the team worked: same task, no second one
+  start_job ada "$TM_JOB"
+  _first_job_state_merge "$TOKEN" '{mode:"task", task:"TASK-9", team:"mp", taskEpoch:1000000}'
+  STUB_PROJECTS="$PROJ" STUB_TS_RESULT="$TM_RES" run cmd_agent_first_job_run ada "$TOKEN"
+  [[ $RC -eq 0 && ! -e "$TMP/ta.n" && ! -e "$TMP/ask.n" && "$(sort -u "$TMP/ts.idents")" == TASK-9 ]] \
+    && [[ "$(head -1 "$TMP/curl.bodies" | jq -r .task)" == TASK-9 && "$(rd_count)" == 0 ]]
+}
+tm2_arm && ok_t "TM2 a restarted run waits on the task already filed: no second task, no ask, the done report names it" \
+        || bad_t "TM2 restarted team run" "rc=$RC ta=$(cat "$TMP/ta.n" 2>/dev/null) ask=$(cat "$TMP/ask.n" 2>/dev/null) ts=$(cat "$TMP/ts.idents" 2>/dev/null)"
+
+tm3=()
+for pj in '{"ok":true,"data":{"projects":[{"key":"mp","lead_agent":"ada","status":"active","members":["ada"]}]}}' \
+          '{"ok":true,"data":{"projects":[{"key":"mp","lead_agent":"bob","status":"active","members":["bob","ada"]}]}}' \
+          '{"ok":true,"data":{"projects":[{"key":"mp","lead_agent":"ada","status":"archived","members":["ada","bob"]}]}}' \
+          'not json'; do
+  start_job ada 'Plan my week'; STUB_PROJECTS="$pj" run cmd_agent_first_job_run ada "$TOKEN"
+  [[ $RC -eq 0 && ! -e "$TMP/ta.n" && "$(cat "$TMP/ask.n" 2>/dev/null)" == 1 && "$(rd_count)" == 1 ]] || tm3+=("${pj:0:60} rc=$RC")
+done
+(( ${#tm3[@]} == 0 )) && ok_t "TM3 a solo project, a member who is not the lead, an archived team or an unreadable list: the job is asked as before (no open task)" \
+                      || bad_t "TM3 not a lead" "${tm3[*]}"
+
+start_job ada "$TM_JOB"; STUB_PROJECTS="$PROJ" STUB_TA=fail run cmd_agent_first_job_run ada "$TOKEN"
+[[ $RC -eq 0 && "$(cat "$TMP/ta.n")" == 1 && "$(cat "$TMP/ask.n" 2>/dev/null)" == 1 && "$(rd_count)" == 1 && "$(jq -r '.mode // "none"' "$(STATE_F)")" == none ]] \
+  && ok_t "TM4 a board that refuses the open task costs only the task: the lead is asked as before" \
+  || bad_t "TM4 refused task" "rc=$RC ask=$(cat "$TMP/ask.n" 2>/dev/null) rd=$(rd_count)"
+
+start_job ada "$TM_JOB"; STUB_PROJECTS="$PROJ" STUB_TS_SEQ="todo cancelled" run cmd_agent_first_job_run ada "$TOKEN"
+[[ $RC -ne 0 && "$(jq -r .status "$(STATE_F)")" == failed ]] \
+  && [[ "$(head -1 "$TMP/curl.bodies" | jq -r '[.ok, (.error | test("cancelled"))] | join("|")')" == "false|true" && "$(ticks)" == 0 ]] \
+  && ok_t "TM5 a cancelled team task is a failed job: ok:false with the reason, no watch" \
+  || bad_t "TM5 cancelled" "rc=$RC st=$(cat "$(STATE_F)") body=$(head -1 "$TMP/curl.bodies" 2>/dev/null)"
+
+start_job ada "$TM_JOB"; STUB_PROJECTS="$PROJ" STUB_TS_SEQ="in_progress" FIRST_JOB_TASK_WAIT_SECS=100 run cmd_agent_first_job_run ada "$TOKEN"
+[[ $RC -ne 0 && "$(jq -r .status "$(STATE_F)")" == failed && "$(cat "$TMP/ts.n")" -le 6 ]] \
+  && grep -q 'in time' <<<"$(head -1 "$TMP/curl.bodies" | jq -r .error)" \
+  && ok_t "TM6 a team task still open past the wait (from when it was filed) ends as failed, bounded" \
+  || bad_t "TM6 deadline" "rc=$RC ts=$(cat "$TMP/ts.n" 2>/dev/null) body=$(head -1 "$TMP/curl.bodies" 2>/dev/null)"
+
+# ── RS: DIVE-10544 — a seat restarted mid-ask gets the job again ────────────
+rs1_arm() {
+  start_job ada 'Plan my week'
+  STUB_SEAT=flip STUB_RESTART_AFTER=2 STUB_ASK=hang1 STUB_REPLY="$REPLY_TXT" run cmd_agent_first_job_run ada "$TOKEN"
+  [[ $RC -eq 0 && "$(cat "$TMP/ask.n")" == 2 && "$(jq -r .resent "$(STATE_F)")" == 1 && "$(jq -r .text "$REPLY_F")" == "$REPLY_TXT" ]] \
+    && [[ "$(head -1 "$TMP/curl.bodies" | jq -r .ok)" == true && ! -e "$TMP/ta.n" ]] \
+    && ! ls "$STATE_DIR/first-jobs"/.ask.* >/dev/null 2>&1
+}
+rs1_arm && ok_t "RS1 the seat restarts while the ask waits: that ask is ended, the job is sent again to the new session, its reply is the first message (resent:1 on the record, no temp left)" \
+        || bad_t "RS1 restart re-send" "rc=$RC err=$ERR asks=$(cat "$TMP/ask.n" 2>/dev/null) st=$(cat "$(STATE_F)" 2>/dev/null)"
+start_job ada 'Plan my week'; STUB_SEAT=churn STUB_ASK=hang run cmd_agent_first_job_run ada "$TOKEN"
+[[ $RC -ne 0 && "$(cat "$TMP/ask.n")" == 4 && "$(jq -r '[.status, .resent] | join("|")' "$(STATE_F)")" == "failed|3" ]] \
+  && grep -q 'restarted 3 times' <<<"$(jq -r .error "$(STATE_F)")" \
+  && ok_t "RS2 a seat that keeps restarting is re-sent 3 times, then the job fails with that reason" \
+  || bad_t "RS2 churn" "rc=$RC asks=$(cat "$TMP/ask.n" 2>/dev/null) st=$(cat "$(STATE_F)" 2>/dev/null)"
+
 # ── W: wiring ────────────────────────────────────────────────────────────────
 PJ=plugins/hosted/.claude-plugin/plugin.json
-[[ "$(jq -c '[.fivedive.verbs[].name] | sort' "$PJ")" == '["calls","first-job","handover","partner","premium-team"]' && "$(jq -r .version "$PJ")" == 0.6.0 ]] \
-  && ok_t "W1 plugin.json 0.6.0 declares exactly the calls (DIVE-10481), first-job, handover (DIVE-9329), partner and premium-team (DIVE-9330) verbs" || bad_t "W1 manifest" "$(jq -c '.version, [.fivedive.verbs[].name]' "$PJ")"
+[[ "$(jq -c '[.fivedive.verbs[].name] | sort' "$PJ")" == '["calls","first-job","handover","partner","premium-team"]' && "$(jq -r .version "$PJ")" == 0.6.1 ]] \
+  && ok_t "W1 plugin.json 0.6.1 declares exactly the calls (DIVE-10481), first-job, handover (DIVE-9329), partner and premium-team (DIVE-9330) verbs" || bad_t "W1 manifest" "$(jq -c '.version, [.fivedive.verbs[].name]' "$PJ")"
 reset; "$BIN" ada --token="$TOKEN" --job-b64="$(b64 'Plan my week')" >"$TMP/out" 2>&1; rc_start=$?
 "$BIN" _run ada >"$TMP/out2" 2>&1; rc_run=$?
 "$BIN" --help >"$TMP/out3" 2>&1; rc_help=$?
@@ -398,9 +532,9 @@ reset; "$BIN" ada --token="$TOKEN" --job-b64="$(b64 'Plan my week')" >"$TMP/out"
   && ok_t "W3 both entry points require root, and the carried body never sudos" || bad_t "W3 root" ""
 strip_task() { awk '/^# _first_job_task <token> <name> <job> <reply>/{skip=1} /^cmd_agent_first_job_run\(\) \{/{skip=0} !skip'; }
 CARRIED=$(sed -n '/^# ==================== carried: core src\/cmd_agent_first_job.sh/,/^# ==================== end of carried body/{//!p}' "$BIN" | strip_task | sha256sum | cut -d' ' -f1)
-{ [[ "$CARRIED" == fdf2625b5bb3d0a2c9b056994052064a26c17eef3b22512fdae136952f52ab5d ]] \
+{ [[ "$CARRIED" == 4c425fc0a7265f85c9480894252890503e239121dc1057bf855e2199e635b52f ]] \
   && ! sed -n '/^# ==================== carried/,/^# ==================== end of carried body/p' "$BIN" | grep -qE 'INSERT INTO|sqlq|tasks_db_init|\bdb "'; } \
-  && ok_t "W4 the carried body is core's src/cmd_agent_first_job.sh @ 2edbe6f9 byte for byte outside _first_job_task, and holds no SQL" \
+  && ok_t "W4 the carried body is core's src/cmd_agent_first_job.sh @ 2edbe6f9 plus DIVE-10544 (restart re-send, a lead's open task) byte for byte outside _first_job_task, and holds no SQL" \
   || bad_t "W4 carried body" "sha=$CARRIED"
 [[ "$(jq -r '.plugins[] | select(.name=="hosted") | .source' .claude-plugin/marketplace.json)" == ./plugins/hosted ]] \
   && ok_t "W5 the marketplace lists hosted at ./plugins/hosted" || bad_t "W5 marketplace entry" ""
@@ -425,6 +559,20 @@ else
     && bad_t "NC2 a run without the record's task check passes T2 — the check cannot go red" "" \
     || ok_t "NC2 a run without the record's task check is CAUGHT by T2 (a second task filed)"
 fi
+
+# ── NC3-NC5: DIVE-10544's checks can go red ──────────────────────────────────
+nc_run() {  # <label> <mutant file> <arm fn> <what catching means>
+  if cmp -s "$BIN" "$2"; then bad_t "$1 mutation did not apply" ""; return; fi
+  ( source "$2"; _first_job_is_root() { return 1; }; require_root() { :; }; _first_job_now() { cat "$TMP/clock"; }
+    "$3" ) >/dev/null 2>&1 \
+    && bad_t "$1 the mutant passes — the check cannot go red" "" || ok_t "$1 $4"
+}
+sed 's/restarted=1; kill "\$apid" 2>\/dev\/null || true; break/:/' "$BIN" >"$TMP/mutant3.sh"
+nc_run NC3 "$TMP/mutant3.sh" rs1_arm "a copy that never watches the seat is CAUGHT by RS1 (the job is not re-sent on restart)"
+grep -v '^    \[\[ -n "\$ident" \]\] && { printf' "$BIN" >"$TMP/mutant4.sh"
+nc_run NC4 "$TMP/mutant4.sh" tm2_arm "a copy without the record's open-task check is CAUGHT by TM2 (a restarted run files a second task)"
+sed 's/^  if open=\$(_first_job_team_task /  if false \&\& open=$(_first_job_team_task /' "$BIN" >"$TMP/mutant5.sh"
+nc_run NC5 "$TMP/mutant5.sh" tm1_arm "a copy that always asks is CAUGHT by TM1 (a lead's job is no open task)"
 
 echo "-----"
 echo "TESTS pass=$pass fail=$fail"
