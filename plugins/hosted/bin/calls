@@ -1,0 +1,284 @@
+#!/usr/bin/env bash
+# `5dive calls …` — the phone call minutes a plan includes, placed on 5dive's
+# own phone account. Published by hosted@5dive-plugins (DIVE-10481); core finds
+# it because plugin.json declares the `calls` verb and dispatches
+# `5dive calls <sub>` here unchanged.
+#
+# WHY A PLUGIN. It only works against 5dive's own API, as the box (its
+# CONNECTORD_TOKEN), so it has no use on a self-hosted box, and core stays lean
+# (lodar, 12-12, on 5dive#1952). This is DIVE-10442's verb, built for core and
+# never merged, carried here with the same name, the same answers and the same
+# arms (tests/hosted_calls_unit.sh). On a box without this plugin
+# `5dive calls` is an unknown command: calls are not available there.
+#
+# WHO CAN CALL (DIVE-10481, decided 12-12): root and admin seats. A standard
+# seat cannot read the box identity (DIVE-5690) and core gives it no grant for
+# this verb, so it gets status lead_only: the call request goes to its lead.
+# A plugin verb cannot carry a seat grant of its own today, and a grant would
+# have been a core line. box_identity_elevate still asks `sudo -l` first, so a
+# box whose operator grants `5dive calls *` by hand works with no change here.
+#
+# The API side (DIVE-10269, 5dive-api src/routes/supplier-calls.ts):
+#   GET  /server/calls/allowance   included, ready, minutes left, the reset
+#   POST /server/calls             place one call: the call's words only
+#   GET  /server/calls/<id>        that call's status, summary and transcript
+# The phone key stays on the API; the box never holds it.
+#
+#   5dive calls allowance [--json]
+#   5dive calls place [--json]       the call as one JSON object on stdin:
+#                                    {to, owner_name, goal, opening_line, facts?, language?}
+#   5dive calls status <id> [--json]
+#
+# Every definitive answer is ok:true with data.status:
+#   allowance  ready | not_included | not_ready, with limit/used/left minutes and resets_at
+#   place      placed (data.id, max_seconds) | bad_call (data.why) | not_included |
+#              week_used_up (data.resets_at) | not_ready | failed
+#   status     data.call_status, ended_reason, summary, transcript, seconds; or not_found
+#   any        unavailable (no box identity) | lead_only (a seat that cannot read it) |
+#              error (no answer)
+#
+# `set -euo pipefail` is applied by the entry trailer, only when this file is
+# EXECUTED: the harness sources it for its function bodies.
+
+# ==================== prelude: core's helpers, as bin/partner carries them ====================
+# Error codes: values identical to core's src/lib/error_codes.sh.
+E_GENERIC=1 E_USAGE=2 E_VALIDATION=3 E_NOT_FOUND=4 E_CONFLICT=5
+E_AUTH_REQUIRED=6 E_NOT_RUNNING=8 E_PERMISSION=10 E_TIMEOUT=11
+
+# Core strips a global `--json` and forwards the mode (FIVEDIVE_JSON_MODE).
+JSON_MODE="${FIVEDIVE_JSON_MODE:-${JSON_MODE:-0}}"
+
+err_class_for() {
+  case "$1" in
+    2) echo usage ;; 3) echo validation ;; 4) echo not_found ;; 5) echo conflict ;;
+    6) echo auth_required ;; 8) echo not_running ;; 10) echo permission ;;
+    11) echo timeout ;; *) echo generic ;;
+  esac
+}
+
+# fail <code> <message> — always exits with <code>; JSON mode also prints the
+# {ok:false,error:{...}} envelope on stdout.
+fail() {
+  local code="$1"; shift
+  if (( JSON_MODE )); then
+    jq -cn --argjson c "$code" --arg cl "$(err_class_for "$code")" --arg m "$*" \
+      '{ok:false, error:{code:$c, class:$cl, message:$m}}'
+  fi
+  echo "error: $*" >&2
+  exit "$code"
+}
+# Core's "this exit was already explained" flag; the plugin has no EXIT-trap
+# backstop that would explain it again, so marking is a no-op.
+mark_reported() { :; }
+
+# ok <prose-line> [jq-expr] [jq-args...] — core's contract verbatim.
+ok() {
+  local prose="${1:-}"; shift || true
+  if (( JSON_MODE )); then
+    local expr="${1:-}"
+    [[ $# -gt 0 ]] && shift
+    [[ -z "$expr" ]] && expr='{}'
+    jq -cn "$@" "{ok:true, data: ($expr)}"
+  else
+    [[ -n "$prose" ]] && echo "OK — $prose"
+  fi
+  return 0
+}
+
+# Core's header.sh: /etc/5dive/api-base (root-owned) wins over the env.
+five_api_base() {
+  local b="" f="${FIVE_API_BASE_FILE:-/etc/5dive/api-base}"
+  [[ -r "$f" ]] && IFS= read -r b <"$f" 2>/dev/null
+  [[ "$b" =~ ^https?://[^[:space:]/]+(/[^[:space:]]*)?$ ]] || b="${FIVE_API_BASE:-https://api.5dive.com}"
+  printf '%s' "${b%/}"
+}
+
+# Core's lib/validation.sh (DIVE-5690): a standard seat that cannot read the box
+# identity re-runs the exact command as root through its exact-path grant;
+# returns (and the caller refuses) when it holds none. `sudo -l` asks first, so
+# a missing grant never turns into a password prompt.
+box_identity_elevate() {
+  local f; f=$(_box_connectord_env)
+  (( EUID != 0 )) || return 0
+  [[ -e "$f" && ! -r "$f" ]] || return 0
+  local -a cmd=(/usr/local/bin/5dive "$@")   # the exact path the grant names
+  (( ${JSON_MODE:-0} )) && cmd+=(--json)
+  sudo -n -l "${cmd[@]}" >/dev/null 2>&1 || return 0
+  exec sudo -n "${cmd[@]}"
+}
+
+# Core's lib/box_token.sh (DIVE-9324): where the box identity lives, the API it
+# talks to, and the token read. FIVE_CONNECTORD_ENV is the harness seam.
+_box_connectord_env() { printf '%s' "${FIVE_CONNECTORD_ENV:-/etc/5dive/connectord.env}"; }
+_box_api_base() { five_api_base; }
+#   rc 0 token printed · rc 1 the file exists and this seat cannot read it ·
+#   rc 2 no file / no token line (not a box 5dive built)
+_box_token() {
+  local f t=""
+  if [[ -n "${CONNECTORD_TOKEN:-}" ]]; then printf '%s' "$CONNECTORD_TOKEN"; return 0; fi
+  f=$(_box_connectord_env)
+  if [[ -e "$f" && ! -r "$f" ]]; then return 1; fi
+  [[ -r "$f" ]] || return 2
+  t=$(sed -n 's/^CONNECTORD_TOKEN=//p' "$f" 2>/dev/null | head -n 1) || t=""
+  t="${t%$'\r'}"; t="${t#\"}"; t="${t%\"}"; t="${t#\'}"; t="${t%\'}"
+  [[ -n "$t" ]] || return 2
+  printf '%s' "$t"
+}
+# ==================== end of prelude ====================
+
+_CALLS_FIELDS='["to","owner_name","goal","opening_line","facts","language"]'
+
+_calls_answer() { # <status> <prose> [extra jq object, merged into data]
+  local extra="${3:-}"
+  [[ -n "$extra" ]] || extra='{}'
+  if (( ${JSON_MODE:-0} )); then
+    ok "$2" '({status:$s} + $x)' --arg s "$1" --argjson x "$extra"
+  else
+    printf '%s\n' "$2"
+  fi
+}
+
+# _calls_call <METHOD> <path> [json body] — one box-authed call; CALLS_CODE
+# (empty: no answer) and CALLS_BODY. The bearer goes in on stdin (DIVE-5168),
+# never on argv.
+_calls_call() {
+  local out
+  local -a data=()
+  [[ -n "${3:-}" ]] && data=(-H 'content-type: application/json' --data-binary "$3")
+  out=$(printf 'header = "authorization: Bearer %s"\n' "$CALLS_TOKEN" \
+    | curl -sS --max-time 30 -K - -X "$1" "${data[@]}" -w '\n%{http_code}' "$(_box_api_base)$2" 2>/dev/null) || out=""
+  CALLS_CODE="${out##*$'\n'}"; CALLS_BODY="${out%$'\n'*}"
+  [[ "$CALLS_CODE" =~ ^[0-9]{3}$ ]] || { CALLS_CODE=""; CALLS_BODY=""; }
+  jq -e 'type == "object"' >/dev/null 2>&1 <<<"$CALLS_BODY" || CALLS_BODY='{}'
+}
+
+_calls_usage() {
+  printf '%s\n' \
+    "usage: 5dive calls allowance [--json]" \
+    "       5dive calls place [--json]        < {\"to\":\"+E164\",\"owner_name\":..,\"goal\":..,\"opening_line\":..,\"facts\":..,\"language\":..}" \
+    "       5dive calls status <id> [--json]" \
+    "" \
+    "  Phone calls a plan includes, placed on 5dive's phone account (no phone key on" \
+    "  this box). allowance says whether this account has them and the minutes left" \
+    "  this week; place makes one call; status reads it until it has ended." \
+    "  The team lead runs them; a team member hands the call request to its lead."
+}
+
+cmd_calls() {
+  local op="" id="" a
+  local -a pass=()
+  for a in "$@"; do
+    case "$a" in
+      --json) JSON_MODE=1 ;;
+      -h|--help) _calls_usage; return 0 ;;
+      -*) fail "$E_USAGE" "unknown flag: ${a:0:40}" ;;
+      *)
+        if [[ -z "$op" ]]; then op="$a"
+        elif [[ "$op" == status && -z "$id" ]]; then id="$a"
+        else fail "$E_USAGE" "$(_calls_usage | head -3 | tr '\n' ' ')"
+        fi ;;
+    esac
+  done
+  case "$op" in
+    allowance|place) [[ -z "$id" ]] || fail "$E_USAGE" "5dive calls $op takes no id" ;;
+    status) [[ "$id" =~ ^[0-9]{1,12}$ ]] || fail "$E_VALIDATION" "5dive calls status <id>: the id is the number 5dive calls place printed" ;;
+    "") _calls_usage; return 0 ;;
+    *) fail "$E_USAGE" "unknown: 5dive calls ${op:0:20} (allowance, place or status <id>)" ;;
+  esac
+  pass=("$op"); [[ -n "$id" ]] && pass+=("$id")
+
+  # The call's words are read BEFORE any re-run as root, then handed over on
+  # stdin again, so every caller reads the same body the same way.
+  local body=""
+  if [[ "$op" == place ]]; then
+    [[ ! -t 0 ]] || fail "$E_USAGE" "5dive calls place reads the call as one JSON object on stdin"
+    body=$(head -c 16384)
+    body=$(jq -c --argjson f "$_CALLS_FIELDS" '
+      if type != "object" then error("not an object") else . end
+      | with_entries(select(.key as $k | $f | index($k)))
+      | with_entries(select(.value | type == "string"))' <<<"$body" 2>/dev/null) \
+      || fail "$E_VALIDATION" "5dive calls place: stdin must be one JSON object with to, owner_name, goal, opening_line (facts and language optional)"
+  fi
+
+  local trc=0
+  CALLS_TOKEN=$(_box_token) || trc=$?
+  if (( trc == 1 )); then
+    # A here-string, not a pipe: exec in a pipeline would replace a subshell and
+    # fall through to the answer below. Only reached with no grant: lead-only.
+    box_identity_elevate calls "${pass[@]}" <<<"$body"
+    _calls_answer lead_only "calls run from your team lead on this server; hand the call request to your lead"
+    return 0
+  fi
+  if (( trc != 0 )); then
+    _calls_answer unavailable "this box has no 5dive account, so it has no included call minutes: calls need a phone key of the owner's own (phone-assistant skill)"
+    return 0
+  fi
+
+  case "$op" in
+    allowance) _calls_allowance ;;
+    place)     _calls_place "$body" ;;
+    status)    _calls_status "$id" ;;
+  esac
+}
+
+_calls_allowance() {
+  _calls_call GET /server/calls/allowance
+  if [[ "$CALLS_CODE" != 200 ]]; then
+    _calls_answer error "5dive could not be asked about call minutes (HTTP ${CALLS_CODE:-none}); try again later" \
+      "$(jq -nc --arg c "$CALLS_CODE" '{http:$c}')"
+    return 0
+  fi
+  local inc rdy left lim rst st prose
+  inc=$(jq -r '.included == true' <<<"$CALLS_BODY")
+  rdy=$(jq -r '.ready == true' <<<"$CALLS_BODY")
+  left=$(jq -r '.left_minutes // 0' <<<"$CALLS_BODY")
+  lim=$(jq -r '.limit_minutes // 0' <<<"$CALLS_BODY")
+  rst=$(jq -r '.resets_at // ""' <<<"$CALLS_BODY")
+  if [[ "$inc" != true ]]; then
+    st=not_included; prose="this account's plan does not include call minutes"
+  elif [[ "$rdy" != true ]]; then
+    st=not_ready; prose="calls are included in the plan but not available yet"
+  else
+    st=ready; prose="${left} of ${lim} call minutes left this week (resets ${rst})"
+  fi
+  _calls_answer "$st" "$prose" "$(jq -c '{included:(.included == true), ready:(.ready == true),
+      limit_minutes, used_minutes, left_minutes, left_seconds, resets_at}' <<<"$CALLS_BODY")"
+}
+
+_calls_place() {
+  _calls_call POST /server/calls "$1"
+  local err; err=$(jq -r '.error // empty' <<<"$CALLS_BODY")
+  case "$CALLS_CODE" in
+    200)
+      _calls_answer placed "call $(jq -r '.id' <<<"$CALLS_BODY") placed; read it with 5dive calls status $(jq -r '.id' <<<"$CALLS_BODY")" \
+        "$(jq -c '{id, max_seconds, left_seconds, resets_at}' <<<"$CALLS_BODY")" ;;
+    400) _calls_answer bad_call "the call was refused: $(jq -r '.why // "bad request"' <<<"$CALLS_BODY")" \
+           "$(jq -c '{why}' <<<"$CALLS_BODY")" ;;
+    402) _calls_answer week_used_up "this week's call minutes are used up; they reset $(jq -r '.resets_at // "on Monday"' <<<"$CALLS_BODY")" \
+           "$(jq -c '{resets_at}' <<<"$CALLS_BODY")" ;;
+    403) _calls_answer not_included "this account's plan does not include call minutes" ;;
+    503) _calls_answer not_ready "calls are included in the plan but not available yet" ;;
+    502) _calls_answer failed "the phone platform refused the call; no minutes were taken" ;;
+    *)   _calls_answer error "5dive did not answer the call request (HTTP ${CALLS_CODE:-none}${err:+, $err}); it may or may not have been placed: check 5dive calls allowance before trying again" \
+           "$(jq -nc --arg c "$CALLS_CODE" '{http:$c}')" ;;
+  esac
+}
+
+_calls_status() {
+  _calls_call GET "/server/calls/$1"
+  case "$CALLS_CODE" in
+    200)
+      _calls_answer read "call $1: $(jq -r '.status // "unknown"' <<<"$CALLS_BODY")" \
+        "$(jq -c '{id, call_status:.status, ended_reason, summary, transcript, seconds}' <<<"$CALLS_BODY")" ;;
+    404) _calls_answer not_found "no call $1 from this box" ;;
+    503) _calls_answer not_ready "calls are not available right now" ;;
+    *)   _calls_answer error "could not read call $1 (HTTP ${CALLS_CODE:-none}); try again in a minute" \
+           "$(jq -nc --arg c "$CALLS_CODE" '{http:$c}')" ;;
+  esac
+}
+
+# ==================== entry ====================
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  set -euo pipefail
+  cmd_calls "$@"
+fi
