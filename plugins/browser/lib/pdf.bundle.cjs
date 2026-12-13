@@ -19324,3 +19324,2116 @@ var require_PDFRadioGroup = __commonJS({
           var exportValues = this.acroField.getExportValues();
           if (exportValues) {
             var exportOptions = new Array(exportValues.length);
+            for (var idx = 0, len = exportValues.length; idx < len; idx++) {
+              exportOptions[idx] = exportValues[idx].decodeText();
+            }
+            return exportOptions;
+          }
+          var onValues = this.acroField.getOnValues();
+          var onOptions = new Array(onValues.length);
+          for (var idx = 0, len = onOptions.length; idx < len; idx++) {
+            onOptions[idx] = onValues[idx].decodeText();
+          }
+          return onOptions;
+        };
+        PDFRadioGroup2.prototype.getSelected = function() {
+          var value = this.acroField.getValue();
+          if (value === core_1.PDFName.of("Off"))
+            return void 0;
+          var exportValues = this.acroField.getExportValues();
+          if (exportValues) {
+            var onValues = this.acroField.getOnValues();
+            for (var idx = 0, len = onValues.length; idx < len; idx++) {
+              if (onValues[idx] === value)
+                return exportValues[idx].decodeText();
+            }
+          }
+          return value.decodeText();
+        };
+        PDFRadioGroup2.prototype.select = function(option) {
+          utils_1.assertIs(option, "option", ["string"]);
+          var validOptions = this.getOptions();
+          utils_1.assertIsOneOf(option, "option", validOptions);
+          this.markAsDirty();
+          var onValues = this.acroField.getOnValues();
+          var exportValues = this.acroField.getExportValues();
+          if (exportValues) {
+            for (var idx = 0, len = exportValues.length; idx < len; idx++) {
+              if (exportValues[idx].decodeText() === option) {
+                this.acroField.setValue(onValues[idx]);
+              }
+            }
+          } else {
+            for (var idx = 0, len = onValues.length; idx < len; idx++) {
+              var value = onValues[idx];
+              if (value.decodeText() === option)
+                this.acroField.setValue(value);
+            }
+          }
+        };
+        PDFRadioGroup2.prototype.clear = function() {
+          this.markAsDirty();
+          this.acroField.setValue(core_1.PDFName.of("Off"));
+        };
+        PDFRadioGroup2.prototype.isOffToggleable = function() {
+          return !this.acroField.hasFlag(core_1.AcroButtonFlags.NoToggleToOff);
+        };
+        PDFRadioGroup2.prototype.enableOffToggling = function() {
+          this.acroField.setFlagTo(core_1.AcroButtonFlags.NoToggleToOff, false);
+        };
+        PDFRadioGroup2.prototype.disableOffToggling = function() {
+          this.acroField.setFlagTo(core_1.AcroButtonFlags.NoToggleToOff, true);
+        };
+        PDFRadioGroup2.prototype.isMutuallyExclusive = function() {
+          return !this.acroField.hasFlag(core_1.AcroButtonFlags.RadiosInUnison);
+        };
+        PDFRadioGroup2.prototype.enableMutualExclusion = function() {
+          this.acroField.setFlagTo(core_1.AcroButtonFlags.RadiosInUnison, false);
+        };
+        PDFRadioGroup2.prototype.disableMutualExclusion = function() {
+          this.acroField.setFlagTo(core_1.AcroButtonFlags.RadiosInUnison, true);
+        };
+        PDFRadioGroup2.prototype.addOptionToPage = function(option, page, options) {
+          var _a, _b, _c, _d, _e, _f, _g, _h, _j;
+          utils_1.assertIs(option, "option", ["string"]);
+          utils_1.assertIs(page, "page", [[PDFPage_1.default, "PDFPage"]]);
+          PDFField_1.assertFieldAppearanceOptions(options);
+          var widget = this.createWidget({
+            x: (_a = options === null || options === void 0 ? void 0 : options.x) !== null && _a !== void 0 ? _a : 0,
+            y: (_b = options === null || options === void 0 ? void 0 : options.y) !== null && _b !== void 0 ? _b : 0,
+            width: (_c = options === null || options === void 0 ? void 0 : options.width) !== null && _c !== void 0 ? _c : 50,
+            height: (_d = options === null || options === void 0 ? void 0 : options.height) !== null && _d !== void 0 ? _d : 50,
+            textColor: (_e = options === null || options === void 0 ? void 0 : options.textColor) !== null && _e !== void 0 ? _e : colors_1.rgb(0, 0, 0),
+            backgroundColor: (_f = options === null || options === void 0 ? void 0 : options.backgroundColor) !== null && _f !== void 0 ? _f : colors_1.rgb(1, 1, 1),
+            borderColor: (_g = options === null || options === void 0 ? void 0 : options.borderColor) !== null && _g !== void 0 ? _g : colors_1.rgb(0, 0, 0),
+            borderWidth: (_h = options === null || options === void 0 ? void 0 : options.borderWidth) !== null && _h !== void 0 ? _h : 1,
+            rotate: (_j = options === null || options === void 0 ? void 0 : options.rotate) !== null && _j !== void 0 ? _j : rotations_1.degrees(0),
+            hidden: options === null || options === void 0 ? void 0 : options.hidden,
+            page: page.ref
+          });
+          var widgetRef = this.doc.context.register(widget.dict);
+          var apStateValue = this.acroField.addWidgetWithOpt(widgetRef, core_1.PDFHexString.fromText(option), !this.isMutuallyExclusive());
+          widget.setAppearanceState(core_1.PDFName.of("Off"));
+          this.updateWidgetAppearance(widget, apStateValue);
+          page.node.addAnnot(widgetRef);
+        };
+        PDFRadioGroup2.prototype.needsAppearancesUpdate = function() {
+          var _a;
+          var widgets = this.acroField.getWidgets();
+          for (var idx = 0, len = widgets.length; idx < len; idx++) {
+            var widget = widgets[idx];
+            var state = widget.getAppearanceState();
+            var normal = (_a = widget.getAppearances()) === null || _a === void 0 ? void 0 : _a.normal;
+            if (!(normal instanceof core_1.PDFDict))
+              return true;
+            if (state && !normal.has(state))
+              return true;
+          }
+          return false;
+        };
+        PDFRadioGroup2.prototype.defaultUpdateAppearances = function() {
+          this.updateAppearances();
+        };
+        PDFRadioGroup2.prototype.updateAppearances = function(provider) {
+          utils_1.assertOrUndefined(provider, "provider", [Function]);
+          var widgets = this.acroField.getWidgets();
+          for (var idx = 0, len = widgets.length; idx < len; idx++) {
+            var widget = widgets[idx];
+            var onValue = widget.getOnValue();
+            if (!onValue)
+              continue;
+            this.updateWidgetAppearance(widget, onValue, provider);
+          }
+        };
+        PDFRadioGroup2.prototype.updateWidgetAppearance = function(widget, onValue, provider) {
+          var apProvider = provider !== null && provider !== void 0 ? provider : appearances_1.defaultRadioGroupAppearanceProvider;
+          var appearances = appearances_1.normalizeAppearance(apProvider(this, widget));
+          this.updateOnOffWidgetAppearance(widget, onValue, appearances);
+        };
+        PDFRadioGroup2.of = function(acroRadioButton, ref, doc) {
+          return new PDFRadioGroup2(acroRadioButton, ref, doc);
+        };
+        return PDFRadioGroup2;
+      })(PDFField_1.default)
+    );
+    exports2.default = PDFRadioGroup;
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/form/PDFSignature.js
+var require_PDFSignature = __commonJS({
+  "node_modules/pdf-lib/cjs/api/form/PDFSignature.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var PDFField_1 = tslib_1.__importDefault(require_PDFField());
+    var core_1 = require_core();
+    var utils_1 = require_utils2();
+    var PDFSignature = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFSignature2, _super);
+        function PDFSignature2(acroSignature, ref, doc) {
+          var _this = _super.call(this, acroSignature, ref, doc) || this;
+          utils_1.assertIs(acroSignature, "acroSignature", [
+            [core_1.PDFAcroSignature, "PDFAcroSignature"]
+          ]);
+          _this.acroField = acroSignature;
+          return _this;
+        }
+        PDFSignature2.prototype.needsAppearancesUpdate = function() {
+          return false;
+        };
+        PDFSignature2.of = function(acroSignature, ref, doc) {
+          return new PDFSignature2(acroSignature, ref, doc);
+        };
+        return PDFSignature2;
+      })(PDFField_1.default)
+    );
+    exports2.default = PDFSignature;
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/form/PDFTextField.js
+var require_PDFTextField = __commonJS({
+  "node_modules/pdf-lib/cjs/api/form/PDFTextField.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var PDFPage_1 = tslib_1.__importDefault(require_PDFPage());
+    var PDFFont_1 = tslib_1.__importDefault(require_PDFFont());
+    var PDFField_1 = tslib_1.__importStar(require_PDFField());
+    var appearances_1 = require_appearances();
+    var colors_1 = require_colors();
+    var rotations_1 = require_rotations();
+    var errors_1 = require_errors3();
+    var alignment_1 = require_alignment2();
+    var alignment_2 = require_alignment();
+    var core_1 = require_core();
+    var utils_1 = require_utils2();
+    var PDFTextField = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFTextField2, _super);
+        function PDFTextField2(acroText, ref, doc) {
+          var _this = _super.call(this, acroText, ref, doc) || this;
+          utils_1.assertIs(acroText, "acroText", [[core_1.PDFAcroText, "PDFAcroText"]]);
+          _this.acroField = acroText;
+          return _this;
+        }
+        PDFTextField2.prototype.getText = function() {
+          var value = this.acroField.getValue();
+          if (!value && this.isRichFormatted()) {
+            throw new errors_1.RichTextFieldReadError(this.getName());
+          }
+          return value === null || value === void 0 ? void 0 : value.decodeText();
+        };
+        PDFTextField2.prototype.setText = function(text) {
+          utils_1.assertOrUndefined(text, "text", ["string"]);
+          var maxLength = this.getMaxLength();
+          if (maxLength !== void 0 && text && text.length > maxLength) {
+            throw new errors_1.ExceededMaxLengthError(text.length, maxLength, this.getName());
+          }
+          this.markAsDirty();
+          this.disableRichFormatting();
+          if (text) {
+            this.acroField.setValue(core_1.PDFHexString.fromText(text));
+          } else {
+            this.acroField.removeValue();
+          }
+        };
+        PDFTextField2.prototype.getAlignment = function() {
+          var quadding = this.acroField.getQuadding();
+          return quadding === 0 ? alignment_2.TextAlignment.Left : quadding === 1 ? alignment_2.TextAlignment.Center : quadding === 2 ? alignment_2.TextAlignment.Right : alignment_2.TextAlignment.Left;
+        };
+        PDFTextField2.prototype.setAlignment = function(alignment) {
+          utils_1.assertIsOneOf(alignment, "alignment", alignment_2.TextAlignment);
+          this.markAsDirty();
+          this.acroField.setQuadding(alignment);
+        };
+        PDFTextField2.prototype.getMaxLength = function() {
+          return this.acroField.getMaxLength();
+        };
+        PDFTextField2.prototype.setMaxLength = function(maxLength) {
+          utils_1.assertRangeOrUndefined(maxLength, "maxLength", 0, Number.MAX_SAFE_INTEGER);
+          this.markAsDirty();
+          if (maxLength === void 0) {
+            this.acroField.removeMaxLength();
+          } else {
+            var text = this.getText();
+            if (text && text.length > maxLength) {
+              throw new errors_1.InvalidMaxLengthError(text.length, maxLength, this.getName());
+            }
+            this.acroField.setMaxLength(maxLength);
+          }
+        };
+        PDFTextField2.prototype.removeMaxLength = function() {
+          this.markAsDirty();
+          this.acroField.removeMaxLength();
+        };
+        PDFTextField2.prototype.setImage = function(image) {
+          var fieldAlignment = this.getAlignment();
+          var alignment = fieldAlignment === alignment_2.TextAlignment.Center ? alignment_1.ImageAlignment.Center : fieldAlignment === alignment_2.TextAlignment.Right ? alignment_1.ImageAlignment.Right : alignment_1.ImageAlignment.Left;
+          var widgets = this.acroField.getWidgets();
+          for (var idx = 0, len = widgets.length; idx < len; idx++) {
+            var widget = widgets[idx];
+            var streamRef = this.createImageAppearanceStream(widget, image, alignment);
+            this.updateWidgetAppearances(widget, { normal: streamRef });
+          }
+          this.markAsClean();
+        };
+        PDFTextField2.prototype.setFontSize = function(fontSize) {
+          utils_1.assertPositive(fontSize, "fontSize");
+          this.acroField.setFontSize(fontSize);
+          this.markAsDirty();
+        };
+        PDFTextField2.prototype.isMultiline = function() {
+          return this.acroField.hasFlag(core_1.AcroTextFlags.Multiline);
+        };
+        PDFTextField2.prototype.enableMultiline = function() {
+          this.markAsDirty();
+          this.acroField.setFlagTo(core_1.AcroTextFlags.Multiline, true);
+        };
+        PDFTextField2.prototype.disableMultiline = function() {
+          this.markAsDirty();
+          this.acroField.setFlagTo(core_1.AcroTextFlags.Multiline, false);
+        };
+        PDFTextField2.prototype.isPassword = function() {
+          return this.acroField.hasFlag(core_1.AcroTextFlags.Password);
+        };
+        PDFTextField2.prototype.enablePassword = function() {
+          this.acroField.setFlagTo(core_1.AcroTextFlags.Password, true);
+        };
+        PDFTextField2.prototype.disablePassword = function() {
+          this.acroField.setFlagTo(core_1.AcroTextFlags.Password, false);
+        };
+        PDFTextField2.prototype.isFileSelector = function() {
+          return this.acroField.hasFlag(core_1.AcroTextFlags.FileSelect);
+        };
+        PDFTextField2.prototype.enableFileSelection = function() {
+          this.acroField.setFlagTo(core_1.AcroTextFlags.FileSelect, true);
+        };
+        PDFTextField2.prototype.disableFileSelection = function() {
+          this.acroField.setFlagTo(core_1.AcroTextFlags.FileSelect, false);
+        };
+        PDFTextField2.prototype.isSpellChecked = function() {
+          return !this.acroField.hasFlag(core_1.AcroTextFlags.DoNotSpellCheck);
+        };
+        PDFTextField2.prototype.enableSpellChecking = function() {
+          this.acroField.setFlagTo(core_1.AcroTextFlags.DoNotSpellCheck, false);
+        };
+        PDFTextField2.prototype.disableSpellChecking = function() {
+          this.acroField.setFlagTo(core_1.AcroTextFlags.DoNotSpellCheck, true);
+        };
+        PDFTextField2.prototype.isScrollable = function() {
+          return !this.acroField.hasFlag(core_1.AcroTextFlags.DoNotScroll);
+        };
+        PDFTextField2.prototype.enableScrolling = function() {
+          this.acroField.setFlagTo(core_1.AcroTextFlags.DoNotScroll, false);
+        };
+        PDFTextField2.prototype.disableScrolling = function() {
+          this.acroField.setFlagTo(core_1.AcroTextFlags.DoNotScroll, true);
+        };
+        PDFTextField2.prototype.isCombed = function() {
+          return this.acroField.hasFlag(core_1.AcroTextFlags.Comb) && !this.isMultiline() && !this.isPassword() && !this.isFileSelector() && this.getMaxLength() !== void 0;
+        };
+        PDFTextField2.prototype.enableCombing = function() {
+          if (this.getMaxLength() === void 0) {
+            var msg = "PDFTextFields must have a max length in order to be combed";
+            console.warn(msg);
+          }
+          this.markAsDirty();
+          this.disableMultiline();
+          this.disablePassword();
+          this.disableFileSelection();
+          this.acroField.setFlagTo(core_1.AcroTextFlags.Comb, true);
+        };
+        PDFTextField2.prototype.disableCombing = function() {
+          this.markAsDirty();
+          this.acroField.setFlagTo(core_1.AcroTextFlags.Comb, false);
+        };
+        PDFTextField2.prototype.isRichFormatted = function() {
+          return this.acroField.hasFlag(core_1.AcroTextFlags.RichText);
+        };
+        PDFTextField2.prototype.enableRichFormatting = function() {
+          this.acroField.setFlagTo(core_1.AcroTextFlags.RichText, true);
+        };
+        PDFTextField2.prototype.disableRichFormatting = function() {
+          this.acroField.setFlagTo(core_1.AcroTextFlags.RichText, false);
+        };
+        PDFTextField2.prototype.addToPage = function(page, options) {
+          var _a, _b, _c, _d, _e, _f, _g;
+          utils_1.assertIs(page, "page", [[PDFPage_1.default, "PDFPage"]]);
+          PDFField_1.assertFieldAppearanceOptions(options);
+          if (!options)
+            options = {};
+          if (!("textColor" in options))
+            options.textColor = colors_1.rgb(0, 0, 0);
+          if (!("backgroundColor" in options))
+            options.backgroundColor = colors_1.rgb(1, 1, 1);
+          if (!("borderColor" in options))
+            options.borderColor = colors_1.rgb(0, 0, 0);
+          if (!("borderWidth" in options))
+            options.borderWidth = 1;
+          var widget = this.createWidget({
+            x: (_a = options.x) !== null && _a !== void 0 ? _a : 0,
+            y: (_b = options.y) !== null && _b !== void 0 ? _b : 0,
+            width: (_c = options.width) !== null && _c !== void 0 ? _c : 200,
+            height: (_d = options.height) !== null && _d !== void 0 ? _d : 50,
+            textColor: options.textColor,
+            backgroundColor: options.backgroundColor,
+            borderColor: options.borderColor,
+            borderWidth: (_e = options.borderWidth) !== null && _e !== void 0 ? _e : 0,
+            rotate: (_f = options.rotate) !== null && _f !== void 0 ? _f : rotations_1.degrees(0),
+            hidden: options.hidden,
+            page: page.ref
+          });
+          var widgetRef = this.doc.context.register(widget.dict);
+          this.acroField.addWidget(widgetRef);
+          var font = (_g = options.font) !== null && _g !== void 0 ? _g : this.doc.getForm().getDefaultFont();
+          this.updateWidgetAppearance(widget, font);
+          page.node.addAnnot(widgetRef);
+        };
+        PDFTextField2.prototype.needsAppearancesUpdate = function() {
+          var _a;
+          if (this.isDirty())
+            return true;
+          var widgets = this.acroField.getWidgets();
+          for (var idx = 0, len = widgets.length; idx < len; idx++) {
+            var widget = widgets[idx];
+            var hasAppearances = ((_a = widget.getAppearances()) === null || _a === void 0 ? void 0 : _a.normal) instanceof core_1.PDFStream;
+            if (!hasAppearances)
+              return true;
+          }
+          return false;
+        };
+        PDFTextField2.prototype.defaultUpdateAppearances = function(font) {
+          utils_1.assertIs(font, "font", [[PDFFont_1.default, "PDFFont"]]);
+          this.updateAppearances(font);
+        };
+        PDFTextField2.prototype.updateAppearances = function(font, provider) {
+          utils_1.assertIs(font, "font", [[PDFFont_1.default, "PDFFont"]]);
+          utils_1.assertOrUndefined(provider, "provider", [Function]);
+          var widgets = this.acroField.getWidgets();
+          for (var idx = 0, len = widgets.length; idx < len; idx++) {
+            var widget = widgets[idx];
+            this.updateWidgetAppearance(widget, font, provider);
+          }
+          this.markAsClean();
+        };
+        PDFTextField2.prototype.updateWidgetAppearance = function(widget, font, provider) {
+          var apProvider = provider !== null && provider !== void 0 ? provider : appearances_1.defaultTextFieldAppearanceProvider;
+          var appearances = appearances_1.normalizeAppearance(apProvider(this, widget, font));
+          this.updateWidgetAppearanceWithFont(widget, font, appearances);
+        };
+        PDFTextField2.of = function(acroText, ref, doc) {
+          return new PDFTextField2(acroText, ref, doc);
+        };
+        return PDFTextField2;
+      })(PDFField_1.default)
+    );
+    exports2.default = PDFTextField;
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/StandardFonts.js
+var require_StandardFonts = __commonJS({
+  "node_modules/pdf-lib/cjs/api/StandardFonts.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.StandardFonts = void 0;
+    var StandardFonts;
+    (function(StandardFonts2) {
+      StandardFonts2["Courier"] = "Courier";
+      StandardFonts2["CourierBold"] = "Courier-Bold";
+      StandardFonts2["CourierOblique"] = "Courier-Oblique";
+      StandardFonts2["CourierBoldOblique"] = "Courier-BoldOblique";
+      StandardFonts2["Helvetica"] = "Helvetica";
+      StandardFonts2["HelveticaBold"] = "Helvetica-Bold";
+      StandardFonts2["HelveticaOblique"] = "Helvetica-Oblique";
+      StandardFonts2["HelveticaBoldOblique"] = "Helvetica-BoldOblique";
+      StandardFonts2["TimesRoman"] = "Times-Roman";
+      StandardFonts2["TimesRomanBold"] = "Times-Bold";
+      StandardFonts2["TimesRomanItalic"] = "Times-Italic";
+      StandardFonts2["TimesRomanBoldItalic"] = "Times-BoldItalic";
+      StandardFonts2["Symbol"] = "Symbol";
+      StandardFonts2["ZapfDingbats"] = "ZapfDingbats";
+    })(StandardFonts = exports2.StandardFonts || (exports2.StandardFonts = {}));
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/form/PDFForm.js
+var require_PDFForm = __commonJS({
+  "node_modules/pdf-lib/cjs/api/form/PDFForm.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var PDFDocument_1 = tslib_1.__importDefault(require_PDFDocument());
+    var PDFButton_1 = tslib_1.__importDefault(require_PDFButton());
+    var PDFCheckBox_1 = tslib_1.__importDefault(require_PDFCheckBox());
+    var PDFDropdown_1 = tslib_1.__importDefault(require_PDFDropdown());
+    var PDFOptionList_1 = tslib_1.__importDefault(require_PDFOptionList());
+    var PDFRadioGroup_1 = tslib_1.__importDefault(require_PDFRadioGroup());
+    var PDFSignature_1 = tslib_1.__importDefault(require_PDFSignature());
+    var PDFTextField_1 = tslib_1.__importDefault(require_PDFTextField());
+    var errors_1 = require_errors3();
+    var PDFFont_1 = tslib_1.__importDefault(require_PDFFont());
+    var StandardFonts_1 = require_StandardFonts();
+    var operations_1 = require_operations();
+    var operators_1 = require_operators();
+    var core_1 = require_core();
+    var utils_1 = require_utils2();
+    var PDFForm = (
+      /** @class */
+      (function() {
+        function PDFForm2(acroForm, doc) {
+          var _this = this;
+          this.embedDefaultFont = function() {
+            return _this.doc.embedStandardFont(StandardFonts_1.StandardFonts.Helvetica);
+          };
+          utils_1.assertIs(acroForm, "acroForm", [[core_1.PDFAcroForm, "PDFAcroForm"]]);
+          utils_1.assertIs(doc, "doc", [[PDFDocument_1.default, "PDFDocument"]]);
+          this.acroForm = acroForm;
+          this.doc = doc;
+          this.dirtyFields = /* @__PURE__ */ new Set();
+          this.defaultFontCache = utils_1.Cache.populatedBy(this.embedDefaultFont);
+        }
+        PDFForm2.prototype.hasXFA = function() {
+          return this.acroForm.dict.has(core_1.PDFName.of("XFA"));
+        };
+        PDFForm2.prototype.deleteXFA = function() {
+          this.acroForm.dict.delete(core_1.PDFName.of("XFA"));
+        };
+        PDFForm2.prototype.getFields = function() {
+          var allFields = this.acroForm.getAllFields();
+          var fields = [];
+          for (var idx = 0, len = allFields.length; idx < len; idx++) {
+            var _a = allFields[idx], acroField = _a[0], ref = _a[1];
+            var field = convertToPDFField(acroField, ref, this.doc);
+            if (field)
+              fields.push(field);
+          }
+          return fields;
+        };
+        PDFForm2.prototype.getFieldMaybe = function(name) {
+          utils_1.assertIs(name, "name", ["string"]);
+          var fields = this.getFields();
+          for (var idx = 0, len = fields.length; idx < len; idx++) {
+            var field = fields[idx];
+            if (field.getName() === name)
+              return field;
+          }
+          return void 0;
+        };
+        PDFForm2.prototype.getField = function(name) {
+          utils_1.assertIs(name, "name", ["string"]);
+          var field = this.getFieldMaybe(name);
+          if (field)
+            return field;
+          throw new errors_1.NoSuchFieldError(name);
+        };
+        PDFForm2.prototype.getButton = function(name) {
+          utils_1.assertIs(name, "name", ["string"]);
+          var field = this.getField(name);
+          if (field instanceof PDFButton_1.default)
+            return field;
+          throw new errors_1.UnexpectedFieldTypeError(name, PDFButton_1.default, field);
+        };
+        PDFForm2.prototype.getCheckBox = function(name) {
+          utils_1.assertIs(name, "name", ["string"]);
+          var field = this.getField(name);
+          if (field instanceof PDFCheckBox_1.default)
+            return field;
+          throw new errors_1.UnexpectedFieldTypeError(name, PDFCheckBox_1.default, field);
+        };
+        PDFForm2.prototype.getDropdown = function(name) {
+          utils_1.assertIs(name, "name", ["string"]);
+          var field = this.getField(name);
+          if (field instanceof PDFDropdown_1.default)
+            return field;
+          throw new errors_1.UnexpectedFieldTypeError(name, PDFDropdown_1.default, field);
+        };
+        PDFForm2.prototype.getOptionList = function(name) {
+          utils_1.assertIs(name, "name", ["string"]);
+          var field = this.getField(name);
+          if (field instanceof PDFOptionList_1.default)
+            return field;
+          throw new errors_1.UnexpectedFieldTypeError(name, PDFOptionList_1.default, field);
+        };
+        PDFForm2.prototype.getRadioGroup = function(name) {
+          utils_1.assertIs(name, "name", ["string"]);
+          var field = this.getField(name);
+          if (field instanceof PDFRadioGroup_1.default)
+            return field;
+          throw new errors_1.UnexpectedFieldTypeError(name, PDFRadioGroup_1.default, field);
+        };
+        PDFForm2.prototype.getSignature = function(name) {
+          utils_1.assertIs(name, "name", ["string"]);
+          var field = this.getField(name);
+          if (field instanceof PDFSignature_1.default)
+            return field;
+          throw new errors_1.UnexpectedFieldTypeError(name, PDFSignature_1.default, field);
+        };
+        PDFForm2.prototype.getTextField = function(name) {
+          utils_1.assertIs(name, "name", ["string"]);
+          var field = this.getField(name);
+          if (field instanceof PDFTextField_1.default)
+            return field;
+          throw new errors_1.UnexpectedFieldTypeError(name, PDFTextField_1.default, field);
+        };
+        PDFForm2.prototype.createButton = function(name) {
+          utils_1.assertIs(name, "name", ["string"]);
+          var nameParts = splitFieldName(name);
+          var parent = this.findOrCreateNonTerminals(nameParts.nonTerminal);
+          var button = core_1.PDFAcroPushButton.create(this.doc.context);
+          button.setPartialName(nameParts.terminal);
+          addFieldToParent(parent, [button, button.ref], nameParts.terminal);
+          return PDFButton_1.default.of(button, button.ref, this.doc);
+        };
+        PDFForm2.prototype.createCheckBox = function(name) {
+          utils_1.assertIs(name, "name", ["string"]);
+          var nameParts = splitFieldName(name);
+          var parent = this.findOrCreateNonTerminals(nameParts.nonTerminal);
+          var checkBox = core_1.PDFAcroCheckBox.create(this.doc.context);
+          checkBox.setPartialName(nameParts.terminal);
+          addFieldToParent(parent, [checkBox, checkBox.ref], nameParts.terminal);
+          return PDFCheckBox_1.default.of(checkBox, checkBox.ref, this.doc);
+        };
+        PDFForm2.prototype.createDropdown = function(name) {
+          utils_1.assertIs(name, "name", ["string"]);
+          var nameParts = splitFieldName(name);
+          var parent = this.findOrCreateNonTerminals(nameParts.nonTerminal);
+          var comboBox = core_1.PDFAcroComboBox.create(this.doc.context);
+          comboBox.setPartialName(nameParts.terminal);
+          addFieldToParent(parent, [comboBox, comboBox.ref], nameParts.terminal);
+          return PDFDropdown_1.default.of(comboBox, comboBox.ref, this.doc);
+        };
+        PDFForm2.prototype.createOptionList = function(name) {
+          utils_1.assertIs(name, "name", ["string"]);
+          var nameParts = splitFieldName(name);
+          var parent = this.findOrCreateNonTerminals(nameParts.nonTerminal);
+          var listBox = core_1.PDFAcroListBox.create(this.doc.context);
+          listBox.setPartialName(nameParts.terminal);
+          addFieldToParent(parent, [listBox, listBox.ref], nameParts.terminal);
+          return PDFOptionList_1.default.of(listBox, listBox.ref, this.doc);
+        };
+        PDFForm2.prototype.createRadioGroup = function(name) {
+          utils_1.assertIs(name, "name", ["string"]);
+          var nameParts = splitFieldName(name);
+          var parent = this.findOrCreateNonTerminals(nameParts.nonTerminal);
+          var radioButton = core_1.PDFAcroRadioButton.create(this.doc.context);
+          radioButton.setPartialName(nameParts.terminal);
+          addFieldToParent(parent, [radioButton, radioButton.ref], nameParts.terminal);
+          return PDFRadioGroup_1.default.of(radioButton, radioButton.ref, this.doc);
+        };
+        PDFForm2.prototype.createTextField = function(name) {
+          utils_1.assertIs(name, "name", ["string"]);
+          var nameParts = splitFieldName(name);
+          var parent = this.findOrCreateNonTerminals(nameParts.nonTerminal);
+          var text = core_1.PDFAcroText.create(this.doc.context);
+          text.setPartialName(nameParts.terminal);
+          addFieldToParent(parent, [text, text.ref], nameParts.terminal);
+          return PDFTextField_1.default.of(text, text.ref, this.doc);
+        };
+        PDFForm2.prototype.flatten = function(options) {
+          if (options === void 0) {
+            options = { updateFieldAppearances: true };
+          }
+          if (options.updateFieldAppearances) {
+            this.updateFieldAppearances();
+          }
+          var fields = this.getFields();
+          for (var i = 0, lenFields = fields.length; i < lenFields; i++) {
+            var field = fields[i];
+            var widgets = field.acroField.getWidgets();
+            for (var j = 0, lenWidgets = widgets.length; j < lenWidgets; j++) {
+              var widget = widgets[j];
+              var page = this.findWidgetPage(widget);
+              var widgetRef = this.findWidgetAppearanceRef(field, widget);
+              var xObjectKey = page.node.newXObject("FlatWidget", widgetRef);
+              var rectangle = widget.getRectangle();
+              var operators = tslib_1.__spreadArrays([
+                operators_1.pushGraphicsState(),
+                operators_1.translate(rectangle.x, rectangle.y)
+              ], operations_1.rotateInPlace(tslib_1.__assign(tslib_1.__assign({}, rectangle), { rotation: 0 })), [
+                operators_1.drawObject(xObjectKey),
+                operators_1.popGraphicsState()
+              ]).filter(Boolean);
+              page.pushOperators.apply(page, operators);
+            }
+            this.removeField(field);
+          }
+        };
+        PDFForm2.prototype.removeField = function(field) {
+          var widgets = field.acroField.getWidgets();
+          var pages = /* @__PURE__ */ new Set();
+          for (var i = 0, len = widgets.length; i < len; i++) {
+            var widget = widgets[i];
+            var widgetRef = this.findWidgetAppearanceRef(field, widget);
+            var page = this.findWidgetPage(widget);
+            pages.add(page);
+            page.node.removeAnnot(widgetRef);
+          }
+          pages.forEach(function(page2) {
+            return page2.node.removeAnnot(field.ref);
+          });
+          this.acroForm.removeField(field.acroField);
+          var fieldKids = field.acroField.normalizedEntries().Kids;
+          var kidsCount = fieldKids.size();
+          for (var childIndex = 0; childIndex < kidsCount; childIndex++) {
+            var child = fieldKids.get(childIndex);
+            if (child instanceof core_1.PDFRef) {
+              this.doc.context.delete(child);
+            }
+          }
+          this.doc.context.delete(field.ref);
+        };
+        PDFForm2.prototype.updateFieldAppearances = function(font) {
+          utils_1.assertOrUndefined(font, "font", [[PDFFont_1.default, "PDFFont"]]);
+          font = font !== null && font !== void 0 ? font : this.getDefaultFont();
+          var fields = this.getFields();
+          for (var idx = 0, len = fields.length; idx < len; idx++) {
+            var field = fields[idx];
+            if (field.needsAppearancesUpdate()) {
+              field.defaultUpdateAppearances(font);
+            }
+          }
+        };
+        PDFForm2.prototype.markFieldAsDirty = function(fieldRef) {
+          utils_1.assertOrUndefined(fieldRef, "fieldRef", [[core_1.PDFRef, "PDFRef"]]);
+          this.dirtyFields.add(fieldRef);
+        };
+        PDFForm2.prototype.markFieldAsClean = function(fieldRef) {
+          utils_1.assertOrUndefined(fieldRef, "fieldRef", [[core_1.PDFRef, "PDFRef"]]);
+          this.dirtyFields.delete(fieldRef);
+        };
+        PDFForm2.prototype.fieldIsDirty = function(fieldRef) {
+          utils_1.assertOrUndefined(fieldRef, "fieldRef", [[core_1.PDFRef, "PDFRef"]]);
+          return this.dirtyFields.has(fieldRef);
+        };
+        PDFForm2.prototype.getDefaultFont = function() {
+          return this.defaultFontCache.access();
+        };
+        PDFForm2.prototype.findWidgetPage = function(widget) {
+          var pageRef = widget.P();
+          var page = this.doc.getPages().find(function(x) {
+            return x.ref === pageRef;
+          });
+          if (page === void 0) {
+            var widgetRef = this.doc.context.getObjectRef(widget.dict);
+            if (widgetRef === void 0) {
+              throw new Error("Could not find PDFRef for PDFObject");
+            }
+            page = this.doc.findPageForAnnotationRef(widgetRef);
+            if (page === void 0) {
+              throw new Error("Could not find page for PDFRef " + widgetRef);
+            }
+          }
+          return page;
+        };
+        PDFForm2.prototype.findWidgetAppearanceRef = function(field, widget) {
+          var _a;
+          var refOrDict = widget.getNormalAppearance();
+          if (refOrDict instanceof core_1.PDFDict && (field instanceof PDFCheckBox_1.default || field instanceof PDFRadioGroup_1.default)) {
+            var value = field.acroField.getValue();
+            var ref = (_a = refOrDict.get(value)) !== null && _a !== void 0 ? _a : refOrDict.get(core_1.PDFName.of("Off"));
+            if (ref instanceof core_1.PDFRef) {
+              refOrDict = ref;
+            }
+          }
+          if (!(refOrDict instanceof core_1.PDFRef)) {
+            var name_1 = field.getName();
+            throw new Error("Failed to extract appearance ref for: " + name_1);
+          }
+          return refOrDict;
+        };
+        PDFForm2.prototype.findOrCreateNonTerminals = function(partialNames) {
+          var nonTerminal = [
+            this.acroForm
+          ];
+          for (var idx = 0, len = partialNames.length; idx < len; idx++) {
+            var namePart = partialNames[idx];
+            if (!namePart)
+              throw new errors_1.InvalidFieldNamePartError(namePart);
+            var parent_1 = nonTerminal[0], parentRef = nonTerminal[1];
+            var res = this.findNonTerminal(namePart, parent_1);
+            if (res) {
+              nonTerminal = res;
+            } else {
+              var node = core_1.PDFAcroNonTerminal.create(this.doc.context);
+              node.setPartialName(namePart);
+              node.setParent(parentRef);
+              var nodeRef = this.doc.context.register(node.dict);
+              parent_1.addField(nodeRef);
+              nonTerminal = [node, nodeRef];
+            }
+          }
+          return nonTerminal;
+        };
+        PDFForm2.prototype.findNonTerminal = function(partialName, parent) {
+          var fields = parent instanceof core_1.PDFAcroForm ? this.acroForm.getFields() : core_1.createPDFAcroFields(parent.Kids());
+          for (var idx = 0, len = fields.length; idx < len; idx++) {
+            var _a = fields[idx], field = _a[0], ref = _a[1];
+            if (field.getPartialName() === partialName) {
+              if (field instanceof core_1.PDFAcroNonTerminal)
+                return [field, ref];
+              throw new errors_1.FieldAlreadyExistsError(partialName);
+            }
+          }
+          return void 0;
+        };
+        PDFForm2.of = function(acroForm, doc) {
+          return new PDFForm2(acroForm, doc);
+        };
+        return PDFForm2;
+      })()
+    );
+    exports2.default = PDFForm;
+    var convertToPDFField = function(field, ref, doc) {
+      if (field instanceof core_1.PDFAcroPushButton)
+        return PDFButton_1.default.of(field, ref, doc);
+      if (field instanceof core_1.PDFAcroCheckBox)
+        return PDFCheckBox_1.default.of(field, ref, doc);
+      if (field instanceof core_1.PDFAcroComboBox)
+        return PDFDropdown_1.default.of(field, ref, doc);
+      if (field instanceof core_1.PDFAcroListBox)
+        return PDFOptionList_1.default.of(field, ref, doc);
+      if (field instanceof core_1.PDFAcroText)
+        return PDFTextField_1.default.of(field, ref, doc);
+      if (field instanceof core_1.PDFAcroRadioButton) {
+        return PDFRadioGroup_1.default.of(field, ref, doc);
+      }
+      if (field instanceof core_1.PDFAcroSignature) {
+        return PDFSignature_1.default.of(field, ref, doc);
+      }
+      return void 0;
+    };
+    var splitFieldName = function(fullyQualifiedName) {
+      if (fullyQualifiedName.length === 0) {
+        throw new Error("PDF field names must not be empty strings");
+      }
+      var parts = fullyQualifiedName.split(".");
+      for (var idx = 0, len = parts.length; idx < len; idx++) {
+        if (parts[idx] === "") {
+          throw new Error('Periods in PDF field names must be separated by at least one character: "' + fullyQualifiedName + '"');
+        }
+      }
+      if (parts.length === 1)
+        return { nonTerminal: [], terminal: parts[0] };
+      return {
+        nonTerminal: parts.slice(0, parts.length - 1),
+        terminal: parts[parts.length - 1]
+      };
+    };
+    var addFieldToParent = function(_a, _b, partialName) {
+      var parent = _a[0], parentRef = _a[1];
+      var field = _b[0], fieldRef = _b[1];
+      var entries = parent.normalizedEntries();
+      var fields = core_1.createPDFAcroFields("Kids" in entries ? entries.Kids : entries.Fields);
+      for (var idx = 0, len = fields.length; idx < len; idx++) {
+        if (fields[idx][0].getPartialName() === partialName) {
+          throw new errors_1.FieldAlreadyExistsError(partialName);
+        }
+      }
+      parent.addField(fieldRef);
+      field.setParent(parentRef);
+    };
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/sizes.js
+var require_sizes = __commonJS({
+  "node_modules/pdf-lib/cjs/api/sizes.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.PageSizes = void 0;
+    exports2.PageSizes = {
+      "4A0": [4767.87, 6740.79],
+      "2A0": [3370.39, 4767.87],
+      A0: [2383.94, 3370.39],
+      A1: [1683.78, 2383.94],
+      A2: [1190.55, 1683.78],
+      A3: [841.89, 1190.55],
+      A4: [595.28, 841.89],
+      A5: [419.53, 595.28],
+      A6: [297.64, 419.53],
+      A7: [209.76, 297.64],
+      A8: [147.4, 209.76],
+      A9: [104.88, 147.4],
+      A10: [73.7, 104.88],
+      B0: [2834.65, 4008.19],
+      B1: [2004.09, 2834.65],
+      B2: [1417.32, 2004.09],
+      B3: [1000.63, 1417.32],
+      B4: [708.66, 1000.63],
+      B5: [498.9, 708.66],
+      B6: [354.33, 498.9],
+      B7: [249.45, 354.33],
+      B8: [175.75, 249.45],
+      B9: [124.72, 175.75],
+      B10: [87.87, 124.72],
+      C0: [2599.37, 3676.54],
+      C1: [1836.85, 2599.37],
+      C2: [1298.27, 1836.85],
+      C3: [918.43, 1298.27],
+      C4: [649.13, 918.43],
+      C5: [459.21, 649.13],
+      C6: [323.15, 459.21],
+      C7: [229.61, 323.15],
+      C8: [161.57, 229.61],
+      C9: [113.39, 161.57],
+      C10: [79.37, 113.39],
+      RA0: [2437.8, 3458.27],
+      RA1: [1729.13, 2437.8],
+      RA2: [1218.9, 1729.13],
+      RA3: [864.57, 1218.9],
+      RA4: [609.45, 864.57],
+      SRA0: [2551.18, 3628.35],
+      SRA1: [1814.17, 2551.18],
+      SRA2: [1275.59, 1814.17],
+      SRA3: [907.09, 1275.59],
+      SRA4: [637.8, 907.09],
+      Executive: [521.86, 756],
+      Folio: [612, 936],
+      Legal: [612, 1008],
+      Letter: [612, 792],
+      Tabloid: [792, 1224]
+    };
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/PDFDocumentOptions.js
+var require_PDFDocumentOptions = __commonJS({
+  "node_modules/pdf-lib/cjs/api/PDFDocumentOptions.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.ParseSpeeds = void 0;
+    var ParseSpeeds;
+    (function(ParseSpeeds2) {
+      ParseSpeeds2[ParseSpeeds2["Fastest"] = Infinity] = "Fastest";
+      ParseSpeeds2[ParseSpeeds2["Fast"] = 1500] = "Fast";
+      ParseSpeeds2[ParseSpeeds2["Medium"] = 500] = "Medium";
+      ParseSpeeds2[ParseSpeeds2["Slow"] = 100] = "Slow";
+    })(ParseSpeeds = exports2.ParseSpeeds || (exports2.ParseSpeeds = {}));
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/PDFEmbeddedFile.js
+var require_PDFEmbeddedFile = __commonJS({
+  "node_modules/pdf-lib/cjs/api/PDFEmbeddedFile.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var core_1 = require_core();
+    var PDFEmbeddedFile = (
+      /** @class */
+      (function() {
+        function PDFEmbeddedFile2(ref, doc, embedder) {
+          this.alreadyEmbedded = false;
+          this.ref = ref;
+          this.doc = doc;
+          this.embedder = embedder;
+        }
+        PDFEmbeddedFile2.prototype.embed = function() {
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            var ref, Names, EmbeddedFiles, EFNames, AF;
+            return tslib_1.__generator(this, function(_a) {
+              switch (_a.label) {
+                case 0:
+                  if (!!this.alreadyEmbedded) return [3, 2];
+                  return [4, this.embedder.embedIntoContext(this.doc.context, this.ref)];
+                case 1:
+                  ref = _a.sent();
+                  if (!this.doc.catalog.has(core_1.PDFName.of("Names"))) {
+                    this.doc.catalog.set(core_1.PDFName.of("Names"), this.doc.context.obj({}));
+                  }
+                  Names = this.doc.catalog.lookup(core_1.PDFName.of("Names"), core_1.PDFDict);
+                  if (!Names.has(core_1.PDFName.of("EmbeddedFiles"))) {
+                    Names.set(core_1.PDFName.of("EmbeddedFiles"), this.doc.context.obj({}));
+                  }
+                  EmbeddedFiles = Names.lookup(core_1.PDFName.of("EmbeddedFiles"), core_1.PDFDict);
+                  if (!EmbeddedFiles.has(core_1.PDFName.of("Names"))) {
+                    EmbeddedFiles.set(core_1.PDFName.of("Names"), this.doc.context.obj([]));
+                  }
+                  EFNames = EmbeddedFiles.lookup(core_1.PDFName.of("Names"), core_1.PDFArray);
+                  EFNames.push(core_1.PDFHexString.fromText(this.embedder.fileName));
+                  EFNames.push(ref);
+                  if (!this.doc.catalog.has(core_1.PDFName.of("AF"))) {
+                    this.doc.catalog.set(core_1.PDFName.of("AF"), this.doc.context.obj([]));
+                  }
+                  AF = this.doc.catalog.lookup(core_1.PDFName.of("AF"), core_1.PDFArray);
+                  AF.push(ref);
+                  this.alreadyEmbedded = true;
+                  _a.label = 2;
+                case 2:
+                  return [
+                    2
+                    /*return*/
+                  ];
+              }
+            });
+          });
+        };
+        PDFEmbeddedFile2.of = function(ref, doc, embedder) {
+          return new PDFEmbeddedFile2(ref, doc, embedder);
+        };
+        return PDFEmbeddedFile2;
+      })()
+    );
+    exports2.default = PDFEmbeddedFile;
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/PDFJavaScript.js
+var require_PDFJavaScript = __commonJS({
+  "node_modules/pdf-lib/cjs/api/PDFJavaScript.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var core_1 = require_core();
+    var PDFJavaScript = (
+      /** @class */
+      (function() {
+        function PDFJavaScript2(ref, doc, embedder) {
+          this.alreadyEmbedded = false;
+          this.ref = ref;
+          this.doc = doc;
+          this.embedder = embedder;
+        }
+        PDFJavaScript2.prototype.embed = function() {
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            var _a, catalog, context, ref, Names, Javascript, JSNames;
+            return tslib_1.__generator(this, function(_b) {
+              switch (_b.label) {
+                case 0:
+                  if (!!this.alreadyEmbedded) return [3, 2];
+                  _a = this.doc, catalog = _a.catalog, context = _a.context;
+                  return [4, this.embedder.embedIntoContext(this.doc.context, this.ref)];
+                case 1:
+                  ref = _b.sent();
+                  if (!catalog.has(core_1.PDFName.of("Names"))) {
+                    catalog.set(core_1.PDFName.of("Names"), context.obj({}));
+                  }
+                  Names = catalog.lookup(core_1.PDFName.of("Names"), core_1.PDFDict);
+                  if (!Names.has(core_1.PDFName.of("JavaScript"))) {
+                    Names.set(core_1.PDFName.of("JavaScript"), context.obj({}));
+                  }
+                  Javascript = Names.lookup(core_1.PDFName.of("JavaScript"), core_1.PDFDict);
+                  if (!Javascript.has(core_1.PDFName.of("Names"))) {
+                    Javascript.set(core_1.PDFName.of("Names"), context.obj([]));
+                  }
+                  JSNames = Javascript.lookup(core_1.PDFName.of("Names"), core_1.PDFArray);
+                  JSNames.push(core_1.PDFHexString.fromText(this.embedder.scriptName));
+                  JSNames.push(ref);
+                  this.alreadyEmbedded = true;
+                  _b.label = 2;
+                case 2:
+                  return [
+                    2
+                    /*return*/
+                  ];
+              }
+            });
+          });
+        };
+        PDFJavaScript2.of = function(ref, doc, embedder) {
+          return new PDFJavaScript2(ref, doc, embedder);
+        };
+        return PDFJavaScript2;
+      })()
+    );
+    exports2.default = PDFJavaScript;
+  }
+});
+
+// node_modules/pdf-lib/cjs/core/embedders/JavaScriptEmbedder.js
+var require_JavaScriptEmbedder = __commonJS({
+  "node_modules/pdf-lib/cjs/core/embedders/JavaScriptEmbedder.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var PDFHexString_1 = tslib_1.__importDefault(require_PDFHexString());
+    var JavaScriptEmbedder = (
+      /** @class */
+      (function() {
+        function JavaScriptEmbedder2(script, scriptName) {
+          this.script = script;
+          this.scriptName = scriptName;
+        }
+        JavaScriptEmbedder2.for = function(script, scriptName) {
+          return new JavaScriptEmbedder2(script, scriptName);
+        };
+        JavaScriptEmbedder2.prototype.embedIntoContext = function(context, ref) {
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            var jsActionDict;
+            return tslib_1.__generator(this, function(_a) {
+              jsActionDict = context.obj({
+                Type: "Action",
+                S: "JavaScript",
+                JS: PDFHexString_1.default.fromText(this.script)
+              });
+              if (ref) {
+                context.assign(ref, jsActionDict);
+                return [2, ref];
+              } else {
+                return [2, context.register(jsActionDict)];
+              }
+              return [
+                2
+                /*return*/
+              ];
+            });
+          });
+        };
+        return JavaScriptEmbedder2;
+      })()
+    );
+    exports2.default = JavaScriptEmbedder;
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/PDFDocument.js
+var require_PDFDocument = __commonJS({
+  "node_modules/pdf-lib/cjs/api/PDFDocument.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var errors_1 = require_errors3();
+    var PDFEmbeddedPage_1 = tslib_1.__importDefault(require_PDFEmbeddedPage());
+    var PDFFont_1 = tslib_1.__importDefault(require_PDFFont());
+    var PDFImage_1 = tslib_1.__importDefault(require_PDFImage());
+    var PDFPage_1 = tslib_1.__importDefault(require_PDFPage());
+    var PDFForm_1 = tslib_1.__importDefault(require_PDFForm());
+    var sizes_1 = require_sizes();
+    var core_1 = require_core();
+    var PDFDocumentOptions_1 = require_PDFDocumentOptions();
+    var utils_1 = require_utils2();
+    var FileEmbedder_1 = tslib_1.__importStar(require_FileEmbedder());
+    var PDFEmbeddedFile_1 = tslib_1.__importDefault(require_PDFEmbeddedFile());
+    var PDFJavaScript_1 = tslib_1.__importDefault(require_PDFJavaScript());
+    var JavaScriptEmbedder_1 = tslib_1.__importDefault(require_JavaScriptEmbedder());
+    var PDFDocument = (
+      /** @class */
+      (function() {
+        function PDFDocument2(context, ignoreEncryption, updateMetadata) {
+          var _this = this;
+          this.defaultWordBreaks = [" "];
+          this.computePages = function() {
+            var pages = [];
+            _this.catalog.Pages().traverse(function(node, ref) {
+              if (node instanceof core_1.PDFPageLeaf) {
+                var page = _this.pageMap.get(node);
+                if (!page) {
+                  page = PDFPage_1.default.of(node, ref, _this);
+                  _this.pageMap.set(node, page);
+                }
+                pages.push(page);
+              }
+            });
+            return pages;
+          };
+          this.getOrCreateForm = function() {
+            var acroForm = _this.catalog.getOrCreateAcroForm();
+            return PDFForm_1.default.of(acroForm, _this);
+          };
+          utils_1.assertIs(context, "context", [[core_1.PDFContext, "PDFContext"]]);
+          utils_1.assertIs(ignoreEncryption, "ignoreEncryption", ["boolean"]);
+          this.context = context;
+          this.catalog = context.lookup(context.trailerInfo.Root);
+          this.isEncrypted = !!context.lookup(context.trailerInfo.Encrypt);
+          this.pageCache = utils_1.Cache.populatedBy(this.computePages);
+          this.pageMap = /* @__PURE__ */ new Map();
+          this.formCache = utils_1.Cache.populatedBy(this.getOrCreateForm);
+          this.fonts = [];
+          this.images = [];
+          this.embeddedPages = [];
+          this.embeddedFiles = [];
+          this.javaScripts = [];
+          if (!ignoreEncryption && this.isEncrypted)
+            throw new errors_1.EncryptedPDFError();
+          if (updateMetadata)
+            this.updateInfoDict();
+        }
+        PDFDocument2.load = function(pdf, options) {
+          if (options === void 0) {
+            options = {};
+          }
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            var _a, ignoreEncryption, _b, parseSpeed, _c, throwOnInvalidObject, _d, updateMetadata, _e, capNumbers, bytes, context;
+            return tslib_1.__generator(this, function(_f) {
+              switch (_f.label) {
+                case 0:
+                  _a = options.ignoreEncryption, ignoreEncryption = _a === void 0 ? false : _a, _b = options.parseSpeed, parseSpeed = _b === void 0 ? PDFDocumentOptions_1.ParseSpeeds.Slow : _b, _c = options.throwOnInvalidObject, throwOnInvalidObject = _c === void 0 ? false : _c, _d = options.updateMetadata, updateMetadata = _d === void 0 ? true : _d, _e = options.capNumbers, capNumbers = _e === void 0 ? false : _e;
+                  utils_1.assertIs(pdf, "pdf", ["string", Uint8Array, ArrayBuffer]);
+                  utils_1.assertIs(ignoreEncryption, "ignoreEncryption", ["boolean"]);
+                  utils_1.assertIs(parseSpeed, "parseSpeed", ["number"]);
+                  utils_1.assertIs(throwOnInvalidObject, "throwOnInvalidObject", ["boolean"]);
+                  bytes = utils_1.toUint8Array(pdf);
+                  return [4, core_1.PDFParser.forBytesWithOptions(bytes, parseSpeed, throwOnInvalidObject, capNumbers).parseDocument()];
+                case 1:
+                  context = _f.sent();
+                  return [2, new PDFDocument2(context, ignoreEncryption, updateMetadata)];
+              }
+            });
+          });
+        };
+        PDFDocument2.create = function(options) {
+          if (options === void 0) {
+            options = {};
+          }
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            var _a, updateMetadata, context, pageTree, pageTreeRef, catalog;
+            return tslib_1.__generator(this, function(_b) {
+              _a = options.updateMetadata, updateMetadata = _a === void 0 ? true : _a;
+              context = core_1.PDFContext.create();
+              pageTree = core_1.PDFPageTree.withContext(context);
+              pageTreeRef = context.register(pageTree);
+              catalog = core_1.PDFCatalog.withContextAndPages(context, pageTreeRef);
+              context.trailerInfo.Root = context.register(catalog);
+              return [2, new PDFDocument2(context, false, updateMetadata)];
+            });
+          });
+        };
+        PDFDocument2.prototype.registerFontkit = function(fontkit) {
+          this.fontkit = fontkit;
+        };
+        PDFDocument2.prototype.getForm = function() {
+          var form = this.formCache.access();
+          if (form.hasXFA()) {
+            console.warn("Removing XFA form data as pdf-lib does not support reading or writing XFA");
+            form.deleteXFA();
+          }
+          return form;
+        };
+        PDFDocument2.prototype.getTitle = function() {
+          var title = this.getInfoDict().lookup(core_1.PDFName.Title);
+          if (!title)
+            return void 0;
+          assertIsLiteralOrHexString(title);
+          return title.decodeText();
+        };
+        PDFDocument2.prototype.getAuthor = function() {
+          var author = this.getInfoDict().lookup(core_1.PDFName.Author);
+          if (!author)
+            return void 0;
+          assertIsLiteralOrHexString(author);
+          return author.decodeText();
+        };
+        PDFDocument2.prototype.getSubject = function() {
+          var subject = this.getInfoDict().lookup(core_1.PDFName.Subject);
+          if (!subject)
+            return void 0;
+          assertIsLiteralOrHexString(subject);
+          return subject.decodeText();
+        };
+        PDFDocument2.prototype.getKeywords = function() {
+          var keywords = this.getInfoDict().lookup(core_1.PDFName.Keywords);
+          if (!keywords)
+            return void 0;
+          assertIsLiteralOrHexString(keywords);
+          return keywords.decodeText();
+        };
+        PDFDocument2.prototype.getCreator = function() {
+          var creator = this.getInfoDict().lookup(core_1.PDFName.Creator);
+          if (!creator)
+            return void 0;
+          assertIsLiteralOrHexString(creator);
+          return creator.decodeText();
+        };
+        PDFDocument2.prototype.getProducer = function() {
+          var producer = this.getInfoDict().lookup(core_1.PDFName.Producer);
+          if (!producer)
+            return void 0;
+          assertIsLiteralOrHexString(producer);
+          return producer.decodeText();
+        };
+        PDFDocument2.prototype.getCreationDate = function() {
+          var creationDate = this.getInfoDict().lookup(core_1.PDFName.CreationDate);
+          if (!creationDate)
+            return void 0;
+          assertIsLiteralOrHexString(creationDate);
+          return creationDate.decodeDate();
+        };
+        PDFDocument2.prototype.getModificationDate = function() {
+          var modificationDate = this.getInfoDict().lookup(core_1.PDFName.ModDate);
+          if (!modificationDate)
+            return void 0;
+          assertIsLiteralOrHexString(modificationDate);
+          return modificationDate.decodeDate();
+        };
+        PDFDocument2.prototype.setTitle = function(title, options) {
+          utils_1.assertIs(title, "title", ["string"]);
+          var key = core_1.PDFName.of("Title");
+          this.getInfoDict().set(key, core_1.PDFHexString.fromText(title));
+          if (options === null || options === void 0 ? void 0 : options.showInWindowTitleBar) {
+            var prefs = this.catalog.getOrCreateViewerPreferences();
+            prefs.setDisplayDocTitle(true);
+          }
+        };
+        PDFDocument2.prototype.setAuthor = function(author) {
+          utils_1.assertIs(author, "author", ["string"]);
+          var key = core_1.PDFName.of("Author");
+          this.getInfoDict().set(key, core_1.PDFHexString.fromText(author));
+        };
+        PDFDocument2.prototype.setSubject = function(subject) {
+          utils_1.assertIs(subject, "author", ["string"]);
+          var key = core_1.PDFName.of("Subject");
+          this.getInfoDict().set(key, core_1.PDFHexString.fromText(subject));
+        };
+        PDFDocument2.prototype.setKeywords = function(keywords) {
+          utils_1.assertIs(keywords, "keywords", [Array]);
+          var key = core_1.PDFName.of("Keywords");
+          this.getInfoDict().set(key, core_1.PDFHexString.fromText(keywords.join(" ")));
+        };
+        PDFDocument2.prototype.setCreator = function(creator) {
+          utils_1.assertIs(creator, "creator", ["string"]);
+          var key = core_1.PDFName.of("Creator");
+          this.getInfoDict().set(key, core_1.PDFHexString.fromText(creator));
+        };
+        PDFDocument2.prototype.setProducer = function(producer) {
+          utils_1.assertIs(producer, "creator", ["string"]);
+          var key = core_1.PDFName.of("Producer");
+          this.getInfoDict().set(key, core_1.PDFHexString.fromText(producer));
+        };
+        PDFDocument2.prototype.setLanguage = function(language) {
+          utils_1.assertIs(language, "language", ["string"]);
+          var key = core_1.PDFName.of("Lang");
+          this.catalog.set(key, core_1.PDFString.of(language));
+        };
+        PDFDocument2.prototype.setCreationDate = function(creationDate) {
+          utils_1.assertIs(creationDate, "creationDate", [[Date, "Date"]]);
+          var key = core_1.PDFName.of("CreationDate");
+          this.getInfoDict().set(key, core_1.PDFString.fromDate(creationDate));
+        };
+        PDFDocument2.prototype.setModificationDate = function(modificationDate) {
+          utils_1.assertIs(modificationDate, "modificationDate", [[Date, "Date"]]);
+          var key = core_1.PDFName.of("ModDate");
+          this.getInfoDict().set(key, core_1.PDFString.fromDate(modificationDate));
+        };
+        PDFDocument2.prototype.getPageCount = function() {
+          if (this.pageCount === void 0)
+            this.pageCount = this.getPages().length;
+          return this.pageCount;
+        };
+        PDFDocument2.prototype.getPages = function() {
+          return this.pageCache.access();
+        };
+        PDFDocument2.prototype.getPage = function(index) {
+          var pages = this.getPages();
+          utils_1.assertRange(index, "index", 0, pages.length - 1);
+          return pages[index];
+        };
+        PDFDocument2.prototype.getPageIndices = function() {
+          return utils_1.range(0, this.getPageCount());
+        };
+        PDFDocument2.prototype.removePage = function(index) {
+          var pageCount = this.getPageCount();
+          if (this.pageCount === 0)
+            throw new errors_1.RemovePageFromEmptyDocumentError();
+          utils_1.assertRange(index, "index", 0, pageCount - 1);
+          this.catalog.removeLeafNode(index);
+          this.pageCount = pageCount - 1;
+        };
+        PDFDocument2.prototype.addPage = function(page) {
+          utils_1.assertIs(page, "page", ["undefined", [PDFPage_1.default, "PDFPage"], Array]);
+          return this.insertPage(this.getPageCount(), page);
+        };
+        PDFDocument2.prototype.insertPage = function(index, page) {
+          var pageCount = this.getPageCount();
+          utils_1.assertRange(index, "index", 0, pageCount);
+          utils_1.assertIs(page, "page", ["undefined", [PDFPage_1.default, "PDFPage"], Array]);
+          if (!page || Array.isArray(page)) {
+            var dims = Array.isArray(page) ? page : sizes_1.PageSizes.A4;
+            page = PDFPage_1.default.create(this);
+            page.setSize.apply(page, dims);
+          } else if (page.doc !== this) {
+            throw new errors_1.ForeignPageError();
+          }
+          var parentRef = this.catalog.insertLeafNode(page.ref, index);
+          page.node.setParent(parentRef);
+          this.pageMap.set(page.node, page);
+          this.pageCache.invalidate();
+          this.pageCount = pageCount + 1;
+          return page;
+        };
+        PDFDocument2.prototype.copyPages = function(srcDoc, indices) {
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            var copier, srcPages, copiedPages, idx, len, srcPage, copiedPage, ref;
+            return tslib_1.__generator(this, function(_a) {
+              switch (_a.label) {
+                case 0:
+                  utils_1.assertIs(srcDoc, "srcDoc", [[PDFDocument2, "PDFDocument"]]);
+                  utils_1.assertIs(indices, "indices", [Array]);
+                  return [4, srcDoc.flush()];
+                case 1:
+                  _a.sent();
+                  copier = core_1.PDFObjectCopier.for(srcDoc.context, this.context);
+                  srcPages = srcDoc.getPages();
+                  copiedPages = new Array(indices.length);
+                  for (idx = 0, len = indices.length; idx < len; idx++) {
+                    srcPage = srcPages[indices[idx]];
+                    copiedPage = copier.copy(srcPage.node);
+                    ref = this.context.register(copiedPage);
+                    copiedPages[idx] = PDFPage_1.default.of(copiedPage, ref, this);
+                  }
+                  return [2, copiedPages];
+              }
+            });
+          });
+        };
+        PDFDocument2.prototype.copy = function() {
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            var pdfCopy, contentPages, idx, len;
+            return tslib_1.__generator(this, function(_a) {
+              switch (_a.label) {
+                case 0:
+                  return [4, PDFDocument2.create()];
+                case 1:
+                  pdfCopy = _a.sent();
+                  return [4, pdfCopy.copyPages(this, this.getPageIndices())];
+                case 2:
+                  contentPages = _a.sent();
+                  for (idx = 0, len = contentPages.length; idx < len; idx++) {
+                    pdfCopy.addPage(contentPages[idx]);
+                  }
+                  if (this.getAuthor() !== void 0) {
+                    pdfCopy.setAuthor(this.getAuthor());
+                  }
+                  if (this.getCreationDate() !== void 0) {
+                    pdfCopy.setCreationDate(this.getCreationDate());
+                  }
+                  if (this.getCreator() !== void 0) {
+                    pdfCopy.setCreator(this.getCreator());
+                  }
+                  if (this.getModificationDate() !== void 0) {
+                    pdfCopy.setModificationDate(this.getModificationDate());
+                  }
+                  if (this.getProducer() !== void 0) {
+                    pdfCopy.setProducer(this.getProducer());
+                  }
+                  if (this.getSubject() !== void 0) {
+                    pdfCopy.setSubject(this.getSubject());
+                  }
+                  if (this.getTitle() !== void 0) {
+                    pdfCopy.setTitle(this.getTitle());
+                  }
+                  pdfCopy.defaultWordBreaks = this.defaultWordBreaks;
+                  return [2, pdfCopy];
+              }
+            });
+          });
+        };
+        PDFDocument2.prototype.addJavaScript = function(name, script) {
+          utils_1.assertIs(name, "name", ["string"]);
+          utils_1.assertIs(script, "script", ["string"]);
+          var embedder = JavaScriptEmbedder_1.default.for(script, name);
+          var ref = this.context.nextRef();
+          var javaScript = PDFJavaScript_1.default.of(ref, this, embedder);
+          this.javaScripts.push(javaScript);
+        };
+        PDFDocument2.prototype.attach = function(attachment, name, options) {
+          if (options === void 0) {
+            options = {};
+          }
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            var bytes, embedder, ref, embeddedFile;
+            return tslib_1.__generator(this, function(_a) {
+              utils_1.assertIs(attachment, "attachment", ["string", Uint8Array, ArrayBuffer]);
+              utils_1.assertIs(name, "name", ["string"]);
+              utils_1.assertOrUndefined(options.mimeType, "mimeType", ["string"]);
+              utils_1.assertOrUndefined(options.description, "description", ["string"]);
+              utils_1.assertOrUndefined(options.creationDate, "options.creationDate", [Date]);
+              utils_1.assertOrUndefined(options.modificationDate, "options.modificationDate", [
+                Date
+              ]);
+              utils_1.assertIsOneOfOrUndefined(options.afRelationship, "options.afRelationship", FileEmbedder_1.AFRelationship);
+              bytes = utils_1.toUint8Array(attachment);
+              embedder = FileEmbedder_1.default.for(bytes, name, options);
+              ref = this.context.nextRef();
+              embeddedFile = PDFEmbeddedFile_1.default.of(ref, this, embedder);
+              this.embeddedFiles.push(embeddedFile);
+              return [
+                2
+                /*return*/
+              ];
+            });
+          });
+        };
+        PDFDocument2.prototype.embedFont = function(font, options) {
+          if (options === void 0) {
+            options = {};
+          }
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            var _a, subset, customName, features, embedder, bytes, fontkit, _b, ref, pdfFont;
+            return tslib_1.__generator(this, function(_c) {
+              switch (_c.label) {
+                case 0:
+                  _a = options.subset, subset = _a === void 0 ? false : _a, customName = options.customName, features = options.features;
+                  utils_1.assertIs(font, "font", ["string", Uint8Array, ArrayBuffer]);
+                  utils_1.assertIs(subset, "subset", ["boolean"]);
+                  if (!utils_1.isStandardFont(font)) return [3, 1];
+                  embedder = core_1.StandardFontEmbedder.for(font, customName);
+                  return [3, 7];
+                case 1:
+                  if (!utils_1.canBeConvertedToUint8Array(font)) return [3, 6];
+                  bytes = utils_1.toUint8Array(font);
+                  fontkit = this.assertFontkit();
+                  if (!subset) return [3, 3];
+                  return [4, core_1.CustomFontSubsetEmbedder.for(fontkit, bytes, customName, features)];
+                case 2:
+                  _b = _c.sent();
+                  return [3, 5];
+                case 3:
+                  return [4, core_1.CustomFontEmbedder.for(fontkit, bytes, customName, features)];
+                case 4:
+                  _b = _c.sent();
+                  _c.label = 5;
+                case 5:
+                  embedder = _b;
+                  return [3, 7];
+                case 6:
+                  throw new TypeError("`font` must be one of `StandardFonts | string | Uint8Array | ArrayBuffer`");
+                case 7:
+                  ref = this.context.nextRef();
+                  pdfFont = PDFFont_1.default.of(ref, this, embedder);
+                  this.fonts.push(pdfFont);
+                  return [2, pdfFont];
+              }
+            });
+          });
+        };
+        PDFDocument2.prototype.embedStandardFont = function(font, customName) {
+          utils_1.assertIs(font, "font", ["string"]);
+          if (!utils_1.isStandardFont(font)) {
+            throw new TypeError("`font` must be one of type `StandardFonts`");
+          }
+          var embedder = core_1.StandardFontEmbedder.for(font, customName);
+          var ref = this.context.nextRef();
+          var pdfFont = PDFFont_1.default.of(ref, this, embedder);
+          this.fonts.push(pdfFont);
+          return pdfFont;
+        };
+        PDFDocument2.prototype.embedJpg = function(jpg) {
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            var bytes, embedder, ref, pdfImage;
+            return tslib_1.__generator(this, function(_a) {
+              switch (_a.label) {
+                case 0:
+                  utils_1.assertIs(jpg, "jpg", ["string", Uint8Array, ArrayBuffer]);
+                  bytes = utils_1.toUint8Array(jpg);
+                  return [4, core_1.JpegEmbedder.for(bytes)];
+                case 1:
+                  embedder = _a.sent();
+                  ref = this.context.nextRef();
+                  pdfImage = PDFImage_1.default.of(ref, this, embedder);
+                  this.images.push(pdfImage);
+                  return [2, pdfImage];
+              }
+            });
+          });
+        };
+        PDFDocument2.prototype.embedPng = function(png) {
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            var bytes, embedder, ref, pdfImage;
+            return tslib_1.__generator(this, function(_a) {
+              switch (_a.label) {
+                case 0:
+                  utils_1.assertIs(png, "png", ["string", Uint8Array, ArrayBuffer]);
+                  bytes = utils_1.toUint8Array(png);
+                  return [4, core_1.PngEmbedder.for(bytes)];
+                case 1:
+                  embedder = _a.sent();
+                  ref = this.context.nextRef();
+                  pdfImage = PDFImage_1.default.of(ref, this, embedder);
+                  this.images.push(pdfImage);
+                  return [2, pdfImage];
+              }
+            });
+          });
+        };
+        PDFDocument2.prototype.embedPdf = function(pdf, indices) {
+          if (indices === void 0) {
+            indices = [0];
+          }
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            var srcDoc, _a, srcPages;
+            return tslib_1.__generator(this, function(_b) {
+              switch (_b.label) {
+                case 0:
+                  utils_1.assertIs(pdf, "pdf", [
+                    "string",
+                    Uint8Array,
+                    ArrayBuffer,
+                    [PDFDocument2, "PDFDocument"]
+                  ]);
+                  utils_1.assertIs(indices, "indices", [Array]);
+                  if (!(pdf instanceof PDFDocument2)) return [3, 1];
+                  _a = pdf;
+                  return [3, 3];
+                case 1:
+                  return [4, PDFDocument2.load(pdf)];
+                case 2:
+                  _a = _b.sent();
+                  _b.label = 3;
+                case 3:
+                  srcDoc = _a;
+                  srcPages = utils_1.pluckIndices(srcDoc.getPages(), indices);
+                  return [2, this.embedPages(srcPages)];
+              }
+            });
+          });
+        };
+        PDFDocument2.prototype.embedPage = function(page, boundingBox, transformationMatrix) {
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            var embeddedPage;
+            return tslib_1.__generator(this, function(_a) {
+              switch (_a.label) {
+                case 0:
+                  utils_1.assertIs(page, "page", [[PDFPage_1.default, "PDFPage"]]);
+                  return [4, this.embedPages([page], [boundingBox], [transformationMatrix])];
+                case 1:
+                  embeddedPage = _a.sent()[0];
+                  return [2, embeddedPage];
+              }
+            });
+          });
+        };
+        PDFDocument2.prototype.embedPages = function(pages, boundingBoxes, transformationMatrices) {
+          if (boundingBoxes === void 0) {
+            boundingBoxes = [];
+          }
+          if (transformationMatrices === void 0) {
+            transformationMatrices = [];
+          }
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            var idx, len, currPage, nextPage, context, maybeCopyPage, embeddedPages, idx, len, page, box, matrix, embedder, ref;
+            var _a;
+            return tslib_1.__generator(this, function(_b) {
+              switch (_b.label) {
+                case 0:
+                  if (pages.length === 0)
+                    return [2, []];
+                  for (idx = 0, len = pages.length - 1; idx < len; idx++) {
+                    currPage = pages[idx];
+                    nextPage = pages[idx + 1];
+                    if (currPage.node.context !== nextPage.node.context) {
+                      throw new core_1.PageEmbeddingMismatchedContextError();
+                    }
+                  }
+                  context = pages[0].node.context;
+                  maybeCopyPage = context === this.context ? function(p) {
+                    return p;
+                  } : core_1.PDFObjectCopier.for(context, this.context).copy;
+                  embeddedPages = new Array(pages.length);
+                  idx = 0, len = pages.length;
+                  _b.label = 1;
+                case 1:
+                  if (!(idx < len)) return [3, 4];
+                  page = maybeCopyPage(pages[idx].node);
+                  box = boundingBoxes[idx];
+                  matrix = transformationMatrices[idx];
+                  return [4, core_1.PDFPageEmbedder.for(page, box, matrix)];
+                case 2:
+                  embedder = _b.sent();
+                  ref = this.context.nextRef();
+                  embeddedPages[idx] = PDFEmbeddedPage_1.default.of(ref, this, embedder);
+                  _b.label = 3;
+                case 3:
+                  idx++;
+                  return [3, 1];
+                case 4:
+                  (_a = this.embeddedPages).push.apply(_a, embeddedPages);
+                  return [2, embeddedPages];
+              }
+            });
+          });
+        };
+        PDFDocument2.prototype.flush = function() {
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            return tslib_1.__generator(this, function(_a) {
+              switch (_a.label) {
+                case 0:
+                  return [4, this.embedAll(this.fonts)];
+                case 1:
+                  _a.sent();
+                  return [4, this.embedAll(this.images)];
+                case 2:
+                  _a.sent();
+                  return [4, this.embedAll(this.embeddedPages)];
+                case 3:
+                  _a.sent();
+                  return [4, this.embedAll(this.embeddedFiles)];
+                case 4:
+                  _a.sent();
+                  return [4, this.embedAll(this.javaScripts)];
+                case 5:
+                  _a.sent();
+                  return [
+                    2
+                    /*return*/
+                  ];
+              }
+            });
+          });
+        };
+        PDFDocument2.prototype.save = function(options) {
+          if (options === void 0) {
+            options = {};
+          }
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            var _a, useObjectStreams, _b, addDefaultPage, _c, objectsPerTick, _d, updateFieldAppearances, form, Writer;
+            return tslib_1.__generator(this, function(_e) {
+              switch (_e.label) {
+                case 0:
+                  _a = options.useObjectStreams, useObjectStreams = _a === void 0 ? true : _a, _b = options.addDefaultPage, addDefaultPage = _b === void 0 ? true : _b, _c = options.objectsPerTick, objectsPerTick = _c === void 0 ? 50 : _c, _d = options.updateFieldAppearances, updateFieldAppearances = _d === void 0 ? true : _d;
+                  utils_1.assertIs(useObjectStreams, "useObjectStreams", ["boolean"]);
+                  utils_1.assertIs(addDefaultPage, "addDefaultPage", ["boolean"]);
+                  utils_1.assertIs(objectsPerTick, "objectsPerTick", ["number"]);
+                  utils_1.assertIs(updateFieldAppearances, "updateFieldAppearances", ["boolean"]);
+                  if (addDefaultPage && this.getPageCount() === 0)
+                    this.addPage();
+                  if (updateFieldAppearances) {
+                    form = this.formCache.getValue();
+                    if (form)
+                      form.updateFieldAppearances();
+                  }
+                  return [4, this.flush()];
+                case 1:
+                  _e.sent();
+                  Writer = useObjectStreams ? core_1.PDFStreamWriter : core_1.PDFWriter;
+                  return [2, Writer.forContext(this.context, objectsPerTick).serializeToBuffer()];
+              }
+            });
+          });
+        };
+        PDFDocument2.prototype.saveAsBase64 = function(options) {
+          if (options === void 0) {
+            options = {};
+          }
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            var _a, dataUri, otherOptions, bytes, base64;
+            return tslib_1.__generator(this, function(_b) {
+              switch (_b.label) {
+                case 0:
+                  _a = options.dataUri, dataUri = _a === void 0 ? false : _a, otherOptions = tslib_1.__rest(options, ["dataUri"]);
+                  utils_1.assertIs(dataUri, "dataUri", ["boolean"]);
+                  return [4, this.save(otherOptions)];
+                case 1:
+                  bytes = _b.sent();
+                  base64 = utils_1.encodeToBase64(bytes);
+                  return [2, dataUri ? "data:application/pdf;base64," + base64 : base64];
+              }
+            });
+          });
+        };
+        PDFDocument2.prototype.findPageForAnnotationRef = function(ref) {
+          var pages = this.getPages();
+          for (var idx = 0, len = pages.length; idx < len; idx++) {
+            var page = pages[idx];
+            var annotations = page.node.Annots();
+            if ((annotations === null || annotations === void 0 ? void 0 : annotations.indexOf(ref)) !== void 0) {
+              return page;
+            }
+          }
+          return void 0;
+        };
+        PDFDocument2.prototype.embedAll = function(embeddables) {
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            var idx, len;
+            return tslib_1.__generator(this, function(_a) {
+              switch (_a.label) {
+                case 0:
+                  idx = 0, len = embeddables.length;
+                  _a.label = 1;
+                case 1:
+                  if (!(idx < len)) return [3, 4];
+                  return [4, embeddables[idx].embed()];
+                case 2:
+                  _a.sent();
+                  _a.label = 3;
+                case 3:
+                  idx++;
+                  return [3, 1];
+                case 4:
+                  return [
+                    2
+                    /*return*/
+                  ];
+              }
+            });
+          });
+        };
+        PDFDocument2.prototype.updateInfoDict = function() {
+          var pdfLib = "pdf-lib (https://github.com/Hopding/pdf-lib)";
+          var now = /* @__PURE__ */ new Date();
+          var info = this.getInfoDict();
+          this.setProducer(pdfLib);
+          this.setModificationDate(now);
+          if (!info.get(core_1.PDFName.of("Creator")))
+            this.setCreator(pdfLib);
+          if (!info.get(core_1.PDFName.of("CreationDate")))
+            this.setCreationDate(now);
+        };
+        PDFDocument2.prototype.getInfoDict = function() {
+          var existingInfo = this.context.lookup(this.context.trailerInfo.Info);
+          if (existingInfo instanceof core_1.PDFDict)
+            return existingInfo;
+          var newInfo = this.context.obj({});
+          this.context.trailerInfo.Info = this.context.register(newInfo);
+          return newInfo;
+        };
+        PDFDocument2.prototype.assertFontkit = function() {
+          if (!this.fontkit)
+            throw new errors_1.FontkitNotRegisteredError();
+          return this.fontkit;
+        };
+        return PDFDocument2;
+      })()
+    );
+    exports2.default = PDFDocument;
+    function assertIsLiteralOrHexString(pdfObject) {
+      if (!(pdfObject instanceof core_1.PDFHexString) && !(pdfObject instanceof core_1.PDFString)) {
+        throw new core_1.UnexpectedObjectTypeError([core_1.PDFHexString, core_1.PDFString], pdfObject);
+      }
+    }
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/PDFPageOptions.js
+var require_PDFPageOptions = __commonJS({
+  "node_modules/pdf-lib/cjs/api/PDFPageOptions.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.BlendMode = void 0;
+    var BlendMode;
+    (function(BlendMode2) {
+      BlendMode2["Normal"] = "Normal";
+      BlendMode2["Multiply"] = "Multiply";
+      BlendMode2["Screen"] = "Screen";
+      BlendMode2["Overlay"] = "Overlay";
+      BlendMode2["Darken"] = "Darken";
+      BlendMode2["Lighten"] = "Lighten";
+      BlendMode2["ColorDodge"] = "ColorDodge";
+      BlendMode2["ColorBurn"] = "ColorBurn";
+      BlendMode2["HardLight"] = "HardLight";
+      BlendMode2["SoftLight"] = "SoftLight";
+      BlendMode2["Difference"] = "Difference";
+      BlendMode2["Exclusion"] = "Exclusion";
+    })(BlendMode = exports2.BlendMode || (exports2.BlendMode = {}));
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/PDFPage.js
+var require_PDFPage = __commonJS({
+  "node_modules/pdf-lib/cjs/api/PDFPage.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var colors_1 = require_colors();
+    var operations_1 = require_operations();
+    var operators_1 = require_operators();
+    var PDFDocument_1 = tslib_1.__importDefault(require_PDFDocument());
+    var PDFEmbeddedPage_1 = tslib_1.__importDefault(require_PDFEmbeddedPage());
+    var PDFFont_1 = tslib_1.__importDefault(require_PDFFont());
+    var PDFImage_1 = tslib_1.__importDefault(require_PDFImage());
+    var PDFPageOptions_1 = require_PDFPageOptions();
+    var rotations_1 = require_rotations();
+    var StandardFonts_1 = require_StandardFonts();
+    var core_1 = require_core();
+    var utils_1 = require_utils2();
+    var PDFPage = (
+      /** @class */
+      (function() {
+        function PDFPage2(leafNode, ref, doc) {
+          this.fontSize = 24;
+          this.fontColor = colors_1.rgb(0, 0, 0);
+          this.lineHeight = 24;
+          this.x = 0;
+          this.y = 0;
+          utils_1.assertIs(leafNode, "leafNode", [[core_1.PDFPageLeaf, "PDFPageLeaf"]]);
+          utils_1.assertIs(ref, "ref", [[core_1.PDFRef, "PDFRef"]]);
+          utils_1.assertIs(doc, "doc", [[PDFDocument_1.default, "PDFDocument"]]);
+          this.node = leafNode;
+          this.ref = ref;
+          this.doc = doc;
+        }
+        PDFPage2.prototype.setRotation = function(angle) {
+          var degreesAngle = rotations_1.toDegrees(angle);
+          utils_1.assertMultiple(degreesAngle, "degreesAngle", 90);
+          this.node.set(core_1.PDFName.of("Rotate"), this.doc.context.obj(degreesAngle));
+        };
+        PDFPage2.prototype.getRotation = function() {
+          var Rotate = this.node.Rotate();
+          return rotations_1.degrees(Rotate ? Rotate.asNumber() : 0);
+        };
+        PDFPage2.prototype.setSize = function(width, height) {
+          utils_1.assertIs(width, "width", ["number"]);
+          utils_1.assertIs(height, "height", ["number"]);
+          var mediaBox = this.getMediaBox();
+          this.setMediaBox(mediaBox.x, mediaBox.y, width, height);
+          var cropBox = this.getCropBox();
+          var bleedBox = this.getBleedBox();
+          var trimBox = this.getTrimBox();
+          var artBox = this.getArtBox();
+          var hasCropBox = this.node.CropBox();
+          var hasBleedBox = this.node.BleedBox();
+          var hasTrimBox = this.node.TrimBox();
+          var hasArtBox = this.node.ArtBox();
+          if (hasCropBox && utils_1.rectanglesAreEqual(cropBox, mediaBox)) {
+            this.setCropBox(mediaBox.x, mediaBox.y, width, height);
+          }
+          if (hasBleedBox && utils_1.rectanglesAreEqual(bleedBox, mediaBox)) {
+            this.setBleedBox(mediaBox.x, mediaBox.y, width, height);
+          }
+          if (hasTrimBox && utils_1.rectanglesAreEqual(trimBox, mediaBox)) {
+            this.setTrimBox(mediaBox.x, mediaBox.y, width, height);
+          }
+          if (hasArtBox && utils_1.rectanglesAreEqual(artBox, mediaBox)) {
+            this.setArtBox(mediaBox.x, mediaBox.y, width, height);
+          }
+        };
+        PDFPage2.prototype.setWidth = function(width) {
+          utils_1.assertIs(width, "width", ["number"]);
+          this.setSize(width, this.getSize().height);
+        };
+        PDFPage2.prototype.setHeight = function(height) {
+          utils_1.assertIs(height, "height", ["number"]);
+          this.setSize(this.getSize().width, height);
+        };
+        PDFPage2.prototype.setMediaBox = function(x, y, width, height) {
+          utils_1.assertIs(x, "x", ["number"]);
+          utils_1.assertIs(y, "y", ["number"]);
+          utils_1.assertIs(width, "width", ["number"]);
+          utils_1.assertIs(height, "height", ["number"]);
+          var mediaBox = this.doc.context.obj([x, y, x + width, y + height]);
+          this.node.set(core_1.PDFName.MediaBox, mediaBox);
+        };
+        PDFPage2.prototype.setCropBox = function(x, y, width, height) {
+          utils_1.assertIs(x, "x", ["number"]);
+          utils_1.assertIs(y, "y", ["number"]);
+          utils_1.assertIs(width, "width", ["number"]);
+          utils_1.assertIs(height, "height", ["number"]);
+          var cropBox = this.doc.context.obj([x, y, x + width, y + height]);
+          this.node.set(core_1.PDFName.CropBox, cropBox);
+        };
+        PDFPage2.prototype.setBleedBox = function(x, y, width, height) {
+          utils_1.assertIs(x, "x", ["number"]);
+          utils_1.assertIs(y, "y", ["number"]);
+          utils_1.assertIs(width, "width", ["number"]);
+          utils_1.assertIs(height, "height", ["number"]);
+          var bleedBox = this.doc.context.obj([x, y, x + width, y + height]);
+          this.node.set(core_1.PDFName.BleedBox, bleedBox);
+        };
+        PDFPage2.prototype.setTrimBox = function(x, y, width, height) {
+          utils_1.assertIs(x, "x", ["number"]);
+          utils_1.assertIs(y, "y", ["number"]);
+          utils_1.assertIs(width, "width", ["number"]);
+          utils_1.assertIs(height, "height", ["number"]);
+          var trimBox = this.doc.context.obj([x, y, x + width, y + height]);
+          this.node.set(core_1.PDFName.TrimBox, trimBox);
+        };
+        PDFPage2.prototype.setArtBox = function(x, y, width, height) {
+          utils_1.assertIs(x, "x", ["number"]);
+          utils_1.assertIs(y, "y", ["number"]);
+          utils_1.assertIs(width, "width", ["number"]);
+          utils_1.assertIs(height, "height", ["number"]);
+          var artBox = this.doc.context.obj([x, y, x + width, y + height]);
+          this.node.set(core_1.PDFName.ArtBox, artBox);
+        };
+        PDFPage2.prototype.getSize = function() {
+          var _a = this.getMediaBox(), width = _a.width, height = _a.height;
+          return { width, height };
+        };
+        PDFPage2.prototype.getWidth = function() {
+          return this.getSize().width;
+        };
+        PDFPage2.prototype.getHeight = function() {
+          return this.getSize().height;
+        };
+        PDFPage2.prototype.getMediaBox = function() {
+          var mediaBox = this.node.MediaBox();
+          return mediaBox.asRectangle();
+        };
+        PDFPage2.prototype.getCropBox = function() {
+          var _a;
+          var cropBox = this.node.CropBox();
+          return (_a = cropBox === null || cropBox === void 0 ? void 0 : cropBox.asRectangle()) !== null && _a !== void 0 ? _a : this.getMediaBox();
+        };
+        PDFPage2.prototype.getBleedBox = function() {
+          var _a;
+          var bleedBox = this.node.BleedBox();
+          return (_a = bleedBox === null || bleedBox === void 0 ? void 0 : bleedBox.asRectangle()) !== null && _a !== void 0 ? _a : this.getCropBox();
+        };
+        PDFPage2.prototype.getTrimBox = function() {
+          var _a;
+          var trimBox = this.node.TrimBox();
+          return (_a = trimBox === null || trimBox === void 0 ? void 0 : trimBox.asRectangle()) !== null && _a !== void 0 ? _a : this.getCropBox();
+        };
+        PDFPage2.prototype.getArtBox = function() {
+          var _a;
+          var artBox = this.node.ArtBox();
+          return (_a = artBox === null || artBox === void 0 ? void 0 : artBox.asRectangle()) !== null && _a !== void 0 ? _a : this.getCropBox();
+        };
+        PDFPage2.prototype.translateContent = function(x, y) {
+          utils_1.assertIs(x, "x", ["number"]);
+          utils_1.assertIs(y, "y", ["number"]);
+          this.node.normalize();
+          this.getContentStream();
+          var start = this.createContentStream(operators_1.pushGraphicsState(), operators_1.translate(x, y));
+          var startRef = this.doc.context.register(start);
+          var end = this.createContentStream(operators_1.popGraphicsState());
+          var endRef = this.doc.context.register(end);
+          this.node.wrapContentStreams(startRef, endRef);
+        };
+        PDFPage2.prototype.scale = function(x, y) {
+          utils_1.assertIs(x, "x", ["number"]);
+          utils_1.assertIs(y, "y", ["number"]);
+          this.setSize(this.getWidth() * x, this.getHeight() * y);
+          this.scaleContent(x, y);
+          this.scaleAnnotations(x, y);
+        };
+        PDFPage2.prototype.scaleContent = function(x, y) {
+          utils_1.assertIs(x, "x", ["number"]);
+          utils_1.assertIs(y, "y", ["number"]);
+          this.node.normalize();
+          this.getContentStream();
+          var start = this.createContentStream(operators_1.pushGraphicsState(), operators_1.scale(x, y));
+          var startRef = this.doc.context.register(start);
+          var end = this.createContentStream(operators_1.popGraphicsState());
+          var endRef = this.doc.context.register(end);
+          this.node.wrapContentStreams(startRef, endRef);
+        };
+        PDFPage2.prototype.scaleAnnotations = function(x, y) {
+          utils_1.assertIs(x, "x", ["number"]);
+          utils_1.assertIs(y, "y", ["number"]);
+          var annots = this.node.Annots();
+          if (!annots)
+            return;
+          for (var idx = 0; idx < annots.size(); idx++) {
+            var annot = annots.lookup(idx);
+            if (annot instanceof core_1.PDFDict)
+              this.scaleAnnot(annot, x, y);
+          }
+        };
+        PDFPage2.prototype.resetPosition = function() {
+          this.getContentStream(false);
+          this.x = 0;
+          this.y = 0;
+        };
+        PDFPage2.prototype.setFont = function(font) {
+          utils_1.assertIs(font, "font", [[PDFFont_1.default, "PDFFont"]]);
+          this.font = font;
+          this.fontKey = this.node.newFontDictionary(this.font.name, this.font.ref);
+        };
+        PDFPage2.prototype.setFontSize = function(fontSize) {
+          utils_1.assertIs(fontSize, "fontSize", ["number"]);
+          this.fontSize = fontSize;
+        };
+        PDFPage2.prototype.setFontColor = function(fontColor) {
+          utils_1.assertIs(fontColor, "fontColor", [[Object, "Color"]]);
+          this.fontColor = fontColor;
+        };
+        PDFPage2.prototype.setLineHeight = function(lineHeight) {
+          utils_1.assertIs(lineHeight, "lineHeight", ["number"]);
+          this.lineHeight = lineHeight;
+        };
+        PDFPage2.prototype.getPosition = function() {
+          return { x: this.x, y: this.y };
+        };
+        PDFPage2.prototype.getX = function() {
+          return this.x;
+        };
+        PDFPage2.prototype.getY = function() {
+          return this.y;
+        };
+        PDFPage2.prototype.moveTo = function(x, y) {
+          utils_1.assertIs(x, "x", ["number"]);
+          utils_1.assertIs(y, "y", ["number"]);
+          this.x = x;
+          this.y = y;
+        };
+        PDFPage2.prototype.moveDown = function(yDecrease) {
+          utils_1.assertIs(yDecrease, "yDecrease", ["number"]);
+          this.y -= yDecrease;
+        };
+        PDFPage2.prototype.moveUp = function(yIncrease) {
+          utils_1.assertIs(yIncrease, "yIncrease", ["number"]);
+          this.y += yIncrease;
+        };
+        PDFPage2.prototype.moveLeft = function(xDecrease) {
+          utils_1.assertIs(xDecrease, "xDecrease", ["number"]);
+          this.x -= xDecrease;
+        };
+        PDFPage2.prototype.moveRight = function(xIncrease) {
+          utils_1.assertIs(xIncrease, "xIncrease", ["number"]);
+          this.x += xIncrease;
+        };
+        PDFPage2.prototype.pushOperators = function() {
+          var operator = [];
+          for (var _i = 0; _i < arguments.length; _i++) {
+            operator[_i] = arguments[_i];
+          }
+          utils_1.assertEachIs(operator, "operator", [[core_1.PDFOperator, "PDFOperator"]]);
+          var contentStream = this.getContentStream();
+          contentStream.push.apply(contentStream, operator);
+        };
+        PDFPage2.prototype.drawText = function(text, options) {
+          var _a, _b, _c, _d, _e, _f, _g;
+          if (options === void 0) {
+            options = {};
+          }
+          utils_1.assertIs(text, "text", ["string"]);
+          utils_1.assertOrUndefined(options.color, "options.color", [[Object, "Color"]]);
+          utils_1.assertRangeOrUndefined(options.opacity, "opacity.opacity", 0, 1);
+          utils_1.assertOrUndefined(options.font, "options.font", [[PDFFont_1.default, "PDFFont"]]);
+          utils_1.assertOrUndefined(options.size, "options.size", ["number"]);
+          utils_1.assertOrUndefined(options.rotate, "options.rotate", [[Object, "Rotation"]]);
+          utils_1.assertOrUndefined(options.xSkew, "options.xSkew", [[Object, "Rotation"]]);
+          utils_1.assertOrUndefined(options.ySkew, "options.ySkew", [[Object, "Rotation"]]);
+          utils_1.assertOrUndefined(options.x, "options.x", ["number"]);
+          utils_1.assertOrUndefined(options.y, "options.y", ["number"]);
+          utils_1.assertOrUndefined(options.lineHeight, "options.lineHeight", ["number"]);
+          utils_1.assertOrUndefined(options.maxWidth, "options.maxWidth", ["number"]);
+          utils_1.assertOrUndefined(options.wordBreaks, "options.wordBreaks", [Array]);
+          utils_1.assertIsOneOfOrUndefined(options.blendMode, "options.blendMode", PDFPageOptions_1.BlendMode);
+          var _h = this.setOrEmbedFont(options.font), oldFont = _h.oldFont, newFont = _h.newFont, newFontKey = _h.newFontKey;
+          var fontSize = options.size || this.fontSize;
+          var wordBreaks = options.wordBreaks || this.doc.defaultWordBreaks;
+          var textWidth = function(t) {
+            return newFont.widthOfTextAtSize(t, fontSize);
+          };
+          var lines = options.maxWidth === void 0 ? utils_1.lineSplit(utils_1.cleanText(text)) : utils_1.breakTextIntoLines(text, wordBreaks, options.maxWidth, textWidth);
+          var encodedLines = new Array(lines.length);
+          for (var idx = 0, len = lines.length; idx < len; idx++) {
+            encodedLines[idx] = newFont.encodeText(lines[idx]);
+          }
+          var graphicsStateKey = this.maybeEmbedGraphicsState({
+            opacity: options.opacity,
+            blendMode: options.blendMode
+          });
+          var contentStream = this.getContentStream();
+          contentStream.push.apply(contentStream, operations_1.drawLinesOfText(encodedLines, {
+            color: (_a = options.color) !== null && _a !== void 0 ? _a : this.fontColor,
+            font: newFontKey,
+            size: fontSize,
+            rotate: (_b = options.rotate) !== null && _b !== void 0 ? _b : rotations_1.degrees(0),
+            xSkew: (_c = options.xSkew) !== null && _c !== void 0 ? _c : rotations_1.degrees(0),
+            ySkew: (_d = options.ySkew) !== null && _d !== void 0 ? _d : rotations_1.degrees(0),
+            x: (_e = options.x) !== null && _e !== void 0 ? _e : this.x,
+            y: (_f = options.y) !== null && _f !== void 0 ? _f : this.y,
+            lineHeight: (_g = options.lineHeight) !== null && _g !== void 0 ? _g : this.lineHeight,
+            graphicsState: graphicsStateKey
+          }));
+          if (options.font) {
+            if (oldFont)
+              this.setFont(oldFont);
+            else
+              this.resetFont();
+          }
+        };
+        PDFPage2.prototype.drawImage = function(image, options) {
+          var _a, _b, _c, _d, _e, _f, _g;
+          if (options === void 0) {
+            options = {};
+          }
+          utils_1.assertIs(image, "image", [[PDFImage_1.default, "PDFImage"]]);
