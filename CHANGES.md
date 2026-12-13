@@ -1,8 +1,12 @@
 ## Unreleased
 
-### Fixed — browser 1.111.0 mirror: a seat's AGENTS.md carries a 1.5 KB browser block, not the 33.8 KB manual (DIVE-10586)
+### Fixed — browser 1.112.0 mirror: a seat's AGENTS.md carries a 1.5 KB browser block, not the 33.8 KB manual (DIVE-10586)
 
-- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10586-fresh-thread (1.111.0). The `5dive:browser` block every Codex, pi, opencode or grok seat gets in its AGENTS.md was the whole manual, about 8.7k tokens on every fresh thread (box reports 3432, 3433). It is now 1.5 KB: the rules that must stay loaded and a pointer to the `use-browser` skill or `5dive browser doc`. The manual moved to `plugins/browser/MANUAL.md`, which `5dive browser doc` prints.
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10586-fresh-thread (1.112.0), on top of 1.111.0 (DIVE-10570). The `5dive:browser` block every Codex, pi, opencode or grok seat gets in its AGENTS.md was the whole manual, about 8.7k tokens on every fresh thread (box reports 3432, 3433). It is now 1.5 KB: the rules that must stay loaded and a pointer to the `use-browser` skill or `5dive browser doc`. The manual moved to `plugins/browser/MANUAL.md`, which `5dive browser doc` prints, with DIVE-10570's signature text; the block keeps only its safety line (every signature asks the owner first).
+
+### Added — browser 1.111.0 mirror: the owner's signature, and every signature asks the owner first (DIVE-10570)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10570-signature (1.111.0). A fifth approval kind, `sign`, asks by default under every preset; `5dive browser sign-pdf` puts the signature the owner saved in the Vault on a PDF after their yes (bound to that file and spot, spent once; the ask shows the page with a box where it goes), and an upload of `"saved":"<name>.image"` or a click on Adopt and Sign / Sign now stops as `sign`. pdf-lib 1.17.1 is committed as `lib/pdf.bundle.cjs`. The parity job runs the new `browser_sign_pdf_unit.sh`.
 
 ### Fixed — telegram-codex 0.5.71: a Codex agent moved to its own AI provider no longer stops when its conversation gets long (DIVE-10585)
 

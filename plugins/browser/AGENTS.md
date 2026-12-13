@@ -17,6 +17,9 @@ full manual. Only the rules below stay loaded every turn.
   ask: relay it with its screenshot, and on their yes re-run the SAME steps with
   `--approved=<id>`. Never approve an ask yourself, and do not rephrase the steps to get
   around a stop.
+- **Every signature asks the owner first** (kind `sign`, exit 73), on a PDF (`sign-pdf`) or a
+  signing page, whatever the preset. Never sign without that yes, and never put the owner's
+  signature in a file or a chat yourself.
 - **Not anti-bot bypassing.** Clear a code or check the way a person would; ask the owner
   (`connect-request <site> --challenge --url=<page>`) only when stuck. Never ask for or
   accept a password, never paste a code or link into chat, never export cookies.
