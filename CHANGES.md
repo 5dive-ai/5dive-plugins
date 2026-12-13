@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed — browser 1.109.3 mirror: a live Telegram login no longer reads UNKNOWN on status (DIVE-10556)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10556-cold-unknown (1.109.3). When a quick `status` look sees neither marker and the adapter names a longer wait, it looks again in a served browser it starts and stops; Telegram waits 25 s there. The UNKNOWN line says "acting verbs stay refused" only when they do (box report 3331). Parity runs the new `browser_status_served_look_unit.sh`.
+
 ### Fixed — dashboard 0.5.53: an agent working a task stops posting progress in the owner's app chat (DIVE-10516)
 
 - Every message an agent sends to the app chat pings the owner's phone. The dashboard plugin's instructions said only "anything you want them to see must go through the reply tool", so a turn working a task another agent filed used the chat as its status board (one box: 65 progress lines in 3 days).
