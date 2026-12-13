@@ -134,6 +134,7 @@ jobs:
           browser_finish_check_unit.sh browser_lease_wait_unit.sh
           browser_approval_amount_unit.sh browser_input_gate_unit.sh browser_wait_seats_unit.sh
           browser_watch_unit.sh browser_hung_daemon_restart_unit.sh browser_read_artifacts_prune_unit.sh browser_snapshot_argv_unit.sh
+          browser_status_served_look_unit.sh
           browser_signin_refused_unit.sh
         env:
           BROWSER_UPSTREAM_DIR: ${{ runner.temp }}/5dive-browser

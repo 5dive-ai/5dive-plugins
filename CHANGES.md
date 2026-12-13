@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed — browser 1.110.1 mirror: a live Telegram login no longer reads UNKNOWN on status (DIVE-10556)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10556-cold-unknown (1.110.1, on top of 1.110.0). When a quick `status` look sees neither marker and the adapter names a longer wait, it looks again in a served browser it starts and stops; Telegram waits 25 s there. The UNKNOWN line says "acting verbs stay refused" only when they do (box report 3331). Parity runs the new `browser_status_served_look_unit.sh`.
+
 ### Fixed — hosted 0.6.1: a new team's first job survives the switch to the owner's own AI, and shows on Tasks from the first minute (DIVE-10544)
 
 - lodar, 12-13, signing up as a Market Publishers buyer: the report he picked during onboarding was never worked and Tasks showed nothing. The first job went to the team lead as a one-shot `agent ask` typed into its window. Three minutes later he connected his own AI, the box moved the team onto it, and that move restarts every seat. The fresh session never saw the ask, nothing re-sent it, and the job stayed "running" with no task on the board.
