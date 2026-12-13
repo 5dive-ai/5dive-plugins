@@ -3,6 +3,11 @@
 ### Fixed — browser 1.111.0 mirror: a seat's AGENTS.md carries a 1.5 KB browser block, not the 33.8 KB manual (DIVE-10586)
 
 - `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10586-fresh-thread (1.111.0). The `5dive:browser` block every Codex, pi, opencode or grok seat gets in its AGENTS.md was the whole manual, about 8.7k tokens on every fresh thread (box reports 3432, 3433). It is now 1.5 KB: the rules that must stay loaded and a pointer to the `use-browser` skill or `5dive browser doc`. The manual moved to `plugins/browser/MANUAL.md`, which `5dive browser doc` prints.
+### Fixed — telegram-codex 0.5.71: a Codex agent moved to its own AI provider no longer stops when its conversation gets long (DIVE-10585)
+
+- Box report 3431: two Codex seats moved from the ChatGPT login to the owner's own provider (`fivedive-custom`) failed compaction with "Error running remote compact task: Your access token could not be refreshed", and stopped answering. Codex pins a thread to the provider it was started on: `thread/resume` keeps it, and codex 0.173 refuses a `modelProvider` override ("Cannot change this thread's model provider"). The dispatcher kept resuming the seat's old `openai` thread, so its compaction ran OpenAI's remote compact on the expired login. Measured on real codex 0.173.0 (no login): config says `fivedive-custom`, the resumed thread reports `openai` and its compaction reaches OpenAI (401). A fresh thread reports `fivedive-custom` and compacts against the configured server.
+- At boot, the dispatcher compares the resumed thread's `modelProvider` with the seat's `model_provider` (`config/read`; unset means `openai`). On a mismatch, it receipts the old thread and starts a fresh one on the seat's provider. The fresh thread gets the usual handoff line and sends one notice. Memory files and the task board are untouched. `/resume` to a checkpoint saved on another provider is refused, and the agent stays on its current thread.
+- `test/dive10585-codex-provider-pin.test.ts`: 7 arms. Controls: a native seat on its `openai` thread and a custom seat on its own thread keep them. No reading (no `modelProvider`, no configured provider) changes nothing. With the check removed, 3 arms go red.
 
 ### Fixed — browser 1.110.1 mirror: a live Telegram login no longer reads UNKNOWN on status (DIVE-10556)
 
