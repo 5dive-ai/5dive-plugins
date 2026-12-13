@@ -7,6 +7,24 @@
 - Who can call: root and admin seats. A plugin verb cannot give standard seats a sudo grant, and that grant would be a core line, so a team member gets `lead_only` ("calls run from your team lead on this server") and hands the request to its lead (decided on DIVE-10481, 12-12).
 - `tests/hosted_calls_unit.sh`: DIVE-10442's arms against a mock API (allowance, place with field filtering, every API answer, bad stdin and ids send nothing, no box identity), plus lead_only for a seat that cannot read the identity, the bearer never on argv, and the wiring (plugin.json verb, executable, marketplace). Runs in `parity.yml`.
 
+### Added — telegram-codex 0.5.70: /goal, /checkpoint, /resume, /update, the wait-loop guard and «More» on Codex (DIVE-10452)
+
+- The rest of the Codex parity list (DIVE-9629's residual, found again by the DIVE-10435 audit). /goal uses Codex's own thread goal (codex 0.153.3 `thread/goal/set|get|clear`): `/goal <text>`, `status`, `pause`, `resume`, `clear`. A goal set while idle starts a turn on it; a turn Codex starts on its own to continue the goal is adopted, so its answer reaches the chat that set it and the queue waits for it.
+- /checkpoint pins the dispatcher's current thread; /resume reopens it (`thread/resume`) at the turn boundary, the current thread kept as a session receipt. A failed or oversized resume keeps the current one.
+- /update runs `5dive-refresh-plugins.sh <agent>` (it stages every fork plugin) and restarts only when this bridge moved; a seat sudo refuses says so.
+- `hooks/wait-loop-guard.ts`: the Claude plugin's DIVE-9613 detector (`hooks/wait-loop.ts`, a byte copy) as a Codex PreToolUse deny, declared in `.codex-plugin/plugin.json` `fivedive.codex_hooks`. 5dive-agent-start wires it on dispatcher seats with Telegram (the CLI half of this row) and the dispatcher trusts it.
+- «More» on the permission prompt opens the full command, reason, cwd and model in place, Allow/Deny kept.
+- Dropped with reason: Claude's silence-watchdog nag. On a dispatcher seat the bridge itself sends the ack and the live progress line, and 0.5.67's stall watchdog handles a silent turn; the old opt-in ping hook stays as it was.
+- `test/dive10452-codex-parity-residual.test.ts`: 23 arms. Mutations: goal-turn adoption off, guard never denying — each red. `parity.test.ts` and `codex-phone-controls.test.ts` pins updated for the four commands and two controls.
+
+### Added — teams 0.8.0: the agent interprets a phone call between its owner and someone who speaks another language (DIVE-10455)
+
+- Slice 2 of Interpreter mode (slice 1, the app's Call screen, was DIVE-10072). `5dive agent teams phone interpret <agent> <+number> --owner=<+number> --their-language=<lang> [--owner-language=English]`: the agent's Teams number rings the owner, then brings the other side into the same call, and its voice translates both ways.
+- The interpreter is its own OpenAI realtime session on the firm's key: no tools, none of the agent's phone instructions, so nothing said on the call can file a task, hang up or make it answer. A tool call is refused on the socket. Translations finish even when someone talks over them (`interrupt_response: false`, no StopAudio), and the call's audio is dropped while its own translation plays plus 400 ms, so it never translates itself.
+- The end-of-call task is the record both ways (🗣 heard / → translated), so the owner keeps what was agreed. If the other side does not pick up, or Microsoft refuses to add them, the owner hears it in their language, the line hangs up after 7 s, and the record says why.
+- Same live-arm residual as DIVE-9956 (no test tenant; lodar 2026-12-06: the first client's tenant is the e2e). Added to its unverified list: the `participants:add` body for a phone number on a Teams resource-account call, and whether ACS's mixed stream carries the bot's own audio (the echo gate covers it either way).
+- `test/dive10455-teams-phone-interpret.test.ts`: 10 arms against fakes of ACS and OpenAI. Mutations, each red: no echo gate, barge-in stopping a translation, tools run in interpret mode, the other side added twice, the session minted with the agent's own setup. `tests/teams_phone_cli_unit.sh`: 3 new arms for the verb.
+
 ### Fixed — telegram 0.5.160, telegram-codex 0.5.69, telegram-grok 0.5.43, telegram-agy 0.5.43, telegram-opencode 0.5.21: after /login, the owner hears it worked (DIVE-10412)
 
 - lodar, 2026-12-12, /login on a self-hosted box: "stuck on Submitting… not showing it was successful" — "but it worked". `5dive agent auth poll` writes state ok and then restarts the agent's own unit to load the new token. Since DIVE-10411 that poll runs as a child of the bridge, inside that unit, so the restart killed the bridge before the poll returned ok, and the ✅ line was never sent.

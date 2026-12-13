@@ -25,11 +25,12 @@ phone/server.ts ─answer (REST, HMAC)─▶ ACS ─wss, 24 kHz PCM both ways─
 file_task / end of call ─▶ the agent's own webhook trigger ─▶ a task on its board
 ```
 
-- **Setup**: `sudo 5dive agent teams phone connect|status|call|disconnect <agent>` (`cli/phone.sh`). It links the resource account to ACS (the access-assignment PUT), writes `~/.claude/channels/teams/phone.json` (0600), copies `phone/*.ts` to `/usr/local/lib/5dive-teams-phone` and runs `5dive-teams-phone@<agent>` as the agent, apart from the chat session. IT steps: [docs/IT-GUIDE.md](docs/IT-GUIDE.md), "Phone numbers".
+- **Setup**: `sudo 5dive agent teams phone connect|status|call|interpret|disconnect <agent>` (`cli/phone.sh`). It links the resource account to ACS (the access-assignment PUT), writes `~/.claude/channels/teams/phone.json` (0600), copies `phone/*.ts` to `/usr/local/lib/5dive-teams-phone` and runs `5dive-teams-phone@<agent>` as the agent, apart from the chat session. IT steps: [docs/IT-GUIDE.md](docs/IT-GUIDE.md), "Phone numbers".
 - **Keys**: `ACS_CONNECTION_STRING` and `OPENAI_API_KEY` arrive by one-time secret link into `/etc/5dive/connectors/teams-phone-<agent>.env`; the webhook secret on stdin. None is an argument.
 - **Locks**: every public URL carries a 48-hex token; ACS callbacks and the media socket must also carry ACS's RS256 JWT for this resource (`phone/jwt.ts`); a call to another resource account on the same ACS is left alone; `/control/call` takes only the local control token. At most 4 calls at once per agent.
 - **Calls out** use the resource account as caller ID (`teamsAppSource`). The line must allow it: a Pay-As-You-Go Calling Plan, or the Operator Connect carrier enabling outbound for voice applications.
-- **Tests**: `test/dive9956-teams-phone.test.ts` (bridge, signing, JWT, against fakes), `sudo bash tests/teams_phone_cli_unit.sh`.
+- **Interpreter** (DIVE-10455): `5dive agent teams phone interpret <agent> <+E.164> --owner=<+E.164> --their-language=<lang> [--owner-language=English]`. The bridge calls the owner, then adds the other side into the same call (`participants:add`, same caller ID). The voice is a separate realtime session with no tools and none of the agent's instructions: it only translates, a translation is never cut off, and the call's audio is dropped while its own translation plays (one speaker at a time, so it never translates itself). The end-of-call task is the two-language record. The other side not joining: the owner is told, the line hangs up, the record says why.
+- **Tests**: `test/dive9956-teams-phone.test.ts` (bridge, signing, JWT, against fakes), `test/dive10455-teams-phone-interpret.test.ts` (interpreter), `sudo bash tests/teams_phone_cli_unit.sh`.
 
 ## Security
 

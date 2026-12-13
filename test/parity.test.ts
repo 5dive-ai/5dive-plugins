@@ -97,10 +97,12 @@ const GOLDEN_FORK_COMMANDS = [
 // account), which only the dispatcher holds a connection to.
 const FORK_EXTRA_COMMANDS: Record<string, string[]> = {
   // DIVE-9629: heartbeat and digest ported from the Claude seat.
-  'telegram-codex': ['context', 'clear', 'effort', 'usage', 'account', 'heartbeat', 'digest'],
+  // DIVE-10452: goal (Codex's own thread goal), checkpoint/resume (the
+  // dispatcher's thread) and update (the host plugin refresh), likewise.
+  'telegram-codex': ['context', 'clear', 'goal', 'checkpoint', 'resume', 'update', 'effort', 'usage', 'account', 'heartbeat', 'digest'],
 }
 const GOLDEN_CODEX_COMMANDS = [
-  'help', 'status', 'context', 'stop', 'restart', 'clear', 'agents', 'team', 'tasks', 'inbox', 'task', 'org', 'model',
+  'help', 'status', 'context', 'stop', 'restart', 'clear', 'goal', 'checkpoint', 'resume', 'update', 'agents', 'team', 'tasks', 'inbox', 'task', 'org', 'model',
   'effort', 'usage', 'account', 'heartbeat', 'digest', 'ping', 'start',
 ]
 const withoutExtras = (plugin: string, cmds: string[]) =>

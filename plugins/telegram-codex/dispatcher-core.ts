@@ -78,7 +78,17 @@ export type DispatchMessage = {
    * dispatcher only; bounded by MAX_DROP_RETRIES.
    */
   dropRetry?: number
+  /**
+   * DIVE-10452: what a `goal` control asks (Telegram's /goal). `set` needs an
+   * objective; the rest act on the thread's current goal.
+   */
+  goal?: { op: GoalOp; objective?: string }
+  /** DIVE-10452: the thread a `resume-session` control reopens (/resume). */
+  resumeThread?: string
 }
+
+export type GoalOp = 'set' | 'status' | 'pause' | 'resume' | 'clear'
+export const GOAL_OPS: readonly GoalOp[] = ['set', 'status', 'pause', 'resume', 'clear']
 
 /**
  * `compact` summarises the live thread in place (the app-server runs it as a
@@ -99,10 +109,22 @@ export type DispatchMessage = {
  * dispatcher seat). It also drops a message held for a usage-limit reset.
  * `pick-model` is the owner's /model pick: written to config.toml (a restart
  * keeps it) and carried by the next `turn/start`, with no restart.
+ *
+ * DIVE-10452: `goal` is Telegram's /goal on Codex's own thread goal
+ * (`thread/goal/set|get|clear`, codex 0.153.3): set, status, pause, resume,
+ * clear, at once, even mid-turn. A goal set while idle also starts a turn on
+ * it. `resume-session` is /resume: at the turn boundary, reopen the thread
+ * /checkpoint saved (`thread/resume`), the current one kept as a receipt.
  */
 export type ControlOp = 'compact' | 'new-session' | 'set-effort' | 'set-model' | 'usage' | 'account' | 'interrupt' | 'pick-model'
-export const CONTROL_OPS: readonly ControlOp[] = ['compact', 'new-session', 'set-effort', 'set-model', 'usage', 'account', 'interrupt', 'pick-model']
-export const IMMEDIATE_CONTROLS: readonly ControlOp[] = ['set-effort', 'set-model', 'usage', 'account', 'interrupt', 'pick-model']
+  | 'goal' | 'resume-session'
+export const CONTROL_OPS: readonly ControlOp[] = ['compact', 'new-session', 'set-effort', 'set-model', 'usage', 'account', 'interrupt', 'pick-model', 'goal', 'resume-session']
+export const IMMEDIATE_CONTROLS: readonly ControlOp[] = ['set-effort', 'set-model', 'usage', 'account', 'interrupt', 'pick-model', 'goal']
+
+/** DIVE-10452: a Codex thread id /resume may name (a UUID-like slug). */
+export function isThreadId(id: unknown): id is string {
+  return typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{7,79}$/.test(id)
+}
 
 /**
  * DIVE-9622: a model id `set-model` accepts — a Codex slug (`gpt-5.6-luna`), or
@@ -250,6 +272,11 @@ export type DispatcherState = {
    * provider's reset plus a minute). Kept across restarts; /stop drops it.
    */
   limitHold?: { until: number; messages: DispatchMessage[] }
+  /**
+   * DIVE-10452: the chat that set the thread's goal. A turn Codex starts on its
+   * own to keep working on the goal is adopted and answers here.
+   */
+  goal?: { route: DispatchRoute; objective: string; threadId: string }
 }
 
 /** DIVE-9629: when the dispatcher runs a held message. Injected so tests own time. */
@@ -838,6 +865,24 @@ export function attachmentInput(path: unknown): Record<string, unknown> | null {
 }
 
 /** Keep a quoted snippet short enough to stay one line of context. */
+/** DIVE-10452: /goal status, from `thread/goal/get`'s goal (or null). */
+export function goalStatusText(goal: any, now: number): string {
+  if (!goal || typeof goal.objective !== 'string') return `No goal set.\n\nUse /goal <text>: Codex keeps working toward it.`
+  const label: Record<string, string> = {
+    active: '🎯 Goal', paused: '⏸ Goal (paused)', blocked: '⛔ Goal (blocked)', usageLimited: '⏳ Goal (usage limit)',
+    budgetLimited: '⏳ Goal (token budget used up)', complete: '✅ Goal (done)',
+  }
+  const head = label[String(goal.status)] ?? '🎯 Goal'
+  const mins = Math.round(Number(goal.timeUsedSeconds ?? 0) / 60)
+  const created = Number(goal.createdAt) > 1e12 ? Number(goal.createdAt) : Number(goal.createdAt) * 1000 // s or ms
+  const since = created > 0 ? Math.max(0, Math.round((now - created) / 60_000)) : null
+  const facts = [
+    since !== null ? `set ${since < 60 ? `${since} min` : `${Math.round(since / 60)} h`} ago` : '',
+    mins > 0 ? `${mins} min of work` : '',
+  ].filter(Boolean).join(' · ')
+  return `${head}: ${goal.objective}${facts ? `\n${facts}` : ''}`
+}
+
 function snippet(text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim()
   return flat.length > 80 ? `${flat.slice(0, 79)}…` : flat
@@ -1127,6 +1172,8 @@ export class ChannelDispatcher {
     const route = message.route
     if (message.control === 'interrupt') {
       await this.interrupt(route)
+    } else if (message.control === 'goal') {
+      await this.goalControl(message)
     } else if (message.control === 'pick-model') {
       await this.pickModel(message)
     } else if (message.control === 'set-effort') {
@@ -1149,6 +1196,121 @@ export class ChannelDispatcher {
       await this.sink.publish(route, accountReport(read, error), { turnId: '', kind: error ? 'error' : 'control' })
     }
     return 'ran'
+  }
+
+  /**
+   * DIVE-10452: Telegram's /goal on Codex's own thread goal. Runs at once, even
+   * mid-turn. A goal set (or resumed) while nothing runs also starts a turn on
+   * it, so the owner sees work begin; later turns Codex starts on its own for
+   * the goal are adopted in `notification`.
+   */
+  private async goalControl(message: DispatchMessage): Promise<void> {
+    const route = message.route
+    const op = message.goal?.op
+    const threadId = this.state.threadId
+    if (!op || !GOAL_OPS.includes(op)) {
+      await this.sink.publish(route, `Unknown /goal command. Try /goal <text>, /goal status, pause, resume or clear.`,
+        { turnId: '', kind: 'error' })
+      return
+    }
+    if (!threadId) {
+      await this.sink.publish(route, `No session is open yet. Send a message first, then set the goal.`, { turnId: '', kind: 'error' })
+      return
+    }
+    const fail = (what: string, err: unknown) => this.sink.publish(route, `Could not ${what}: ${errText(err)}`, { turnId: '', kind: 'error' })
+    if (op === 'status') {
+      let goal: any
+      try { goal = (await this.rpc.request('thread/goal/get', { threadId }))?.goal } catch (err) { await fail('read the goal', err); return }
+      await this.sink.publish(route, goalStatusText(goal, this.clock.now()), { turnId: '', kind: 'control' })
+      return
+    }
+    if (op === 'clear') {
+      let cleared = false
+      try { cleared = Boolean((await this.rpc.request('thread/goal/clear', { threadId }))?.cleared) } catch (err) { await fail('clear the goal', err); return }
+      await this.enqueueSerial(async () => { this.state.goal = undefined; this.persist() })
+      await this.sink.publish(route, cleared ? `Goal cleared.` : `No goal to clear.`, { turnId: '', kind: 'control' })
+      return
+    }
+    let objective = ''
+    if (op === 'set') {
+      objective = (message.goal?.objective ?? '').replace(/\s+/g, ' ').trim()
+      if (!objective) {
+        await this.sink.publish(route, `Say what the goal is: /goal <text>.`, { turnId: '', kind: 'error' })
+        return
+      }
+    }
+    let goal: any
+    try {
+      goal = (await this.rpc.request('thread/goal/set', {
+        threadId,
+        ...(op === 'set' ? { objective } : {}),
+        status: op === 'pause' ? 'paused' : 'active',
+      }))?.goal
+    } catch (err) {
+      await fail(op === 'set' ? 'set the goal' : `${op} the goal`, err)
+      return
+    }
+    objective = String(goal?.objective ?? objective)
+    if (op === 'pause') {
+      await this.sink.publish(route, `⏸ Goal paused. /goal resume to continue.`, { turnId: '', kind: 'control' })
+      return
+    }
+    const idle = await this.enqueueSerial(async () => {
+      this.state.goal = { route, objective, threadId }
+      this.persist()
+      return !this.state.active && !this.state.compacting && !this.state.limitHold
+    })
+    await this.sink.publish(route, op === 'set'
+      ? `🎯 Goal set: ${snippet(objective)}${idle ? '' : `\nThe running turn finishes first.`}`
+      : `▶ Goal resumed: ${snippet(objective)}`, { turnId: '', kind: 'control' })
+    if (idle) {
+      await this.submit({
+        id: `goal-start:${message.id}`,
+        text: op === 'set' ? `Your owner set you a goal: ${objective}\nWork toward it now.` : `Your owner resumed your goal: ${objective}\nKeep working toward it.`,
+        route,
+      })
+    }
+  }
+
+  /**
+   * DIVE-10452: /resume — reopen the thread /checkpoint saved, at the turn
+   * boundary. The current thread is kept as a receipt; a failed or oversized
+   * resume keeps it as the live one.
+   */
+  private async resumeSession(message: DispatchMessage): Promise<void> {
+    const route = message.route
+    const target = message.resumeThread
+    const say = async (text: string, kind: 'control' | 'error') => {
+      this.persist()
+      await this.sink.publish(route, text, { turnId: '', kind })
+    }
+    if (!isThreadId(target)) { await say(`That checkpoint names no session I can open.`, 'error'); return }
+    const previous = this.state.threadId
+    if (target === previous) { await say(`📌 Already in that session.`, 'control'); return }
+    const bytes = this.rolloutBytes(target)
+    if (bytes !== null && bytes > ROLLOUT_RESUME_CAP_BYTES) {
+      await say(`Session ${target.slice(0, 8)} has grown too large to reopen (${fmtBytes(bytes)} on disk). Still on the current one.`, 'error')
+      return
+    }
+    let resumed: any
+    try {
+      resumed = await this.rpc.request('thread/resume', {
+        threadId: target,
+        ...(this.configured.model ? { model: this.configured.model } : {}),
+        ...(this.configured.effort ? { config: { model_reasoning_effort: this.configured.effort } } : {}),
+        ...this.resumeInstructions(),
+      })
+    } catch (err) {
+      await say(`Could not reopen session ${target.slice(0, 8)}: ${errText(err)}. Still on the current one.`, 'error')
+      return
+    }
+    if (previous) this.addReceipt(previous, 'left for a /resume checkpoint')
+    this.state.threadId = target
+    this.state.context = undefined
+    this.state.handoff = undefined
+    this.state.recent = []
+    this.recordModel('thread/resume', resumed?.model, resumed?.reasoningEffort)
+    await say(`▶ Back in session ${target.slice(0, 8)}, with its full history.`, 'control')
   }
 
   /**
@@ -1347,6 +1509,10 @@ export class ChannelDispatcher {
       // `turn/started` adopts it as the active turn so the queue waits for it.
       this.state.compacting = { message, at: new Date().toISOString(), ...(before ? { before } : {}) }
       this.persist()
+      return
+    }
+    if (op === 'resume-session') {
+      await this.resumeSession(message)
       return
     }
     if (op !== 'new-session') {
@@ -1654,6 +1820,33 @@ export class ChannelDispatcher {
       }
       if (method === 'thread/tokenUsage/updated' && params?.threadId === this.state.threadId) {
         this.recordUsage(String(params?.turnId ?? ''), params?.tokenUsage)
+        return
+      }
+      // DIVE-10452: a turn nobody here started, on a thread with a goal, is
+      // Codex continuing the goal on its own. It is adopted as the active turn
+      // (answers go to the chat that set the goal, the queue waits for it).
+      if (method === 'turn/started' && params?.threadId === this.state.threadId
+        && !this.state.compacting && !this.state.active
+        && this.state.goal && this.state.goal.threadId === this.state.threadId) {
+        const turnId = String(params?.turn?.id ?? '')
+        if (!turnId) return
+        const g = this.state.goal
+        const message: DispatchMessage = { id: `goal:${turnId}`, text: g.objective, route: g.route }
+        this.state.active = { turnId, routeKey: routeKey(g.route), route: g.route, message }
+        this.watchTurn()
+        this.persist()
+        return
+      }
+      if ((method === 'thread/goal/cleared' && params?.threadId === this.state.threadId)
+        || (method === 'thread/goal/updated' && params?.threadId === this.state.threadId
+          && params?.goal?.status === 'complete')) {
+        const g = this.state.goal
+        if (!g) return
+        this.state.goal = undefined
+        this.persist()
+        if (method === 'thread/goal/updated') {
+          await this.sink.publish(g.route, `🎯 Goal done: ${snippet(g.objective)}`, { turnId: '', kind: 'control' })
+        }
         return
       }
       if (method === 'turn/started' && params?.threadId === this.state.threadId

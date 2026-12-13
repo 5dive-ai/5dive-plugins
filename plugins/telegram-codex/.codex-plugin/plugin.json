@@ -1,6 +1,6 @@
 {
   "name": "telegram-codex",
-  "version": "0.5.69",
+  "version": "0.5.70",
   "description": "Telegram bridge for OpenAI Codex CLI: DM or group-chat your Codex session, get turn-complete pings, and approve risky commands from your phone.",
   "author": {
     "name": "5dive",
@@ -42,5 +42,14 @@
       "Ask me on Telegram before running anything risky."
     ],
     "brandColor": "#229ED9"
+  },
+  "fivedive": {
+    "codex_hooks": [
+      {
+        "event": "PreToolUse",
+        "command": "hooks/wait-loop-guard.ts",
+        "timeout": 5
+      }
+    ]
   }
 }
