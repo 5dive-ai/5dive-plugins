@@ -432,6 +432,13 @@ without a scheduled probe the agent finds out **mid-publish**. So:
   uses both. Every served probe also has one hard deadline (`FIVEDIVE_BROWSER_PROBE_HARD_MS`,
   default 35000): past it the probe answers, its tab is closed, and the session is free again. A
   page that is mid-redirect when it is read is looked at again, not reported as a failed load.
+- **`status` looks again in a served browser when the quick look saw nothing** (DIVE-10556). On an adapter
+  with `probe.wait_ms`, a cold probe that shows neither marker starts the served browser the way an act
+  does (private: no broker, no offer), probes there with that wait, and stops it again. A browser
+  already served is never touched. UNKNOWN stays only when that look sees neither marker either, and
+  its line says "acting verbs stay refused" only when they do. `FIVEDIVE_BROWSER_STATUS_SERVE=0` turns
+  the served look off. Telegram Web waits 25 s there: a premium account with folders draws its chat
+  list after the quick look's 8 s (box report 3331).
 - **A served profile is probed through its session daemon, or not at all.** Chrome allows one
   instance per profile directory, so a probe launched at a profile `serve` is holding is handed
   off to the running browser and returns an empty document. With a session daemon (a 0700 unix

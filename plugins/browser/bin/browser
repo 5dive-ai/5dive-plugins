@@ -3083,6 +3083,8 @@ _challenge_state_kind() { [[ "$1" =~ ^CHALLENGE\ —\ a\ (code|robot)\ check ]] 
 # more than any adapter, because the alternative is finding out MID-PUBLISH.
 _auth_status() {
   local only="${1:-}"
+  # DIVE-10556: a quick look that saw neither marker looks again in a served browser.
+  local _PROBE_SERVED_LOOK=1
   # A NAMED SITE RESOLVES BEFORE THE ENUMERATION (DIVE-4664). The loop below
   # walks THIS seat's directories, and a brokered site is by definition not one
   # of them — so without this branch `status github.com` on a seat that uses the
@@ -3555,6 +3557,41 @@ _input_probe() {  # <site> <dir>
   return 0
 }
 
+# THE SERVED LOOK, FOR `status` (DIVE-10556). The cold probe is a fresh headless
+# Chrome per look, each with an 8 s budget, so an app that draws its signed-in
+# page later than that never shows either marker there. Box report 3331
+# (wry-rune, 2026-12-13): a premium Telegram account with folders read UNKNOWN on
+# every cold `status`, while `act` started a served browser and found 22 chat
+# lists, and `status` with that browser up read authenticated. So when the
+# adapter itself says its page is slow (`probe.wait_ms`, DIVE-7648), `status`
+# starts the served browser the way an act does (private: no broker, no offer),
+# probes there with the adapter's wait, and stops it again: a scheduled check
+# must not leave a Chrome running. One already served is never touched (that
+# case is warm before it gets here). UNKNOWN stays the answer only when the
+# served look sees neither marker either.
+# Prints the served probe's line and returns its rc; rc 99 = no served look,
+# with the reason on stdout. FIVEDIVE_BROWSER_STATUS_SERVE=0 turns it off.
+_probe_served_look() {  # <site> <dir>
+  local site="$1" dir="$2" why line prc=0
+  [[ "${FIVEDIVE_BROWSER_STATUS_SERVE:-1}" == 1 ]] || { echo "turned off (FIVEDIVE_BROWSER_STATUS_SERVE=0)"; return 99; }
+  (( ! _SITE_BROKERED )) || { echo "the box login is served by its owner"; return 99; }
+  [[ "$(_site_drive "$site")" == cdp ]] || { echo "$site is driven through the screen"; return 99; }
+  _retry_possible || { echo "this box has no served browser (no session daemon, or no Xvfb)"; return 99; }
+  [[ -n "$(_site_probe_wait_ms "$site")" ]] || { echo "the $site adapter names no longer wait (probe.wait_ms)"; return 99; }
+  _serve_running "$dir" >/dev/null && { echo "a browser already holds the profile"; return 99; }
+  # A SUBSHELL, because cmd_serve reports failure by dying (see _act_keep_page).
+  why=$( ( cmd_serve "$site" --private >/dev/null ) 2>&1 ) || true
+  if ! _daemon_live "$dir"; then
+    _serve_running "$dir" >/dev/null && { ( cmd_serve "$site" --stop >/dev/null 2>&1 ) || true; }
+    why="$(printf '%s\n' "$why" | grep -v '^$' | tail -n1 | sed "s/^$PROG: //" | cut -c1-300)"
+    echo "the served browser did not start (${why:-it gave no reason})"; return 99
+  fi
+  line=$(_PROBE_SERVED_LOOK=0 _probe "$site" "$dir") || prc=$?
+  ( cmd_serve "$site" --stop >/dev/null 2>&1 ) || true
+  printf '%s\n' "$line"
+  return "$prc"
+}
+
 _probe() {
   local site="$1" dir="$2"
   # DIVE-8263: the owner's Done, said by root's Done path only (_connect_done).
@@ -3875,8 +3912,27 @@ _probe() {
   # the honest answer is that we could not read the state — never `authenticated`
   # by elimination, which is exactly the inference a single-page app breaks.
   if [[ -n "$positive" || -n "$landed" ]]; then
+    # A QUICK LOOK THAT SAW NOTHING IS NOT YET AN ANSWER (DIVE-10556): see
+    # _probe_served_look. Only `status` asks for it, and it answers here.
+    local swhy="" sl="" slrc=0 sfailed=0
+    if (( ! warm )) && [[ "${_PROBE_SERVED_LOOK:-0}" == 1 ]]; then
+      sl=$(_probe_served_look "$site" "$dir") || slrc=$?
+      (( slrc == 99 )) || { printf '%s\n' "$sl"; return "$slrc"; }
+      swhy="$sl"; [[ "$sl" == "the served browser did not start"* ]] && sfailed=1
+    fi
     _stamp "$dir" unknown
-    echo "UNKNOWN (the page never showed either the signed-in or the signed-out marker within ${total}ms — the state could not be read; acting verbs stay refused)"
+    # THE LINE SAYS WHAT AN ACT WILL DO (DIVE-10556). It said "acting verbs stay
+    # refused" after the quick look, while `act` started a served browser, read
+    # the same login signed in and ran: an agent believed the line and asked its
+    # owner to connect again, 31 times in 1.5 h on wry-rune (box report 3331).
+    if (( warm )); then
+      echo "UNKNOWN (the page never showed either the signed-in or the signed-out marker within ${total}ms in the served browser — the state could not be read; acting verbs stay refused)"
+    elif (( ! sfailed && ! _SITE_BROKERED )) && [[ "${FIVEDIVE_BROWSER_ACT_KEEP:-1}" == 1 && "$(_site_drive "$site")" == cdp ]] && _retry_possible; then
+      # The same tests _act_keep_page makes before it starts one.
+      echo "UNKNOWN (the page never showed either the signed-in or the signed-out marker within ${total}ms in a quick look — not a stop sign: an act on $site starts a served browser and checks again there)"
+    else
+      echo "UNKNOWN (the page never showed either the signed-in or the signed-out marker within ${total}ms${swhy:+, and no served browser looked longer: $swhy} — the state could not be read; acting verbs stay refused)"
+    fi
     return 0
   fi
   _signed_in_note "$dir" "$via"
