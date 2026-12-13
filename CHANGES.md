@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Fixed — telegram-codex 0.5.72: a Codex agent's saved state is always valid JSON (DIVE-10587)
+
+- Box report 3434: `~/.codex/channels/dispatcher/state.json` held a lone UTF-16 surrogate escape, and jq refused the file ("Invalid \uXXXX\uXXXX surrogate pair escape"). The bridge clipped text (transcript lines, progress and note statuses, snippets, error text, `lastTurnError.detail`, a lost-thread reason) by UTF-16 units, so a cut inside an emoji left half of it; `JSON.stringify` writes that as `\udXXX`.
+- Every clip now goes through `clipUnits`/`clipEllipsis`, which back off a split character. The state write (`atomicJson`) uses `wellFormedJson`, which turns any lone surrogate in a string or key into U+FFFD, so no future clip can write a file jq refuses. A state.json that is already broken still loads (the bridge's own `JSON.parse` accepts it) and is written clean on the next save.
+- `test/dive10587-codex-wellformed-state.test.ts`: 10 arms; each clip site with an emoji straddling its limit, then `jq .` on the written state exits 0 and the text round-trips. With the back-off and the well-formed pass removed, 8 arms go red with the box report's jq error.
+
 ### Added — browser 1.111.0 mirror: the owner's signature, and every signature asks the owner first (DIVE-10570)
 
 - `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10570-signature (1.111.0). A fifth approval kind, `sign`, asks by default under every preset; `5dive browser sign-pdf` puts the signature the owner saved in the Vault on a PDF after their yes (bound to that file and spot, spent once; the ask shows the page with a box where it goes), and an upload of `"saved":"<name>.image"` or a click on Adopt and Sign / Sign now stops as `sign`. pdf-lib 1.17.1 is committed as `lib/pdf.bundle.cjs`. The parity job runs the new `browser_sign_pdf_unit.sh`.

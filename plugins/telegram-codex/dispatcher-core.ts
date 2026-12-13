@@ -450,6 +450,47 @@ const TRANSCRIPT_ROWS = 12
 const TRANSCRIPT_CHARS = 4000
 
 /**
+ * The first `n` UTF-16 units of `text`, never ending inside a character
+ * (DIVE-10587). A bare `.slice(0, n)` that lands inside an emoji leaves a lone
+ * high surrogate; JSON.stringify writes that as a `\udXXX` escape and jq
+ * refuses the whole state file. The cut backs off one unit instead.
+ */
+export function clipUnits(text: string, n: number): string {
+  if (text.length <= n) return text
+  const cut = text.slice(0, Math.max(0, n))
+  const last = cut.charCodeAt(cut.length - 1)
+  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut
+}
+
+/** `text` clipped to `n` units with an ellipsis, on a character boundary. */
+export function clipEllipsis(text: string, n: number): string {
+  return text.length > n ? `${clipUnits(text, n - 1)}…` : text
+}
+
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g
+
+/** `text` with any lone surrogate replaced by U+FFFD (String#toWellFormed, any runtime). */
+export function wellFormed(text: string): string {
+  return text.replace(LONE_SURROGATE, '\uFFFD')
+}
+
+/**
+ * JSON for a file on disk that every strict parser reads (DIVE-10587): every
+ * string and key is made well-formed first, so no clip, old or future, can
+ * write a `\udXXX` escape that jq refuses. A state file already holding one
+ * still loads (JSON.parse accepts it) and is written clean on the next save.
+ */
+export function wellFormedJson(value: unknown): string {
+  return JSON.stringify(value, function (_key, v) {
+    if (typeof v === 'string') return wellFormed(v)
+    if (v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).some(k => wellFormed(k) !== k)) {
+      return Object.fromEntries(Object.entries(v).map(([k, x]) => [wellFormed(k), x]))
+    }
+    return v
+  })
+}
+
+/**
  * The recovery transcript: the last few messages of the chat, newest kept when
  * the budget runs out, the message being answered left out (it is the turn's
  * own input). Background, so the model does not redo what it finds there.
@@ -462,7 +503,7 @@ export function recoveryTranscript(rows: TranscriptRow[], current: string): stri
   let used = 0
   for (const r of prior.slice(-TRANSCRIPT_ROWS).reverse()) {
     const flat = r.text.replace(/\s+/g, ' ').trim()
-    const line = `${r.dir === 'out' ? 'you' : r.user}: ${flat.length > 600 ? `${flat.slice(0, 599)}…` : flat}`
+    const line = `${r.dir === 'out' ? 'you' : r.user}: ${clipEllipsis(flat, 600)}`
     if (used + line.length > TRANSCRIPT_CHARS) break
     lines.unshift(line)
     used += line.length + 1
@@ -479,7 +520,7 @@ export function recoveryTranscript(rows: TranscriptRow[], current: string): stri
 export function progressStatus(item: any): string | null {
   const clip = (t: unknown, n = 60) => {
     const flat = String(t ?? '').replace(/\s+/g, ' ').trim()
-    return flat.length > n ? `${flat.slice(0, n - 1)}…` : flat
+    return clipEllipsis(flat, n)
   }
   switch (item?.type) {
     case 'commandExecution': return item.command ? `running \`${clip(item.command)}\`` : 'running a command'
@@ -506,7 +547,7 @@ export const NOTE_MAX_CHARS = 280
 /** A commentary line as the ack's status: one line, clamped. */
 export function noteStatus(text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim()
-  return flat.length > NOTE_MAX_CHARS ? `${flat.slice(0, NOTE_MAX_CHARS - 1).trimEnd()}…` : flat
+  return flat.length > NOTE_MAX_CHARS ? `${clipUnits(flat, NOTE_MAX_CHARS - 1).trimEnd()}…` : flat
 }
 
 
@@ -889,11 +930,11 @@ export function goalStatusText(goal: any, now: number): string {
 
 function snippet(text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim()
-  return flat.length > 80 ? `${flat.slice(0, 79)}…` : flat
+  return clipEllipsis(flat, 80)
 }
 
 function errText(err: unknown): string {
-  return String((err as { message?: string })?.message ?? err).replace(/\s+/g, ' ').trim().slice(0, 160) || 'unknown error'
+  return clipUnits(String((err as { message?: string })?.message ?? err).replace(/\s+/g, ' ').trim(), 160) || 'unknown error'
 }
 
 function count(value: unknown): number {
@@ -1038,7 +1079,7 @@ export class ChannelDispatcher {
           // A thread the app-server no longer has is not a fatal condition, but
           // it is not a silent one either: the conversation the person on the
           // other end is still holding in their head no longer exists here.
-          threadLost = String((err as { message?: string })?.message ?? err).replace(/\s+/g, ' ').trim().slice(0, 120)
+          threadLost = clipUnits(String((err as { message?: string })?.message ?? err).replace(/\s+/g, ' ').trim(), 120)
             || 'the app-server rejected the resume'
           this.state.threadId = undefined
         }
@@ -1752,7 +1793,7 @@ export class ChannelDispatcher {
     if (active.message.control === 'compact') this.state.compacting = undefined
     this.state.lastTurnError = {
       at: new Date().toISOString(),
-      detail: `stalled with no progress; ${why}`.slice(0, 240),
+      detail: clipUnits(`stalled with no progress; ${why}`, 240),
       source: active.route.source,
       messageId: active.message.id,
       transient: false,
@@ -1988,7 +2029,7 @@ export class ChannelDispatcher {
         if (failedDetail && !fallback && !stopped) {
           this.state.lastTurnError = {
             at: new Date().toISOString(),
-            detail: (stalled ? `stalled with no progress; ${failedDetail}` : failedDetail).replace(/\s+/g, ' ').trim().slice(0, 240),
+            detail: clipUnits((stalled ? `stalled with no progress; ${failedDetail}` : failedDetail).replace(/\s+/g, ' ').trim(), 240),
             source: completed.route.source,
             messageId: completed.message.id,
             transient,
