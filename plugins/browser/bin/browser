@@ -282,10 +282,22 @@ usage() {
                                       # A fill/type step with "saved":"<name>.login"
                                       # (.password, .2fa = the current code; a bare
                                       # <name> for a one-value item; a card's
-                                      # .number .exp .cvc .holder) types a login
+                                      # .number .exp .cvc .holder; a signature's
+                                      # .signer .title) types a login
 
                                       # the owner saved, never shown to you
                                       # (names: sudo 5dive secret saved ls).
+                                      # An upload step with "saved":"<name>.image"
+                                      # puts the owner's saved signature on a
+                                      # signing page (DocuSign, Dropbox Sign…);
+                                      # it ASKS the owner first (kind sign).
+  5dive browser sign-pdf <in.pdf> --with=<name> --out=<signed.pdf> [--page=<n>|last]
+       [--at=<x>,<y>] [--width=<pt>] [--to="<other party>"] [--title="<document>"] [--approved=<id>]
+                                      # the owner's saved signature, name and date
+                                      # on a PDF. ASKS the owner first (exit 73)
+                                      # with a picture of the page; on their yes
+                                      # re-run with --approved=<id>. --at is PDF
+                                      # points from the bottom-left (72 = 1 inch).
   5dive browser download <url> [--out=<file|dir>]
                                       # save the FILE at a URL (a PDF invoice, a
                                       # statement, a CSV) with the site's login, as
@@ -315,9 +327,11 @@ usage() {
                                       # the owner's yes: those exact steps, once, 30 min.
                                       # From an agent seat's sudo it needs the proof the
                                       # owner was handed (their Telegram Approve button).
-  5dive browser approvals policy [--json]   # the four kinds, and mode: standard|yolo|careful|custom
+  5dive browser approvals policy [--json]   # the kinds, and mode: standard|yolo|careful|custom
   sudo 5dive browser approvals policy set standard|yolo|careful
-  sudo 5dive browser approvals policy set <pay|publish|send|delete>=ask|allow|always
+  sudo 5dive browser approvals policy set <pay|publish|send|delete|sign>=ask|allow|always
+                                      # sign (the owner's saved signature on a
+                                      # document) asks under every preset.
                                       # the owner's standing answer per kind: allow (the
                                       # step runs and is logged; send and publish still
                                       # ask right after a page was read), always (runs
@@ -2247,6 +2261,14 @@ _stack_install_x() {
     fi
   done
   (( failed )) && _stack_apt_said "install ${pk[*]}" "$err"
+  # DIVE-10570: pdftoppm draws the page an owner is asked to let an agent sign.
+  # Quiet and best effort, beside the X packages and never a stack item: a box
+  # without it still browses and still signs; its ask just carries no picture.
+  if ! _have pdftoppm; then
+    local keep="$_STACK_APT_ERR"
+    _stack_apt install poppler-utils >/dev/null 2>&1 || true
+    _STACK_APT_ERR="$keep"
+  fi
   return 0
 }
 
@@ -9293,8 +9315,13 @@ _sudo_is_seat() { [[ "${SUDO_USER:-}" == agent-* ]]; }
 # grants is not a policy and the default applies, so a seat can neither loosen
 # nor tighten it. A kind the file leaves out, or gives any other value, is the
 # default too.
-APPROVAL_KINDS="pay publish send delete"
-APPROVAL_DEFAULTS='{"pay":"ask","publish":"allow","send":"allow","delete":"allow"}'
+# DIVE-10570: a fifth kind, sign: the owner's saved signature put on a document
+# (an upload of "saved":"<name>.image", a Sign button, or `sign-pdf`). It asks by
+# default and NO preset lets it through: yolo is the four above, so an owner who
+# picked yolo before signing existed is still asked before each signature. Only
+# `approvals policy set sign=allow` (or always) turns it off.
+APPROVAL_KINDS="pay publish send delete sign"
+APPROVAL_DEFAULTS='{"pay":"ask","publish":"allow","send":"allow","delete":"allow","sign":"ask"}'
 _policy_file() { printf '%s\n' "${FIVEDIVE_BROWSER_APPROVAL_POLICY:-$PROFILE_ROOT/.approval-policy.json}"; }
 _policy_owned() {  # the owner's file as an object, {} when there is no file that counts
   local f cur='{}'; f="$(_policy_file)"
@@ -9331,8 +9358,9 @@ _policy_effective() {
 }
 # standard (the per-kind default: pay asks, the other three allow), yolo (all four
 # allow, or always: nothing asks), careful (all four ask), or custom — computed, never stored.
+# DIVE-10570: yolo is the four allowing, whatever sign says (no preset allows it).
 _policy_mode() { jq -r --argjson d "$APPROVAL_DEFAULTS" \
-  'if . == $d then "standard" elif ([.[]] | all(. == "allow" or . == "always")) then "yolo" elif ([.[]] | all(. == "ask")) then "careful" else "custom" end'; }
+  'if . == $d then "standard" elif ((.sign // "ask") == "ask" and ([del(.sign)[]] | all(. == "allow" or . == "always"))) then "yolo" elif ([.[]] | all(. == "ask")) then "careful" else "custom" end'; }
 
 # One line an owner can read for a request's payload, in a fixed order; empty when
 # the page gave none, and the caller then SAYS so rather than showing the label.
@@ -9344,7 +9372,10 @@ _payload_line() {  # <payload-json>
       (if .payee then "to " + .payee else empty end),
       (if .amount then .amount else empty end),
       (if .text then "\"" + .text + "\"" else empty end),
-      (if .item then "\"" + .item + "\"" else empty end) ] | join(" · ") end' <<<"${1:-null}" 2>/dev/null
+      (if .item then "\"" + .item + "\"" else empty end),
+      (if .document then "document \"" + .document + "\"" else empty end),
+      (if .party then "with " + .party else empty end),
+      (if .page then "page " + (.page | tostring) else empty end) ] | join(" · ") end' <<<"${1:-null}" 2>/dev/null
 }
 
 _act_hash() {  # _act_hash <site> <steps-json> — what an approval is bound to
@@ -9398,7 +9429,7 @@ _owner_ask() {  # <site> <hash> <steps-json> <stderr-file> <page> <screenshot> <
     _ASK_TYPED="$(_ask_typed "$steps" "$why" "$_ASK_LABEL" "$title" "$page")" || _ASK_TYPED=null
     [[ -n "$_ASK_TYPED" ]] || _ASK_TYPED=null
   fi
-  local verb; case "$_ASK_CLS" in pay) verb="pay or place an order" ;; publish) verb="post or publish" ;; send) verb="send a message" ;; delete) verb="delete something" ;; *) verb="do something only the owner can allow" ;; esac
+  local verb; case "$_ASK_CLS" in pay) verb="pay or place an order" ;; publish) verb="post or publish" ;; send) verb="send a message" ;; delete) verb="delete something" ;; sign) verb="sign a document with the owner's signature" ;; *) verb="do something only the owner can allow" ;; esac
   _ASK_ID=""; _ASK_REUSED=""; local ad=""
   if ad="$(_approval_dir)" && mkdir -p "$ad" && chmod 700 "$ad"; then
     _ASK_REUSED="$(_ask_pending_same "$ad" "$site" "$hash" "$_ASK_STEP" "$page" "$_ASK_CLS" "$_ASK_PAYLOAD" "$_ASK_TYPED")"
@@ -9700,8 +9731,11 @@ SAVED_NAME_RE='^[a-z][a-z0-9-]{0,39}$'
 # bare name is a one-value item, so DIVE-6844's items keep filling as before.
 # DIVE-7381: a card's fields, "visa.number", "visa.exp" (MM/YY), "visa.cvc",
 # "visa.holder" (the name on the card).
-SAVED_REF_RE='^[a-z][a-z0-9-]{0,39}(\.(login|password|2fa|number|exp|cvc|holder))?$'
-SAVED_CARD_REF_RE='\.(number|exp|cvc|holder)$'
+# DIVE-10570: a signature's fields, "my-signature.image" (the picture, only ever in
+# an upload step, and every such step asks the owner: kind sign), ".signer" (the
+# name under it) and ".title". Like a card, a signature is bound to no site.
+SAVED_REF_RE='^[a-z][a-z0-9-]{0,39}(\.(login|password|2fa|number|exp|cvc|holder|image|signer|title))?$'
+SAVED_CARD_REF_RE='\.(number|exp|cvc|holder|image|signer|title)$'
 # Root's way into the Vault: the CLI's `secret _reveal`, which decrypts the item
 # and writes down who used it where. A box whose CLI predates it is read directly.
 SAVED_CLI=/usr/local/bin/5dive
@@ -9721,9 +9755,10 @@ fi
 _act_saved_check() {  # <steps>
   local bad
   bad=$(jq -r --arg re "$SAVED_REF_RE" '[.[] | select(has("saved"))
-      | select((.op != "fill" and .op != "type") or (.saved | type != "string") or (.saved | test($re) | not) or has("value"))]
+      | select((.saved | type != "string") or (.saved | test($re) | not) or has("value")
+               or (if (.saved | endswith(".image")) then (.op != "upload" or has("path")) else (.op != "fill" and .op != "type") end))]
       | first // empty | tojson' <<<"$steps")
-  [[ -z "$bad" ]] || die "$E_USAGE" "a saved login goes in a fill or type step, by name and with no value of its own: {\"op\":\"fill\",\"selector\":\"…\",\"saved\":\"github.password\"} (fields: <name>.login, <name>.password, <name>.2fa; a card's <name>.number, .exp, .cvc, .holder; a bare <name> for a one-value item). Got: $(jq -c 'del(.value)' <<<"$bad")"
+  [[ -z "$bad" ]] || die "$E_USAGE" "a saved login goes in a fill or type step, by name and with no value of its own: {\"op\":\"fill\",\"selector\":\"…\",\"saved\":\"github.password\"} (fields: <name>.login, <name>.password, <name>.2fa; a card's <name>.number, .exp, .cvc, .holder; a signature's <name>.signer, .title; a bare <name> for a one-value item). A signature's picture goes only in an upload step with no path: {\"op\":\"upload\",\"selector\":\"…\",\"saved\":\"<name>.image\"}, and it asks the owner first. Got: $(jq -c 'del(.value)' <<<"$bad")"
 }
 
 # An item's store key, and a ref's: linkedin-password -> LINKEDIN_PASSWORD,
@@ -9930,7 +9965,8 @@ for (const f of ["page.html", "after.json", "tree.json", "exec.err", "page.md", 
 _act_upload_stage() {  # <steps-file> <stage>
   local f="$1" st="$2" i up mime
   jq -e 'any(.[]; .op=="upload")' "$f" >/dev/null 2>&1 || return 0
-  for i in $(jq -r 'to_entries[] | select(.value.op=="upload") | .key' "$f"); do
+  # DIVE-10570: a saved signature's upload already carries its file (from root).
+  for i in $(jq -r 'to_entries[] | select(.value.op=="upload" and (.value | has("file") | not)) | .key' "$f"); do
     up=$(jq -r --argjson i "$i" '.[$i].path' "$f")
     mime=$(file -b --mime-type -- "$up" 2>/dev/null || true); [[ "$mime" =~ ^[a-z]+/[A-Za-z0-9.+-]+$ ]] || mime=application/octet-stream
     ( umask 077; base64 -w0 -- "$up" > "$st/up.b64" ) || return 1
@@ -9938,7 +9974,7 @@ _act_upload_stage() {  # <steps-file> <stage>
         '.[$i].file = {name:$n, mimeType:$m, b64:$b}' "$f" > "$f.new" && mv -f "$f.new" "$f" ) || return 1
     rm -f -- "$st/up.b64"
   done
-  _audit_row "$_SITE_DIR" "act-upload" "$(jq -c '[.[] | select(.op=="upload") | .path]' "$f" | cut -c1-300)" 2>/dev/null || true
+  _audit_row "$_SITE_DIR" "act-upload" "$(jq -c '[.[] | select(.op=="upload") | (.path // (if .sign then "the owner'"'"'s saved signature" else null end))]' "$f" | cut -c1-300)" 2>/dev/null || true
   return 0
 }
 
@@ -10022,7 +10058,7 @@ cmd_act() {
     [[ -f "$up" && -r "$up" ]] || die "$E_USAGE" "an upload step's file must be a regular file this seat can read; $up is not. Nothing ran."
     upsz=$(stat -c %s -- "$up" 2>/dev/null || echo 0)
     (( upsz <= ACT_UPLOAD_MAX_BYTES )) || die "$E_USAGE" "$up is $upsz bytes, over the $ACT_UPLOAD_MAX_BYTES an upload step carries. Nothing ran."
-  done < <(jq -r '.[] | select(.op=="upload") | .path // ""' <<<"$steps")
+  done < <(jq -r '.[] | select(.op=="upload" and (has("saved") | not)) | .path // ""' <<<"$steps")
   if jq -e 'any(.[]; .op=="upload" and ((.selector // "") == ""))' <<<"$steps" >/dev/null 2>&1; then
     die "$E_USAGE" "an upload step names the file input it sets: {\"op\":\"upload\",\"selector\":\"ref=…\",\"path\":\"/absolute/path\"} (the page map lists file inputs as button refs; the Upload button's ref works). Nothing ran."
   fi
@@ -10134,7 +10170,9 @@ cmd_act() {
   local steps_file="$stage/steps.json"
   ( umask 077; if [[ -n "$saved_json" ]]; then
       jq -c --slurpfile v <(printf '%s' "$saved_json") \
-        'map(if has("saved") then (.value = $v[0][.saved].value) | (.host = ($v[0][.saved].host // "")) | del(.saved) else . end)' <<<"$steps"
+        'map(if has("saved") and .op == "upload" then
+               (.file = {name: "signature.png", mimeType: "image/png", b64: $v[0][.saved].value}) | (.sign = true) | del(.saved)
+             elif has("saved") then (.value = $v[0][.saved].value) | (.host = ($v[0][.saved].host // "")) | del(.saved) else . end)' <<<"$steps"
     else printf '%s' "$steps"; fi > "$steps_file" ) || die "$E_UNAVAILABLE" "cannot stage the act's steps"
   _act_upload_stage "$steps_file" "$stage" || die "$E_UNAVAILABLE" "cannot stage the act's upload"
   # The kinds the owner lets through without asking, read once, before a step.
@@ -11455,7 +11493,7 @@ cmd_approval_policy() {
       set) set=1 ;;
       standard|yolo|careful) [[ -z "$preset" ]] || die "$E_USAGE" "approvals policy set takes one preset: standard, yolo or careful"; preset="$a" ;;
       *=*) pairs+=("$a") ;;
-      -h|--help) printf 'usage: 5dive browser approvals policy [--json]\n       sudo 5dive browser approvals policy set standard|yolo|careful\n       sudo 5dive browser approvals policy set <%s>=ask|allow|always ...\n\n       standard (the default): paying stops for your approval; posting, sending and\n       deleting go ahead and are logged. yolo: all four go ahead. careful: all four ask.\n       allow: goes ahead, but asks right after the agent read a page this turn (a page can\n       carry hidden orders). always: goes ahead even then, e.g. send=always to let agents\n       answer private messages while paying still asks.\n' "${APPROVAL_KINDS// /|}"; return 0 ;;
+      -h|--help) printf 'usage: 5dive browser approvals policy [--json]\n       sudo 5dive browser approvals policy set standard|yolo|careful\n       sudo 5dive browser approvals policy set <%s>=ask|allow|always ...\n\n       standard (the default): paying stops for your approval; posting, sending and\n       deleting go ahead and are logged. yolo: all four go ahead. careful: all four ask.\n       sign (your saved signature on a document) asks under every preset; only\n       sign=allow turns that off.\n       allow: goes ahead, but asks right after the agent read a page this turn (a page can\n       carry hidden orders). always: goes ahead even then, e.g. send=always to let agents\n       answer private messages while paying still asks.\n' "${APPROVAL_KINDS// /|}"; return 0 ;;
       *) die "$E_USAGE" "approvals policy: unexpected '$a' — usage: $usage" ;;
     esac
   done
@@ -11467,8 +11505,8 @@ cmd_approval_policy() {
     local cur k v; cur="$(_policy_json)"
     case "$preset" in
       standard) cur="$APPROVAL_DEFAULTS" ;;
-      yolo)     cur='{"pay":"allow","publish":"allow","send":"allow","delete":"allow"}' ;;
-      careful)  cur='{"pay":"ask","publish":"ask","send":"ask","delete":"ask"}' ;;
+      yolo)     cur='{"pay":"allow","publish":"allow","send":"allow","delete":"allow","sign":"ask"}' ;;
+      careful)  cur='{"pay":"ask","publish":"ask","send":"ask","delete":"ask","sign":"ask"}' ;;
     esac
     for a in "${pairs[@]}"; do
       k="${a%%=*}"; v="${a#*=}"
@@ -11573,6 +11611,189 @@ cmd_gate() {
   fi
   jq -r 'to_entries[] | "\(if .key == "*" then "all sites" else .key end)\tasks you first: \(.value | join(", "))"' <<<"$g"
 }
+# ================================================= sign a PDF (DIVE-10570)
+#
+# THE OWNER'S SIGNATURE ON A PDF ON THIS BOX, ASKED FOR EVERY TIME. lodar
+# 2026-12-13: "add your signature in vault", so an agent finishes paperwork end to
+# end instead of stopping for the owner to sign. The signature is a Vault item
+# (`5dive secret link --save=<name> --signature`, phone -> box only), so the same
+# root hop that types a saved login reads it, and the same ask that stops a
+# payment stops a signature: kind `sign`, ask by default, under every preset.
+#
+#   5dive browser sign-pdf <in.pdf> --with=<name> --out=<signed.pdf>
+#       [--page=<n>|last] [--at=<x>,<y>] [--width=<pt>] [--to="<other party>"]
+#       [--title="<document>"] [--no-date] [--approved=<id>]
+#
+# 1. THE SEAT asks. It reads the PDF itself, and the owner is sent the page with a
+#    dashed box where the signature will go (lib/sign-pdf.cjs preview): the real
+#    signature is not in that picture, so asking leaks nothing an agent could
+#    paste somewhere else. The ask is the browser's own (_owner_ask), so the
+#    owner's Approve button, the seat-cannot-approve rule and the 30-minute
+#    window are those of a payment. Exit 73.
+# 2. ON THE OWNER'S YES the agent re-runs the same line with --approved=<id>. The
+#    yes is bound to THIS file's bytes (sha256), the signature's name, the page,
+#    the spot and the size: another file, or another spot, is a new ask.
+# 3. ROOT signs. The seat's sudo re-runs the line (as a saved login's act does);
+#    root reads the PDF AS THE SEAT (never a path root opens for it), checks the
+#    grant again itself (a seat can sudo this verb directly), reads the signature
+#    from the Vault, stamps it, writes the copy back AS THE SEAT and spends the
+#    grant: one yes, one signed copy.
+# An owner who set `approvals policy set sign=allow` is not asked; that signature
+# is logged in allowed.jsonl like any step their policy let through.
+SIGN_PDF_MAX_BYTES="${FIVEDIVE_BROWSER_SIGN_PDF_MAX_BYTES:-31457280}"
+SIGN_PDF_SITE="a PDF on this server"
+_sign_pdf_text() {  # <value> <max> -> one clean line
+  local t="${1//[[:cntrl:]]/ }"; t="${t#"${t%%[![:space:]]*}"}"; t="${t%"${t##*[![:space:]]}"}"
+  printf '%s' "${t:0:$2}"
+}
+cmd_sign_pdf() {
+  local in="" out="" with="" pg="last" at="" width=160 party="" title="" approved="" json=0 date=1 a
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1
+  local usage_line="usage: 5dive browser sign-pdf <in.pdf> --with=<saved signature> --out=<signed.pdf> [--page=<n>|last] [--at=<x>,<y>] [--width=<pt>] [--to=\"<other party>\"] [--title=\"<document>\"] [--no-date] [--approved=<id>]"
+  for a in "$@"; do
+    case "$a" in
+      --with=*) with="${a#*=}" ;;
+      --out=*) out="${a#*=}" ;;
+      --page=*) pg="${a#*=}" ;;
+      --at=*) at="${a#*=}" ;;
+      --width=*) width="${a#*=}" ;;
+      --to=*) party="${a#*=}" ;;
+      --title=*) title="${a#*=}" ;;
+      --approved=*) approved="${a#*=}" ;;
+      --no-date) date=0 ;;
+      --json) json=1 ;;
+      -h|--help) printf '%s\n\n  Puts the owner'"'"'s saved signature (with the name, title and date under it) on\n  one page of a PDF. Every signature asks the owner first (exit 73), with a picture\n  of the page and a box where it will go; on their yes, re-run with --approved=<id>.\n  --at is PDF points from the bottom-left corner of the page (72 = one inch).\n' "$usage_line"; return 0 ;;
+      -*) die "$E_USAGE" "unknown flag $a — $usage_line" ;;
+      *) [[ -z "$in" ]] && in="$a" || die "$E_USAGE" "one PDF at a time: unexpected '$a'" ;;
+    esac
+  done
+  [[ -n "$in" ]] || die "$E_USAGE" "$usage_line"
+  [[ "$with" =~ $SAVED_NAME_RE ]] || die "$E_USAGE" "--with=<name> names the signature the owner saved in the Vault (the app's Vault › Add a signature). $usage_line"
+  [[ -n "$out" ]] || die "$E_USAGE" "--out=<file.pdf> is where the signed copy goes. $usage_line"
+  [[ "$pg" == last || "$pg" =~ ^[1-9][0-9]{0,4}$ ]] || die "$E_USAGE" "--page is a page number or last; got: $pg"
+  [[ -z "$at" || "$at" =~ ^[0-9]{1,4}(\.[0-9]{1,2})?,[0-9]{1,4}(\.[0-9]{1,2})?$ ]] || die "$E_USAGE" "--at is <x>,<y> in PDF points from the bottom-left corner (72 = one inch), e.g. --at=72,120; got: $at"
+  [[ "$width" =~ ^[0-9]{2,3}$ ]] && (( width >= 40 && width <= 400 )) || die "$E_USAGE" "--width is the signature's width in points, 40-400; got: $width"
+  [[ -z "$approved" || "$approved" =~ ^[a-z0-9._-]+-[0-9a-f]{12}$ ]] || die "$E_USAGE" "--approved takes the id the ask printed; got: $approved"
+  party="$(_sign_pdf_text "$party" 120)"; title="$(_sign_pdf_text "$title" 160)"
+  command -v jq >/dev/null 2>&1 || die "$E_UNAVAILABLE" "jq is required"
+  command -v node >/dev/null 2>&1 || die "$E_UNAVAILABLE" "sign-pdf needs Node.js (sudo 5dive browser setup installs it)"
+  in="$(realpath -m -- "$in")"; out="$(realpath -m -- "$out")"
+  [[ "$out" == *.pdf || "$out" == *.PDF ]] || die "$E_USAGE" "--out must name a .pdf file; got: $out"
+  [[ "$out" != "$in" ]] || die "$E_USAGE" "--out must be a new file, not the PDF being signed (the original stays as it was)"
+
+  # WHO IT IS FOR. Root only ever runs this for a seat (its own sudo re-run).
+  local seat
+  if [[ $EUID -eq 0 ]]; then
+    seat="${SUDO_USER:-}"
+    [[ -n "$seat" && "$seat" != root ]] || die "$E_USAGE" "sign-pdf signs for an agent: run it as that agent, not as root"
+  else
+    seat="$(id -un)"
+  fi
+  # THE PDF, READ AS THE SEAT into a private copy: root never opens a path for it.
+  local st; st="$(umask 077; mktemp -d "${TMPDIR:-/tmp}/5dive-sign.XXXXXXXX")" || die "$E_UNAVAILABLE" "no temp space"
+  _SIGN_ST="$st"; trap 'rm -rf -- "${_SIGN_ST:?}"' EXIT
+  if [[ $EUID -eq 0 ]]; then
+    runuser -u "$seat" -- head -c "$((SIGN_PDF_MAX_BYTES + 1))" -- "$in" > "$st/in.pdf" 2>/dev/null || die "$E_USAGE" "$in is not a file this agent can read"
+  else
+    [[ -f "$in" && -r "$in" ]] || die "$E_USAGE" "$in is not a file this agent can read"
+    head -c "$((SIGN_PDF_MAX_BYTES + 1))" -- "$in" > "$st/in.pdf" || die "$E_USAGE" "$in could not be read"
+  fi
+  local sz; sz=$(stat -c %s "$st/in.pdf")
+  (( sz <= SIGN_PDF_MAX_BYTES )) || die "$E_USAGE" "$in is over $((SIGN_PDF_MAX_BYTES / 1048576)) MB; that is not a document to sign here"
+  [[ "$(head -c 5 "$st/in.pdf")" == "%PDF-" ]] || die "$E_USAGE" "$in is not a PDF"
+  local sha; sha=$(sha256sum "$st/in.pdf" | cut -d' ' -f1)
+  local spec; spec=$(jq -nc --arg sha "$sha" --arg w "$with" --arg p "$pg" --arg at "$at" --argjson wd "$width" --arg to "$party" --arg t "$title" --argjson d "$date" \
+    '{pdf:$sha, with:$w, page:$p, at:$at, width:$wd, date:($d == 1), to:$to, title:$t}')
+  local hash; hash="$(_act_hash "$SIGN_PDF_SITE" "[$spec]")"
+  local placement; placement=$(jq -nc --arg p "$pg" --arg at "$at" --argjson wd "$width" --arg d "$( (( date )) && date -u +%Y-%m-%d)" \
+    '{page:(if $p == "last" then "last" else ($p | tonumber) end), at:(if $at == "" then null else ($at | split(",") | map(tonumber)) end), width:$wd, date:$d}')
+
+  # THE OWNER'S YES, OR THEIR POLICY, OR AN ASK.
+  local by=""
+  if [[ -n "$approved" ]]; then
+    local grc=0; _act_grant_ok "$approved" "$hash" || grc=$?
+    case "$grc" in
+      0) by="approval $approved" ;;
+      2) die "$E_NEEDS_OWNER" "approval $approved was given for another document, signature or spot. The owner's yes covers exactly the page they were shown; ask again for this one (run it without --approved)." ;;
+      3) die "$E_NEEDS_OWNER" "approval $approved has expired (a yes lasts $((APPROVAL_TTL/60)) minutes). Ask again: run it without --approved." ;;
+      *) die "$E_NEEDS_OWNER" "approval $approved has not been given. The owner answers with the Approve button they were sent." ;;
+    esac
+  elif jq -e 'index("sign") != null' <<<"$(_policy_allowed)" >/dev/null 2>&1; then
+    by="policy"
+  elif [[ $EUID -eq 0 ]]; then
+    die "$E_NEEDS_OWNER" "no approval for this signature. Run sign-pdf as the agent (without sudo): it asks the owner, then re-run it with --approved=<id>."
+  else
+    _sign_pdf_ask "$st" "$in" "$with" "$party" "$title" "$hash" "$spec" "$placement" "$json"
+    exit "$E_NEEDS_OWNER"
+  fi
+
+  # ROOT'S HALF: the seat goes through its own sudo, as a saved login's act does.
+  if [[ $EUID -ne 0 ]] && (( ! SAVED_ROOT_SEAM )); then
+    local -a argv=("$in" "--with=$with" "--out=$out" "--page=$pg" "--width=$width")
+    [[ -n "$at" ]] && argv+=("--at=$at"); [[ -n "$party" ]] && argv+=("--to=$party"); [[ -n "$title" ]] && argv+=("--title=$title")
+    (( date )) || argv+=("--no-date"); [[ -n "$approved" ]] && argv+=("--approved=$approved"); (( json )) && argv+=("--json")
+    if [[ "${SAVED_SUDO[0]}" == sudo ]]; then
+      sudo -n -l "${SAVED_SUDO[@]:2}" sign-pdf >/dev/null 2>&1 \
+        || die "$E_PERM" "this agent cannot sign with the owner's signature: reading it takes root, and this seat has no sudo for it. Ask the owner to make it an admin agent."
+    fi
+    rm -rf -- "$st"; trap - EXIT
+    exec "${SAVED_SUDO[@]}" sign-pdf "${argv[@]}"
+  fi
+  local vals t
+  vals="$(_saved_reveal "$seat" pdf "$with.image" "$with.signer")" || exit $?
+  t="$( (_saved_reveal "$seat" pdf "$with.title") 2>/dev/null )" || t='{}'
+  local res rc=0
+  res=$(printf '%s\n%s\n' "$vals" "$t" | jq -cs --arg w "$with" '.[0] as $v | (.[1] // {}) as $t
+          | {image: $v[$w + ".image"], signer: ($v[$w + ".signer"] // ""), title: ($t[$w + ".title"] // "")}' \
+        | node "$_SELF_DIR/../lib/sign-pdf.cjs" stamp "$st/in.pdf" "$st/signed.pdf" "$placement" 2>"$st/err") || rc=$?
+  vals="" t=""
+  (( rc == 0 )) || die "$([[ $rc == 4 ]] && echo "$E_UNAVAILABLE" || echo "$E_USAGE")" "$(tail -n 1 "$st/err" | tr -d '\000-\037' | cut -c1-300)"
+  if [[ $EUID -eq 0 ]]; then
+    runuser -u "$seat" -- sh -c 'umask 077; cat > "$1"' _ "$out" < "$st/signed.pdf" || die "$E_USAGE" "the signed copy could not be written to $out as $seat"
+  else
+    ( umask 077; cat "$st/signed.pdf" > "$out" ) || die "$E_USAGE" "the signed copy could not be written to $out"
+  fi
+  # ONE YES, ONE SIGNED COPY.
+  local ad; ad="$(_approval_dir)" || ad=""
+  [[ -n "$approved" && -n "$ad" ]] && rm -f -- "${ad:?}/${approved:?}.granted" "${ad:?}/${approved:?}.json" 2>/dev/null
+  local n m; n=$(jq -r '.page' <<<"$res"); m=$(jq -r '.pages' <<<"$res")
+  if [[ "$by" == policy && -n "$ad" ]]; then
+    local line; line=$(jq -nc --argjson at "$(date +%s)" --arg seat "$seat" --arg site "$SIGN_PDF_SITE" --arg f "$in" --arg o "$out" --arg doc "${title:-$(basename -- "$in")}" --arg to "$party" --arg p "$n of $m" \
+      '{at:$at, seat:$seat, site:$site, class:"sign", label:"sign-pdf", payload:({document:$doc, page:$p} + (if $to == "" then {} else {party:$to} end)), page:("file://" + $f), out:$o, allowed_by:"policy"}')
+    if [[ $EUID -eq 0 ]]; then printf '%s\n' "$line" | runuser -u "$seat" -- sh -c 'cat >> "$1"' _ "$ad/allowed.jsonl" 2>/dev/null || true
+    else printf '%s\n' "$line" >> "$ad/allowed.jsonl" 2>/dev/null || true; fi
+  fi
+  if (( json )); then
+    jq -nc --arg o "$out" --argjson p "$n" --argjson m "$m" --arg by "$by" '{verdict:"signed", out:$o, page:$p, pages:$m, by:$by}'
+  else
+    printf 'signed: %s — the owner'"'"'s signature on page %s of %s (%s)\n' "$out" "$n" "$m" "$([[ "$by" == policy ]] && echo "their policy sign=allow; logged" || echo "$by, now spent")"
+  fi
+}
+
+# The seat's ask: the page with a box where the signature will go, then the
+# browser's own ask (kind sign) with the document, the other party and the page.
+_sign_pdf_ask() {  # <stage> <in> <name> <party> <title> <hash> <spec> <placement> <json>
+  local st="$1" in="$2" with="$3" party="$4" title="$5" hash="$6" spec="$7" placement="$8" json="$9" res rc=0
+  res=$(node "$_SELF_DIR/../lib/sign-pdf.cjs" preview "$st/in.pdf" "$st/preview.pdf" "$placement" 2>"$st/err") || rc=$?
+  (( rc == 0 )) || die "$([[ $rc == 4 ]] && echo "$E_UNAVAILABLE" || echo "$E_USAGE")" "$(tail -n 1 "$st/err" | tr -d '\000-\037' | cut -c1-300)"
+  local n m; n=$(jq -r '.page' <<<"$res"); m=$(jq -r '.pages' <<<"$res")
+  local ad shot=""; ad="$(_approval_dir)" && mkdir -p "$ad" && chmod 700 "$ad" || ad=""
+  if [[ -n "$ad" ]] && _have pdftoppm; then
+    pdftoppm -png -r 80 -f "$n" -l "$n" -singlefile "$st/preview.pdf" "$ad/sign-${hash:0:12}" >/dev/null 2>&1 \
+      && [[ -s "$ad/sign-${hash:0:12}.png" ]] && shot="$ad/sign-${hash:0:12}.png"
+  fi
+  local doc; doc="${title:-$(basename -- "$in")}"
+  printf '5dive-needs-owner: %s\n' "$(jq -nc --arg doc "$doc" --arg to "$party" --arg p "$n of $m" --arg w "$with" \
+    '{cls:"sign", label:("sign with the saved signature " + $w), step:1, payload:({document:$doc, page:$p} + (if $to == "" then {} else {party:$to} end))}')" > "$st/exec.err"
+  _owner_ask "$SIGN_PDF_SITE" "$hash" "[$spec]" "$st/exec.err" "file://$in" "$shot" null "sign-pdf" "--approved" "$doc"
+  [[ -n "$shot" ]] || printf '  (no picture of the page went with the ask: this box has no pdftoppm, from the poppler-utils package)\n' >&2
+  if (( json )); then
+    jq -nc --arg id "$_ASK_ID" --arg page "file://$in" --argjson pl "$_ASK_PAYLOAD" --arg shot "$shot" --arg again "$_ASK_REUSED" \
+      '{verdict:"needs_owner", approval:$id, class:"sign", payload:$pl, page:$page}
+       + (if $shot != "" then {screenshot:$shot} else {} end) + (if $again != "" then {asked_before:true} else {} end)'
+  fi
+}
+
 cmd_approve() {
   local id="" deny=0 proof="" a
   for a in "$@"; do
@@ -16100,6 +16321,7 @@ case "${1:-}" in
   mint)  shift; cmd_mint "$@" ;;
   tools|tool) shift; cmd_tools "$@" ;;
   approve) shift; cmd_approve "$@" ;;
+  sign-pdf) shift; cmd_sign_pdf "$@" ;;
   approvals) shift; cmd_approvals "$@" ;;
   gate|gates) shift; cmd_gate "$@" ;;
   # Not in usage: the session daemon re-enters here as the profile's owner.

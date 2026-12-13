@@ -379,7 +379,15 @@ in an `act`. A login item has fields: `<name>.login`, `<name>.password` and `<na
 types the current 6-digit code; a bare `"saved":"<name>"` is a one-value item. A card the owner
 saved (`saved ls` shows "card ending 1234") has `<name>.number`, `<name>.exp` (MM/YY),
 `<name>.cvc` and `<name>.holder`; unlike a login it is not bound to one site, and the pay click
-still asks the owner (pay=ask). The value is typed
+still asks the owner (pay=ask). A signature the owner saved (`saved ls` shows "(signature)") has
+`<name>.signer` and `<name>.title` to type, and `<name>.image`, which goes only in an upload step:
+`{"op":"upload","selector":"ref=…","saved":"<name>.image"}`. **Every signature asks the owner
+first** (kind `sign`, exit 73 with the page's screenshot), and so does a click on a signing button
+(Adopt and Sign, Sign now, Finish signing); on their yes re-run with `--approved=<id>`. A PDF on
+this box: `5dive browser sign-pdf <in.pdf> --with=<name> --out=<signed.pdf> [--page=<n>|last]
+[--at=<x>,<y>] --to="<other party>" --title="<document>"` asks the same way, with a picture of the
+page and a box where the signature goes; never sign without that yes, and never put the
+signature in a file or a chat yourself. The value is typed
 
 into the page and never shown to you: not in the output, the page text or a picture. On a
 site in input mode (no DOM), click the field first, then `{"op":"type","saved":"github.password"}`

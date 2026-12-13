@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Added — browser 1.111.0 mirror: the owner's signature, and every signature asks the owner first (DIVE-10570)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10570-signature (1.111.0). A fifth approval kind, `sign`, asks by default under every preset; `5dive browser sign-pdf` puts the signature the owner saved in the Vault on a PDF after their yes (bound to that file and spot, spent once; the ask shows the page with a box where it goes), and an upload of `"saved":"<name>.image"` or a click on Adopt and Sign / Sign now stops as `sign`. pdf-lib 1.17.1 is committed as `lib/pdf.bundle.cjs`. The parity job runs the new `browser_sign_pdf_unit.sh`.
+
 ### Fixed — hosted 0.6.1: a new team's first job survives the switch to the owner's own AI, and shows on Tasks from the first minute (DIVE-10544)
 
 - lodar, 12-13, signing up as a Market Publishers buyer: the report he picked during onboarding was never worked and Tasks showed nothing. The first job went to the team lead as a one-shot `agent ask` typed into its window. Three minutes later he connected his own AI, the box moved the team onto it, and that move restarts every seat. The fresh session never saw the ask, nothing re-sent it, and the job stayed "running" with no task on the board.

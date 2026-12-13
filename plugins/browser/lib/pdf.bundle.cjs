@@ -21437,3 +21437,596 @@ var require_PDFPage = __commonJS({
             options = {};
           }
           utils_1.assertIs(image, "image", [[PDFImage_1.default, "PDFImage"]]);
+          utils_1.assertOrUndefined(options.x, "options.x", ["number"]);
+          utils_1.assertOrUndefined(options.y, "options.y", ["number"]);
+          utils_1.assertOrUndefined(options.width, "options.width", ["number"]);
+          utils_1.assertOrUndefined(options.height, "options.height", ["number"]);
+          utils_1.assertOrUndefined(options.rotate, "options.rotate", [[Object, "Rotation"]]);
+          utils_1.assertOrUndefined(options.xSkew, "options.xSkew", [[Object, "Rotation"]]);
+          utils_1.assertOrUndefined(options.ySkew, "options.ySkew", [[Object, "Rotation"]]);
+          utils_1.assertRangeOrUndefined(options.opacity, "opacity.opacity", 0, 1);
+          utils_1.assertIsOneOfOrUndefined(options.blendMode, "options.blendMode", PDFPageOptions_1.BlendMode);
+          var xObjectKey = this.node.newXObject("Image", image.ref);
+          var graphicsStateKey = this.maybeEmbedGraphicsState({
+            opacity: options.opacity,
+            blendMode: options.blendMode
+          });
+          var contentStream = this.getContentStream();
+          contentStream.push.apply(contentStream, operations_1.drawImage(xObjectKey, {
+            x: (_a = options.x) !== null && _a !== void 0 ? _a : this.x,
+            y: (_b = options.y) !== null && _b !== void 0 ? _b : this.y,
+            width: (_c = options.width) !== null && _c !== void 0 ? _c : image.size().width,
+            height: (_d = options.height) !== null && _d !== void 0 ? _d : image.size().height,
+            rotate: (_e = options.rotate) !== null && _e !== void 0 ? _e : rotations_1.degrees(0),
+            xSkew: (_f = options.xSkew) !== null && _f !== void 0 ? _f : rotations_1.degrees(0),
+            ySkew: (_g = options.ySkew) !== null && _g !== void 0 ? _g : rotations_1.degrees(0),
+            graphicsState: graphicsStateKey
+          }));
+        };
+        PDFPage2.prototype.drawPage = function(embeddedPage, options) {
+          var _a, _b, _c, _d, _e;
+          if (options === void 0) {
+            options = {};
+          }
+          utils_1.assertIs(embeddedPage, "embeddedPage", [
+            [PDFEmbeddedPage_1.default, "PDFEmbeddedPage"]
+          ]);
+          utils_1.assertOrUndefined(options.x, "options.x", ["number"]);
+          utils_1.assertOrUndefined(options.y, "options.y", ["number"]);
+          utils_1.assertOrUndefined(options.xScale, "options.xScale", ["number"]);
+          utils_1.assertOrUndefined(options.yScale, "options.yScale", ["number"]);
+          utils_1.assertOrUndefined(options.width, "options.width", ["number"]);
+          utils_1.assertOrUndefined(options.height, "options.height", ["number"]);
+          utils_1.assertOrUndefined(options.rotate, "options.rotate", [[Object, "Rotation"]]);
+          utils_1.assertOrUndefined(options.xSkew, "options.xSkew", [[Object, "Rotation"]]);
+          utils_1.assertOrUndefined(options.ySkew, "options.ySkew", [[Object, "Rotation"]]);
+          utils_1.assertRangeOrUndefined(options.opacity, "opacity.opacity", 0, 1);
+          utils_1.assertIsOneOfOrUndefined(options.blendMode, "options.blendMode", PDFPageOptions_1.BlendMode);
+          var xObjectKey = this.node.newXObject("EmbeddedPdfPage", embeddedPage.ref);
+          var graphicsStateKey = this.maybeEmbedGraphicsState({
+            opacity: options.opacity,
+            blendMode: options.blendMode
+          });
+          var xScale = options.width !== void 0 ? options.width / embeddedPage.width : options.xScale !== void 0 ? options.xScale : 1;
+          var yScale = options.height !== void 0 ? options.height / embeddedPage.height : options.yScale !== void 0 ? options.yScale : 1;
+          var contentStream = this.getContentStream();
+          contentStream.push.apply(contentStream, operations_1.drawPage(xObjectKey, {
+            x: (_a = options.x) !== null && _a !== void 0 ? _a : this.x,
+            y: (_b = options.y) !== null && _b !== void 0 ? _b : this.y,
+            xScale,
+            yScale,
+            rotate: (_c = options.rotate) !== null && _c !== void 0 ? _c : rotations_1.degrees(0),
+            xSkew: (_d = options.xSkew) !== null && _d !== void 0 ? _d : rotations_1.degrees(0),
+            ySkew: (_e = options.ySkew) !== null && _e !== void 0 ? _e : rotations_1.degrees(0),
+            graphicsState: graphicsStateKey
+          }));
+        };
+        PDFPage2.prototype.drawSvgPath = function(path, options) {
+          var _a, _b, _c, _d, _e, _f, _g, _h, _j;
+          if (options === void 0) {
+            options = {};
+          }
+          utils_1.assertIs(path, "path", ["string"]);
+          utils_1.assertOrUndefined(options.x, "options.x", ["number"]);
+          utils_1.assertOrUndefined(options.y, "options.y", ["number"]);
+          utils_1.assertOrUndefined(options.scale, "options.scale", ["number"]);
+          utils_1.assertOrUndefined(options.rotate, "options.rotate", [[Object, "Rotation"]]);
+          utils_1.assertOrUndefined(options.borderWidth, "options.borderWidth", ["number"]);
+          utils_1.assertOrUndefined(options.color, "options.color", [[Object, "Color"]]);
+          utils_1.assertRangeOrUndefined(options.opacity, "opacity.opacity", 0, 1);
+          utils_1.assertOrUndefined(options.borderColor, "options.borderColor", [
+            [Object, "Color"]
+          ]);
+          utils_1.assertOrUndefined(options.borderDashArray, "options.borderDashArray", [
+            Array
+          ]);
+          utils_1.assertOrUndefined(options.borderDashPhase, "options.borderDashPhase", [
+            "number"
+          ]);
+          utils_1.assertIsOneOfOrUndefined(options.borderLineCap, "options.borderLineCap", operators_1.LineCapStyle);
+          utils_1.assertRangeOrUndefined(options.borderOpacity, "options.borderOpacity", 0, 1);
+          utils_1.assertIsOneOfOrUndefined(options.blendMode, "options.blendMode", PDFPageOptions_1.BlendMode);
+          var graphicsStateKey = this.maybeEmbedGraphicsState({
+            opacity: options.opacity,
+            borderOpacity: options.borderOpacity,
+            blendMode: options.blendMode
+          });
+          if (!("color" in options) && !("borderColor" in options)) {
+            options.borderColor = colors_1.rgb(0, 0, 0);
+          }
+          var contentStream = this.getContentStream();
+          contentStream.push.apply(contentStream, operations_1.drawSvgPath(path, {
+            x: (_a = options.x) !== null && _a !== void 0 ? _a : this.x,
+            y: (_b = options.y) !== null && _b !== void 0 ? _b : this.y,
+            scale: options.scale,
+            rotate: (_c = options.rotate) !== null && _c !== void 0 ? _c : rotations_1.degrees(0),
+            color: (_d = options.color) !== null && _d !== void 0 ? _d : void 0,
+            borderColor: (_e = options.borderColor) !== null && _e !== void 0 ? _e : void 0,
+            borderWidth: (_f = options.borderWidth) !== null && _f !== void 0 ? _f : 0,
+            borderDashArray: (_g = options.borderDashArray) !== null && _g !== void 0 ? _g : void 0,
+            borderDashPhase: (_h = options.borderDashPhase) !== null && _h !== void 0 ? _h : void 0,
+            borderLineCap: (_j = options.borderLineCap) !== null && _j !== void 0 ? _j : void 0,
+            graphicsState: graphicsStateKey
+          }));
+        };
+        PDFPage2.prototype.drawLine = function(options) {
+          var _a, _b, _c, _d, _e;
+          utils_1.assertIs(options.start, "options.start", [
+            [Object, "{ x: number, y: number }"]
+          ]);
+          utils_1.assertIs(options.end, "options.end", [
+            [Object, "{ x: number, y: number }"]
+          ]);
+          utils_1.assertIs(options.start.x, "options.start.x", ["number"]);
+          utils_1.assertIs(options.start.y, "options.start.y", ["number"]);
+          utils_1.assertIs(options.end.x, "options.end.x", ["number"]);
+          utils_1.assertIs(options.end.y, "options.end.y", ["number"]);
+          utils_1.assertOrUndefined(options.thickness, "options.thickness", ["number"]);
+          utils_1.assertOrUndefined(options.color, "options.color", [[Object, "Color"]]);
+          utils_1.assertOrUndefined(options.dashArray, "options.dashArray", [Array]);
+          utils_1.assertOrUndefined(options.dashPhase, "options.dashPhase", ["number"]);
+          utils_1.assertIsOneOfOrUndefined(options.lineCap, "options.lineCap", operators_1.LineCapStyle);
+          utils_1.assertRangeOrUndefined(options.opacity, "opacity.opacity", 0, 1);
+          utils_1.assertIsOneOfOrUndefined(options.blendMode, "options.blendMode", PDFPageOptions_1.BlendMode);
+          var graphicsStateKey = this.maybeEmbedGraphicsState({
+            borderOpacity: options.opacity,
+            blendMode: options.blendMode
+          });
+          if (!("color" in options)) {
+            options.color = colors_1.rgb(0, 0, 0);
+          }
+          var contentStream = this.getContentStream();
+          contentStream.push.apply(contentStream, operations_1.drawLine({
+            start: options.start,
+            end: options.end,
+            thickness: (_a = options.thickness) !== null && _a !== void 0 ? _a : 1,
+            color: (_b = options.color) !== null && _b !== void 0 ? _b : void 0,
+            dashArray: (_c = options.dashArray) !== null && _c !== void 0 ? _c : void 0,
+            dashPhase: (_d = options.dashPhase) !== null && _d !== void 0 ? _d : void 0,
+            lineCap: (_e = options.lineCap) !== null && _e !== void 0 ? _e : void 0,
+            graphicsState: graphicsStateKey
+          }));
+        };
+        PDFPage2.prototype.drawRectangle = function(options) {
+          var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o;
+          if (options === void 0) {
+            options = {};
+          }
+          utils_1.assertOrUndefined(options.x, "options.x", ["number"]);
+          utils_1.assertOrUndefined(options.y, "options.y", ["number"]);
+          utils_1.assertOrUndefined(options.width, "options.width", ["number"]);
+          utils_1.assertOrUndefined(options.height, "options.height", ["number"]);
+          utils_1.assertOrUndefined(options.rotate, "options.rotate", [[Object, "Rotation"]]);
+          utils_1.assertOrUndefined(options.xSkew, "options.xSkew", [[Object, "Rotation"]]);
+          utils_1.assertOrUndefined(options.ySkew, "options.ySkew", [[Object, "Rotation"]]);
+          utils_1.assertOrUndefined(options.borderWidth, "options.borderWidth", ["number"]);
+          utils_1.assertOrUndefined(options.color, "options.color", [[Object, "Color"]]);
+          utils_1.assertRangeOrUndefined(options.opacity, "opacity.opacity", 0, 1);
+          utils_1.assertOrUndefined(options.borderColor, "options.borderColor", [
+            [Object, "Color"]
+          ]);
+          utils_1.assertOrUndefined(options.borderDashArray, "options.borderDashArray", [
+            Array
+          ]);
+          utils_1.assertOrUndefined(options.borderDashPhase, "options.borderDashPhase", [
+            "number"
+          ]);
+          utils_1.assertIsOneOfOrUndefined(options.borderLineCap, "options.borderLineCap", operators_1.LineCapStyle);
+          utils_1.assertRangeOrUndefined(options.borderOpacity, "options.borderOpacity", 0, 1);
+          utils_1.assertIsOneOfOrUndefined(options.blendMode, "options.blendMode", PDFPageOptions_1.BlendMode);
+          var graphicsStateKey = this.maybeEmbedGraphicsState({
+            opacity: options.opacity,
+            borderOpacity: options.borderOpacity,
+            blendMode: options.blendMode
+          });
+          if (!("color" in options) && !("borderColor" in options)) {
+            options.color = colors_1.rgb(0, 0, 0);
+          }
+          var contentStream = this.getContentStream();
+          contentStream.push.apply(contentStream, operations_1.drawRectangle({
+            x: (_a = options.x) !== null && _a !== void 0 ? _a : this.x,
+            y: (_b = options.y) !== null && _b !== void 0 ? _b : this.y,
+            width: (_c = options.width) !== null && _c !== void 0 ? _c : 150,
+            height: (_d = options.height) !== null && _d !== void 0 ? _d : 100,
+            rotate: (_e = options.rotate) !== null && _e !== void 0 ? _e : rotations_1.degrees(0),
+            xSkew: (_f = options.xSkew) !== null && _f !== void 0 ? _f : rotations_1.degrees(0),
+            ySkew: (_g = options.ySkew) !== null && _g !== void 0 ? _g : rotations_1.degrees(0),
+            borderWidth: (_h = options.borderWidth) !== null && _h !== void 0 ? _h : 0,
+            color: (_j = options.color) !== null && _j !== void 0 ? _j : void 0,
+            borderColor: (_k = options.borderColor) !== null && _k !== void 0 ? _k : void 0,
+            borderDashArray: (_l = options.borderDashArray) !== null && _l !== void 0 ? _l : void 0,
+            borderDashPhase: (_m = options.borderDashPhase) !== null && _m !== void 0 ? _m : void 0,
+            graphicsState: graphicsStateKey,
+            borderLineCap: (_o = options.borderLineCap) !== null && _o !== void 0 ? _o : void 0
+          }));
+        };
+        PDFPage2.prototype.drawSquare = function(options) {
+          if (options === void 0) {
+            options = {};
+          }
+          var size = options.size;
+          utils_1.assertOrUndefined(size, "size", ["number"]);
+          this.drawRectangle(tslib_1.__assign(tslib_1.__assign({}, options), { width: size, height: size }));
+        };
+        PDFPage2.prototype.drawEllipse = function(options) {
+          var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l;
+          if (options === void 0) {
+            options = {};
+          }
+          utils_1.assertOrUndefined(options.x, "options.x", ["number"]);
+          utils_1.assertOrUndefined(options.y, "options.y", ["number"]);
+          utils_1.assertOrUndefined(options.xScale, "options.xScale", ["number"]);
+          utils_1.assertOrUndefined(options.yScale, "options.yScale", ["number"]);
+          utils_1.assertOrUndefined(options.rotate, "options.rotate", [[Object, "Rotation"]]);
+          utils_1.assertOrUndefined(options.color, "options.color", [[Object, "Color"]]);
+          utils_1.assertRangeOrUndefined(options.opacity, "opacity.opacity", 0, 1);
+          utils_1.assertOrUndefined(options.borderColor, "options.borderColor", [
+            [Object, "Color"]
+          ]);
+          utils_1.assertRangeOrUndefined(options.borderOpacity, "options.borderOpacity", 0, 1);
+          utils_1.assertOrUndefined(options.borderWidth, "options.borderWidth", ["number"]);
+          utils_1.assertOrUndefined(options.borderDashArray, "options.borderDashArray", [
+            Array
+          ]);
+          utils_1.assertOrUndefined(options.borderDashPhase, "options.borderDashPhase", [
+            "number"
+          ]);
+          utils_1.assertIsOneOfOrUndefined(options.borderLineCap, "options.borderLineCap", operators_1.LineCapStyle);
+          utils_1.assertIsOneOfOrUndefined(options.blendMode, "options.blendMode", PDFPageOptions_1.BlendMode);
+          var graphicsStateKey = this.maybeEmbedGraphicsState({
+            opacity: options.opacity,
+            borderOpacity: options.borderOpacity,
+            blendMode: options.blendMode
+          });
+          if (!("color" in options) && !("borderColor" in options)) {
+            options.color = colors_1.rgb(0, 0, 0);
+          }
+          var contentStream = this.getContentStream();
+          contentStream.push.apply(contentStream, operations_1.drawEllipse({
+            x: (_a = options.x) !== null && _a !== void 0 ? _a : this.x,
+            y: (_b = options.y) !== null && _b !== void 0 ? _b : this.y,
+            xScale: (_c = options.xScale) !== null && _c !== void 0 ? _c : 100,
+            yScale: (_d = options.yScale) !== null && _d !== void 0 ? _d : 100,
+            rotate: (_e = options.rotate) !== null && _e !== void 0 ? _e : void 0,
+            color: (_f = options.color) !== null && _f !== void 0 ? _f : void 0,
+            borderColor: (_g = options.borderColor) !== null && _g !== void 0 ? _g : void 0,
+            borderWidth: (_h = options.borderWidth) !== null && _h !== void 0 ? _h : 0,
+            borderDashArray: (_j = options.borderDashArray) !== null && _j !== void 0 ? _j : void 0,
+            borderDashPhase: (_k = options.borderDashPhase) !== null && _k !== void 0 ? _k : void 0,
+            borderLineCap: (_l = options.borderLineCap) !== null && _l !== void 0 ? _l : void 0,
+            graphicsState: graphicsStateKey
+          }));
+        };
+        PDFPage2.prototype.drawCircle = function(options) {
+          if (options === void 0) {
+            options = {};
+          }
+          var _a = options.size, size = _a === void 0 ? 100 : _a;
+          utils_1.assertOrUndefined(size, "size", ["number"]);
+          this.drawEllipse(tslib_1.__assign(tslib_1.__assign({}, options), { xScale: size, yScale: size }));
+        };
+        PDFPage2.prototype.setOrEmbedFont = function(font) {
+          var oldFont = this.font;
+          var oldFontKey = this.fontKey;
+          if (font)
+            this.setFont(font);
+          else
+            this.getFont();
+          var newFont = this.font;
+          var newFontKey = this.fontKey;
+          return { oldFont, oldFontKey, newFont, newFontKey };
+        };
+        PDFPage2.prototype.getFont = function() {
+          if (!this.font || !this.fontKey) {
+            var font = this.doc.embedStandardFont(StandardFonts_1.StandardFonts.Helvetica);
+            this.setFont(font);
+          }
+          return [this.font, this.fontKey];
+        };
+        PDFPage2.prototype.resetFont = function() {
+          this.font = void 0;
+          this.fontKey = void 0;
+        };
+        PDFPage2.prototype.getContentStream = function(useExisting) {
+          if (useExisting === void 0) {
+            useExisting = true;
+          }
+          if (useExisting && this.contentStream)
+            return this.contentStream;
+          this.contentStream = this.createContentStream();
+          this.contentStreamRef = this.doc.context.register(this.contentStream);
+          this.node.addContentStream(this.contentStreamRef);
+          return this.contentStream;
+        };
+        PDFPage2.prototype.createContentStream = function() {
+          var operators = [];
+          for (var _i = 0; _i < arguments.length; _i++) {
+            operators[_i] = arguments[_i];
+          }
+          var dict = this.doc.context.obj({});
+          var contentStream = core_1.PDFContentStream.of(dict, operators);
+          return contentStream;
+        };
+        PDFPage2.prototype.maybeEmbedGraphicsState = function(options) {
+          var opacity = options.opacity, borderOpacity = options.borderOpacity, blendMode = options.blendMode;
+          if (opacity === void 0 && borderOpacity === void 0 && blendMode === void 0) {
+            return void 0;
+          }
+          var graphicsState = this.doc.context.obj({
+            Type: "ExtGState",
+            ca: opacity,
+            CA: borderOpacity,
+            BM: blendMode
+          });
+          var key = this.node.newExtGState("GS", graphicsState);
+          return key;
+        };
+        PDFPage2.prototype.scaleAnnot = function(annot, x, y) {
+          var selectors = ["RD", "CL", "Vertices", "QuadPoints", "L", "Rect"];
+          for (var idx = 0, len = selectors.length; idx < len; idx++) {
+            var list = annot.lookup(core_1.PDFName.of(selectors[idx]));
+            if (list instanceof core_1.PDFArray)
+              list.scalePDFNumbers(x, y);
+          }
+          var inkLists = annot.lookup(core_1.PDFName.of("InkList"));
+          if (inkLists instanceof core_1.PDFArray) {
+            for (var idx = 0, len = inkLists.size(); idx < len; idx++) {
+              var arr = inkLists.lookup(idx);
+              if (arr instanceof core_1.PDFArray)
+                arr.scalePDFNumbers(x, y);
+            }
+          }
+        };
+        PDFPage2.of = function(leafNode, ref, doc) {
+          return new PDFPage2(leafNode, ref, doc);
+        };
+        PDFPage2.create = function(doc) {
+          utils_1.assertIs(doc, "doc", [[PDFDocument_1.default, "PDFDocument"]]);
+          var dummyRef = core_1.PDFRef.of(-1);
+          var pageLeaf = core_1.PDFPageLeaf.withContextAndParent(doc.context, dummyRef);
+          var pageRef = doc.context.register(pageLeaf);
+          return new PDFPage2(pageLeaf, pageRef, doc);
+        };
+        return PDFPage2;
+      })()
+    );
+    exports2.default = PDFPage;
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/form/PDFButton.js
+var require_PDFButton = __commonJS({
+  "node_modules/pdf-lib/cjs/api/form/PDFButton.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var PDFPage_1 = tslib_1.__importDefault(require_PDFPage());
+    var PDFFont_1 = tslib_1.__importDefault(require_PDFFont());
+    var alignment_1 = require_alignment2();
+    var appearances_1 = require_appearances();
+    var PDFField_1 = tslib_1.__importStar(require_PDFField());
+    var colors_1 = require_colors();
+    var rotations_1 = require_rotations();
+    var core_1 = require_core();
+    var utils_1 = require_utils2();
+    var PDFButton = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFButton2, _super);
+        function PDFButton2(acroPushButton, ref, doc) {
+          var _this = _super.call(this, acroPushButton, ref, doc) || this;
+          utils_1.assertIs(acroPushButton, "acroButton", [
+            [core_1.PDFAcroPushButton, "PDFAcroPushButton"]
+          ]);
+          _this.acroField = acroPushButton;
+          return _this;
+        }
+        PDFButton2.prototype.setImage = function(image, alignment) {
+          if (alignment === void 0) {
+            alignment = alignment_1.ImageAlignment.Center;
+          }
+          var widgets = this.acroField.getWidgets();
+          for (var idx = 0, len = widgets.length; idx < len; idx++) {
+            var widget = widgets[idx];
+            var streamRef = this.createImageAppearanceStream(widget, image, alignment);
+            this.updateWidgetAppearances(widget, { normal: streamRef });
+          }
+          this.markAsClean();
+        };
+        PDFButton2.prototype.setFontSize = function(fontSize) {
+          utils_1.assertPositive(fontSize, "fontSize");
+          this.acroField.setFontSize(fontSize);
+          this.markAsDirty();
+        };
+        PDFButton2.prototype.addToPage = function(text, page, options) {
+          var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l;
+          utils_1.assertOrUndefined(text, "text", ["string"]);
+          utils_1.assertOrUndefined(page, "page", [[PDFPage_1.default, "PDFPage"]]);
+          PDFField_1.assertFieldAppearanceOptions(options);
+          var widget = this.createWidget({
+            x: ((_a = options === null || options === void 0 ? void 0 : options.x) !== null && _a !== void 0 ? _a : 0) - ((_b = options === null || options === void 0 ? void 0 : options.borderWidth) !== null && _b !== void 0 ? _b : 0) / 2,
+            y: ((_c = options === null || options === void 0 ? void 0 : options.y) !== null && _c !== void 0 ? _c : 0) - ((_d = options === null || options === void 0 ? void 0 : options.borderWidth) !== null && _d !== void 0 ? _d : 0) / 2,
+            width: (_e = options === null || options === void 0 ? void 0 : options.width) !== null && _e !== void 0 ? _e : 100,
+            height: (_f = options === null || options === void 0 ? void 0 : options.height) !== null && _f !== void 0 ? _f : 50,
+            textColor: (_g = options === null || options === void 0 ? void 0 : options.textColor) !== null && _g !== void 0 ? _g : colors_1.rgb(0, 0, 0),
+            backgroundColor: (_h = options === null || options === void 0 ? void 0 : options.backgroundColor) !== null && _h !== void 0 ? _h : colors_1.rgb(0.75, 0.75, 0.75),
+            borderColor: options === null || options === void 0 ? void 0 : options.borderColor,
+            borderWidth: (_j = options === null || options === void 0 ? void 0 : options.borderWidth) !== null && _j !== void 0 ? _j : 0,
+            rotate: (_k = options === null || options === void 0 ? void 0 : options.rotate) !== null && _k !== void 0 ? _k : rotations_1.degrees(0),
+            caption: text,
+            hidden: options === null || options === void 0 ? void 0 : options.hidden,
+            page: page.ref
+          });
+          var widgetRef = this.doc.context.register(widget.dict);
+          this.acroField.addWidget(widgetRef);
+          var font = (_l = options === null || options === void 0 ? void 0 : options.font) !== null && _l !== void 0 ? _l : this.doc.getForm().getDefaultFont();
+          this.updateWidgetAppearance(widget, font);
+          page.node.addAnnot(widgetRef);
+        };
+        PDFButton2.prototype.needsAppearancesUpdate = function() {
+          var _a;
+          if (this.isDirty())
+            return true;
+          var widgets = this.acroField.getWidgets();
+          for (var idx = 0, len = widgets.length; idx < len; idx++) {
+            var widget = widgets[idx];
+            var hasAppearances = ((_a = widget.getAppearances()) === null || _a === void 0 ? void 0 : _a.normal) instanceof core_1.PDFStream;
+            if (!hasAppearances)
+              return true;
+          }
+          return false;
+        };
+        PDFButton2.prototype.defaultUpdateAppearances = function(font) {
+          utils_1.assertIs(font, "font", [[PDFFont_1.default, "PDFFont"]]);
+          this.updateAppearances(font);
+        };
+        PDFButton2.prototype.updateAppearances = function(font, provider) {
+          utils_1.assertIs(font, "font", [[PDFFont_1.default, "PDFFont"]]);
+          utils_1.assertOrUndefined(provider, "provider", [Function]);
+          var widgets = this.acroField.getWidgets();
+          for (var idx = 0, len = widgets.length; idx < len; idx++) {
+            var widget = widgets[idx];
+            this.updateWidgetAppearance(widget, font, provider);
+          }
+        };
+        PDFButton2.prototype.updateWidgetAppearance = function(widget, font, provider) {
+          var apProvider = provider !== null && provider !== void 0 ? provider : appearances_1.defaultButtonAppearanceProvider;
+          var appearances = appearances_1.normalizeAppearance(apProvider(this, widget, font));
+          this.updateWidgetAppearanceWithFont(widget, font, appearances);
+        };
+        PDFButton2.of = function(acroPushButton, ref, doc) {
+          return new PDFButton2(acroPushButton, ref, doc);
+        };
+        return PDFButton2;
+      })(PDFField_1.default)
+    );
+    exports2.default = PDFButton;
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/form/index.js
+var require_form = __commonJS({
+  "node_modules/pdf-lib/cjs/api/form/index.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    tslib_1.__exportStar(require_appearances(), exports2);
+    var PDFButton_1 = require_PDFButton();
+    Object.defineProperty(exports2, "PDFButton", { enumerable: true, get: function() {
+      return PDFButton_1.default;
+    } });
+    var PDFCheckBox_1 = require_PDFCheckBox();
+    Object.defineProperty(exports2, "PDFCheckBox", { enumerable: true, get: function() {
+      return PDFCheckBox_1.default;
+    } });
+    var PDFDropdown_1 = require_PDFDropdown();
+    Object.defineProperty(exports2, "PDFDropdown", { enumerable: true, get: function() {
+      return PDFDropdown_1.default;
+    } });
+    var PDFField_1 = require_PDFField();
+    Object.defineProperty(exports2, "PDFField", { enumerable: true, get: function() {
+      return PDFField_1.default;
+    } });
+    var PDFForm_1 = require_PDFForm();
+    Object.defineProperty(exports2, "PDFForm", { enumerable: true, get: function() {
+      return PDFForm_1.default;
+    } });
+    var PDFOptionList_1 = require_PDFOptionList();
+    Object.defineProperty(exports2, "PDFOptionList", { enumerable: true, get: function() {
+      return PDFOptionList_1.default;
+    } });
+    var PDFRadioGroup_1 = require_PDFRadioGroup();
+    Object.defineProperty(exports2, "PDFRadioGroup", { enumerable: true, get: function() {
+      return PDFRadioGroup_1.default;
+    } });
+    var PDFSignature_1 = require_PDFSignature();
+    Object.defineProperty(exports2, "PDFSignature", { enumerable: true, get: function() {
+      return PDFSignature_1.default;
+    } });
+    var PDFTextField_1 = require_PDFTextField();
+    Object.defineProperty(exports2, "PDFTextField", { enumerable: true, get: function() {
+      return PDFTextField_1.default;
+    } });
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/text/index.js
+var require_text = __commonJS({
+  "node_modules/pdf-lib/cjs/api/text/index.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    tslib_1.__exportStar(require_alignment(), exports2);
+    tslib_1.__exportStar(require_layout(), exports2);
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/index.js
+var require_api = __commonJS({
+  "node_modules/pdf-lib/cjs/api/index.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    tslib_1.__exportStar(require_form(), exports2);
+    tslib_1.__exportStar(require_text(), exports2);
+    tslib_1.__exportStar(require_colors(), exports2);
+    tslib_1.__exportStar(require_errors3(), exports2);
+    tslib_1.__exportStar(require_image(), exports2);
+    tslib_1.__exportStar(require_objects2(), exports2);
+    tslib_1.__exportStar(require_operations(), exports2);
+    tslib_1.__exportStar(require_operators(), exports2);
+    tslib_1.__exportStar(require_rotations(), exports2);
+    tslib_1.__exportStar(require_sizes(), exports2);
+    tslib_1.__exportStar(require_PDFPageOptions(), exports2);
+    tslib_1.__exportStar(require_PDFDocumentOptions(), exports2);
+    tslib_1.__exportStar(require_StandardFonts(), exports2);
+    var PDFDocument_1 = require_PDFDocument();
+    Object.defineProperty(exports2, "PDFDocument", { enumerable: true, get: function() {
+      return PDFDocument_1.default;
+    } });
+    var PDFFont_1 = require_PDFFont();
+    Object.defineProperty(exports2, "PDFFont", { enumerable: true, get: function() {
+      return PDFFont_1.default;
+    } });
+    var PDFImage_1 = require_PDFImage();
+    Object.defineProperty(exports2, "PDFImage", { enumerable: true, get: function() {
+      return PDFImage_1.default;
+    } });
+    var PDFPage_1 = require_PDFPage();
+    Object.defineProperty(exports2, "PDFPage", { enumerable: true, get: function() {
+      return PDFPage_1.default;
+    } });
+    var PDFEmbeddedPage_1 = require_PDFEmbeddedPage();
+    Object.defineProperty(exports2, "PDFEmbeddedPage", { enumerable: true, get: function() {
+      return PDFEmbeddedPage_1.default;
+    } });
+    var PDFJavaScript_1 = require_PDFJavaScript();
+    Object.defineProperty(exports2, "PDFJavaScript", { enumerable: true, get: function() {
+      return PDFJavaScript_1.default;
+    } });
+  }
+});
+
+// node_modules/pdf-lib/cjs/types/index.js
+var require_types = __commonJS({
+  "node_modules/pdf-lib/cjs/types/index.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+  }
+});
+
+// node_modules/pdf-lib/cjs/index.js
+var require_cjs = __commonJS({
+  "node_modules/pdf-lib/cjs/index.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    tslib_1.__exportStar(require_api(), exports2);
+    tslib_1.__exportStar(require_core(), exports2);
+    tslib_1.__exportStar(require_types(), exports2);
+    tslib_1.__exportStar(require_utils2(), exports2);
+  }
+});
+
+// pdf.src.cjs
+module.exports = require_cjs();
