@@ -3228,15 +3228,68 @@ _signin_guard() {
     _signin_google_offer "$f" "$u" && return 0
     _signin_verify_offer "$f" "$u" && return 0
     _generic_memo_drop "$_PG_SITE"   # DIVE-7722: the next page verb checks the front page again
-    die "$E_COLD" "$(_cic_route)the page redirected to a sign-in ($u). Refusing rather than handing back the sign-in page as if it were the page you asked for; no evidence was written. If this account should be signed in, a person logs in again: 5dive browser auth $_PG_SITE"
+    _signin_refuse "$f" "the page redirected to a sign-in ($u). Refusing rather than handing back the sign-in page as if it were the page you asked for; no evidence was written."
   fi
   if _page_signin_form "$f"; then
     _signin_google_offer "$f" "$u" && return 0
     _signin_verify_offer "$f" "$u" && return 0
     _generic_memo_drop "$_PG_SITE"   # DIVE-7722
-    die "$E_COLD" "$(_cic_route)the page that came back is a sign-in form, not the page you asked for. Refusing; no evidence was written. If this account should be signed in, a person logs in again: 5dive browser auth $_PG_SITE"
+    _signin_refuse "$f" "the page that came back is a sign-in form, not the page you asked for. Refusing; no evidence was written."
   fi
   return 0
+}
+
+# THE SITE'S OWN WORDS, WHEN IT REFUSED A SIGN-IN (DIVE-10553). Box report 3327:
+# a saved login typed on a shop came back as the sign-in form with «This account
+# has been suspended. Please contact us.» on it, and the agent read only "the page
+# that came back is a sign-in form". It could not tell a wrong password from a
+# suspended account, so a job signed in again every 30 min for 5 days.
+# lib/signin-error.cjs reads that one line (an alert, an error element, a status
+# about the sign-in) from the page, masks every saved value in it again and caps
+# it. An act that typed a saved login (_SIGNIN_SAVED_JSON, set by act just before
+# the guard) gets a "sign-in refused" verdict with the next step for its kind; any
+# other refusal of a sign-in page quotes the line after today's words. No line:
+# today's words. Still exit 75 and still no evidence: a short alert is not page content.
+_signin_site_said() {  # <html-file> -> {"message","kind"} or nothing
+  local f="$1" v
+  [[ -s "$f" ]] && _have node && [[ -r "$_SELF_DIR/../lib/signin-error.cjs" ]] || return 1
+  v=$(node "$_SELF_DIR/../lib/signin-error.cjs" "$f" <<<"${_SIGNIN_SAVED_JSON:-}" 2>/dev/null | head -1)
+  jq -e '.message | strings | length > 0' <<<"$v" >/dev/null 2>&1 || return 1
+  printf '%s' "$v"
+}
+
+_signin_refuse() {  # <html-file> <today's refusal words>  — never returns
+  local f="$1" base="$2" said msg kind site="${_PG_SITE:-<site>}" who next
+  local auth="If this account should be signed in, a person logs in again: 5dive browser auth $site"
+  said=$(_signin_site_said "$f") || said=""
+  msg=$(jq -r '.message // ""' <<<"${said:-null}" 2>/dev/null)
+  kind=$(jq -r '.kind // ""' <<<"${said:-null}" 2>/dev/null)
+  if [[ -z "${_SIGNIN_SAVED_JSON:-}" ]]; then
+    [[ -n "$msg" ]] && base+=" The site says: «$msg»."
+    die "$E_COLD" "$(_cic_route)$base $auth"
+  fi
+  # A saved login was typed and the site answered with its sign-in page again.
+  who="${_SIGNIN_SAVED_NAMES:-}"
+  if [[ -z "$msg" ]]; then
+    _signin_refused_json "" "" ""
+    die "$E_COLD" "$(_cic_route)$base $auth"
+  fi
+  case "$kind" in
+    blocked)     next="STOP: do not sign in again, and stop any job that repeats this sign-in. The site will not take this account until someone sorts it out with them: tell your owner what it said, word for word." ;;
+    credentials) next="The saved login is wrong for this site (a changed password, or another email). Do not try it again: ask your owner for the right one, 5dive browser login-ask $site --saved-failed" ;;
+    robot)       next="The site wants a robot check. It is yours to clear, like a person would, in this same browser with no URL (5dive browser act $site --steps='[…]'). Ask your owner only if it stays: 5dive browser connect-request $site --challenge" ;;
+    *)           next="Do not sign in again until your owner has seen this: tell them what the site said. If it is about the login itself: 5dive browser login-ask $site --saved-failed" ;;
+  esac
+  _signin_refused_json "$msg" "$kind" "$next"
+  die "$E_COLD" "$site refused the saved sign-in${who:+ ($who)}: «$msg». No evidence was written. $next"
+}
+
+# The --json line of a refused saved sign-in, on stdout, before the refusal (75).
+_signin_refused_json() {  # <message> <kind> <next>
+  (( ${_SIGNIN_JSON:-0} )) || return 0
+  jq -nc --arg site "${_PG_SITE:-}" --arg names "${_SIGNIN_SAVED_NAMES:-}" --arg m "$1" --arg k "$2" --arg n "$3" \
+    '{verdict:"signin_refused", site:$site, saved:($names | split(", ") | map(select(length > 0))),
+      signin_error:(if $m == "" then null else {message:$m, kind:$k} end)} + (if $n == "" then {} else {next:$n} end)'
 }
 
 # A SIGN-IN CHECK THE AGENT CLEARS ITSELF (DIVE-7881). A code box, a 2-step
@@ -10206,7 +10259,14 @@ cmd_act() {
   fi
   _policy_log "$site" "$errf" "$final" "$out/page.png"
 
+  # DIVE-10553: a saved login was typed, so a sign-in page now is the site
+  # refusing it; the guard quotes the site's own line (values masked again).
+  if [[ -n "$saved_json" ]]; then
+    _SIGNIN_SAVED_JSON="$saved_json" _SIGNIN_JSON="$json"
+    _SIGNIN_SAVED_NAMES=$(jq -r '[.[] | .saved // empty | split(".")[0]] | unique | join(", ")' <<<"$steps" 2>/dev/null)
+  fi
   _signin_guard "$stage/page.html" "$final"
+  _SIGNIN_SAVED_JSON="" _SIGNIN_SAVED_NAMES=""
   _challenge_hint "$stage/page.html" "$final" "" "" "$site"
 
   # THE SAME TRIPLE A SNAPSHOT LEAVES (DIVE-4983): page.md and page.meta.json from
