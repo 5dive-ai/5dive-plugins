@@ -3829,7 +3829,7 @@ _probe() {
   if [[ -n "$positive" || -n "$landed" ]]; then
     # A QUICK LOOK THAT SAW NOTHING IS NOT YET AN ANSWER (DIVE-10556): see
     # _probe_served_look. Only `status` asks for it, and it answers here.
-    local swhy="" sl slrc=0 sfailed=0
+    local swhy="" sl="" slrc=0 sfailed=0
     if (( ! warm )) && [[ "${_PROBE_SERVED_LOOK:-0}" == 1 ]]; then
       sl=$(_probe_served_look "$site" "$dir") || slrc=$?
       (( slrc == 99 )) || { printf '%s\n' "$sl"; return "$slrc"; }
