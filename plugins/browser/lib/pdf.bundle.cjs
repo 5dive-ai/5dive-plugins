@@ -17185,3 +17185,2142 @@ var require_operations = __commonJS({
         rotate: (_c = options.rotate) !== null && _c !== void 0 ? _c : rotations_1.degrees(0)
       }), [
         // prettier-ignore
+        options.color && options.borderWidth ? operators_1.fillAndStroke() : options.color ? operators_1.fill() : options.borderColor ? operators_1.stroke() : operators_1.closePath(),
+        operators_1.popGraphicsState()
+      ]).filter(Boolean);
+    };
+    exports2.drawSvgPath = function(path, options) {
+      var _a, _b, _c;
+      return tslib_1.__spreadArrays([
+        operators_1.pushGraphicsState(),
+        options.graphicsState && operators_1.setGraphicsState(options.graphicsState),
+        operators_1.translate(options.x, options.y),
+        operators_1.rotateRadians(rotations_1.toRadians((_a = options.rotate) !== null && _a !== void 0 ? _a : rotations_1.degrees(0))),
+        // SVG path Y axis is opposite pdf-lib's
+        options.scale ? operators_1.scale(options.scale, -options.scale) : operators_1.scale(1, -1),
+        options.color && colors_1.setFillingColor(options.color),
+        options.borderColor && colors_1.setStrokingColor(options.borderColor),
+        options.borderWidth && operators_1.setLineWidth(options.borderWidth),
+        options.borderLineCap && operators_1.setLineCap(options.borderLineCap),
+        operators_1.setDashPattern((_b = options.borderDashArray) !== null && _b !== void 0 ? _b : [], (_c = options.borderDashPhase) !== null && _c !== void 0 ? _c : 0)
+      ], svgPath_1.svgPathToOperators(path), [
+        // prettier-ignore
+        options.color && options.borderWidth ? operators_1.fillAndStroke() : options.color ? operators_1.fill() : options.borderColor ? operators_1.stroke() : operators_1.closePath(),
+        operators_1.popGraphicsState()
+      ]).filter(Boolean);
+    };
+    exports2.drawCheckMark = function(options) {
+      var size = objects_1.asNumber(options.size);
+      var p2x = -1 + 0.75;
+      var p2y = -1 + 0.51;
+      var p3y = 1 - 0.525;
+      var p3x = 1 - 0.31;
+      var p1x = -1 + 0.325;
+      var p1y = -((p1x - p2x) * (p3x - p2x)) / (p3y - p2y) + p2y;
+      return [
+        operators_1.pushGraphicsState(),
+        options.color && colors_1.setStrokingColor(options.color),
+        operators_1.setLineWidth(options.thickness),
+        operators_1.translate(options.x, options.y),
+        operators_1.moveTo(p1x * size, p1y * size),
+        operators_1.lineTo(p2x * size, p2y * size),
+        operators_1.lineTo(p3x * size, p3y * size),
+        operators_1.stroke(),
+        operators_1.popGraphicsState()
+      ].filter(Boolean);
+    };
+    exports2.rotateInPlace = function(options) {
+      return options.rotation === 0 ? [
+        operators_1.translate(0, 0),
+        operators_1.rotateDegrees(0)
+      ] : options.rotation === 90 ? [
+        operators_1.translate(options.width, 0),
+        operators_1.rotateDegrees(90)
+      ] : options.rotation === 180 ? [
+        operators_1.translate(options.width, options.height),
+        operators_1.rotateDegrees(180)
+      ] : options.rotation === 270 ? [
+        operators_1.translate(0, options.height),
+        operators_1.rotateDegrees(270)
+      ] : [];
+    };
+    exports2.drawCheckBox = function(options) {
+      var outline = exports2.drawRectangle({
+        x: options.x,
+        y: options.y,
+        width: options.width,
+        height: options.height,
+        borderWidth: options.borderWidth,
+        color: options.color,
+        borderColor: options.borderColor,
+        rotate: rotations_1.degrees(0),
+        xSkew: rotations_1.degrees(0),
+        ySkew: rotations_1.degrees(0)
+      });
+      if (!options.filled)
+        return outline;
+      var width = objects_1.asNumber(options.width);
+      var height = objects_1.asNumber(options.height);
+      var checkMarkSize = Math.min(width, height) / 2;
+      var checkMark = exports2.drawCheckMark({
+        x: width / 2,
+        y: height / 2,
+        size: checkMarkSize,
+        thickness: options.thickness,
+        color: options.markColor
+      });
+      return tslib_1.__spreadArrays([operators_1.pushGraphicsState()], outline, checkMark, [operators_1.popGraphicsState()]);
+    };
+    exports2.drawRadioButton = function(options) {
+      var width = objects_1.asNumber(options.width);
+      var height = objects_1.asNumber(options.height);
+      var outlineScale = Math.min(width, height) / 2;
+      var outline = exports2.drawEllipse({
+        x: options.x,
+        y: options.y,
+        xScale: outlineScale,
+        yScale: outlineScale,
+        color: options.color,
+        borderColor: options.borderColor,
+        borderWidth: options.borderWidth
+      });
+      if (!options.filled)
+        return outline;
+      var dot = exports2.drawEllipse({
+        x: options.x,
+        y: options.y,
+        xScale: outlineScale * 0.45,
+        yScale: outlineScale * 0.45,
+        color: options.dotColor,
+        borderColor: void 0,
+        borderWidth: 0
+      });
+      return tslib_1.__spreadArrays([operators_1.pushGraphicsState()], outline, dot, [operators_1.popGraphicsState()]);
+    };
+    exports2.drawButton = function(options) {
+      var x = objects_1.asNumber(options.x);
+      var y = objects_1.asNumber(options.y);
+      var width = objects_1.asNumber(options.width);
+      var height = objects_1.asNumber(options.height);
+      var background = exports2.drawRectangle({
+        x,
+        y,
+        width,
+        height,
+        borderWidth: options.borderWidth,
+        color: options.color,
+        borderColor: options.borderColor,
+        rotate: rotations_1.degrees(0),
+        xSkew: rotations_1.degrees(0),
+        ySkew: rotations_1.degrees(0)
+      });
+      var lines = exports2.drawTextLines(options.textLines, {
+        color: options.textColor,
+        font: options.font,
+        size: options.fontSize,
+        rotate: rotations_1.degrees(0),
+        xSkew: rotations_1.degrees(0),
+        ySkew: rotations_1.degrees(0)
+      });
+      return tslib_1.__spreadArrays([operators_1.pushGraphicsState()], background, lines, [operators_1.popGraphicsState()]);
+    };
+    exports2.drawTextLines = function(lines, options) {
+      var operators = [
+        operators_1.beginText(),
+        colors_1.setFillingColor(options.color),
+        operators_1.setFontAndSize(options.font, options.size)
+      ];
+      for (var idx = 0, len = lines.length; idx < len; idx++) {
+        var _a = lines[idx], encoded = _a.encoded, x = _a.x, y = _a.y;
+        operators.push(operators_1.rotateAndSkewTextRadiansAndTranslate(rotations_1.toRadians(options.rotate), rotations_1.toRadians(options.xSkew), rotations_1.toRadians(options.ySkew), x, y), operators_1.showText(encoded));
+      }
+      operators.push(operators_1.endText());
+      return operators;
+    };
+    exports2.drawTextField = function(options) {
+      var x = objects_1.asNumber(options.x);
+      var y = objects_1.asNumber(options.y);
+      var width = objects_1.asNumber(options.width);
+      var height = objects_1.asNumber(options.height);
+      var borderWidth = objects_1.asNumber(options.borderWidth);
+      var padding = objects_1.asNumber(options.padding);
+      var clipX = x + borderWidth / 2 + padding;
+      var clipY = y + borderWidth / 2 + padding;
+      var clipWidth = width - (borderWidth / 2 + padding) * 2;
+      var clipHeight = height - (borderWidth / 2 + padding) * 2;
+      var clippingArea = [
+        operators_1.moveTo(clipX, clipY),
+        operators_1.lineTo(clipX, clipY + clipHeight),
+        operators_1.lineTo(clipX + clipWidth, clipY + clipHeight),
+        operators_1.lineTo(clipX + clipWidth, clipY),
+        operators_1.closePath(),
+        operators_1.clip(),
+        operators_1.endPath()
+      ];
+      var background = exports2.drawRectangle({
+        x,
+        y,
+        width,
+        height,
+        borderWidth: options.borderWidth,
+        color: options.color,
+        borderColor: options.borderColor,
+        rotate: rotations_1.degrees(0),
+        xSkew: rotations_1.degrees(0),
+        ySkew: rotations_1.degrees(0)
+      });
+      var lines = exports2.drawTextLines(options.textLines, {
+        color: options.textColor,
+        font: options.font,
+        size: options.fontSize,
+        rotate: rotations_1.degrees(0),
+        xSkew: rotations_1.degrees(0),
+        ySkew: rotations_1.degrees(0)
+      });
+      var markedContent = tslib_1.__spreadArrays([
+        operators_1.beginMarkedContent("Tx"),
+        operators_1.pushGraphicsState()
+      ], lines, [
+        operators_1.popGraphicsState(),
+        operators_1.endMarkedContent()
+      ]);
+      return tslib_1.__spreadArrays([
+        operators_1.pushGraphicsState()
+      ], background, clippingArea, markedContent, [
+        operators_1.popGraphicsState()
+      ]);
+    };
+    exports2.drawOptionList = function(options) {
+      var x = objects_1.asNumber(options.x);
+      var y = objects_1.asNumber(options.y);
+      var width = objects_1.asNumber(options.width);
+      var height = objects_1.asNumber(options.height);
+      var lineHeight = objects_1.asNumber(options.lineHeight);
+      var borderWidth = objects_1.asNumber(options.borderWidth);
+      var padding = objects_1.asNumber(options.padding);
+      var clipX = x + borderWidth / 2 + padding;
+      var clipY = y + borderWidth / 2 + padding;
+      var clipWidth = width - (borderWidth / 2 + padding) * 2;
+      var clipHeight = height - (borderWidth / 2 + padding) * 2;
+      var clippingArea = [
+        operators_1.moveTo(clipX, clipY),
+        operators_1.lineTo(clipX, clipY + clipHeight),
+        operators_1.lineTo(clipX + clipWidth, clipY + clipHeight),
+        operators_1.lineTo(clipX + clipWidth, clipY),
+        operators_1.closePath(),
+        operators_1.clip(),
+        operators_1.endPath()
+      ];
+      var background = exports2.drawRectangle({
+        x,
+        y,
+        width,
+        height,
+        borderWidth: options.borderWidth,
+        color: options.color,
+        borderColor: options.borderColor,
+        rotate: rotations_1.degrees(0),
+        xSkew: rotations_1.degrees(0),
+        ySkew: rotations_1.degrees(0)
+      });
+      var highlights = [];
+      for (var idx = 0, len = options.selectedLines.length; idx < len; idx++) {
+        var line = options.textLines[options.selectedLines[idx]];
+        highlights.push.apply(highlights, exports2.drawRectangle({
+          x: line.x - padding,
+          y: line.y - (lineHeight - line.height) / 2,
+          width: width - borderWidth,
+          height: line.height + (lineHeight - line.height) / 2,
+          borderWidth: 0,
+          color: options.selectedColor,
+          borderColor: void 0,
+          rotate: rotations_1.degrees(0),
+          xSkew: rotations_1.degrees(0),
+          ySkew: rotations_1.degrees(0)
+        }));
+      }
+      var lines = exports2.drawTextLines(options.textLines, {
+        color: options.textColor,
+        font: options.font,
+        size: options.fontSize,
+        rotate: rotations_1.degrees(0),
+        xSkew: rotations_1.degrees(0),
+        ySkew: rotations_1.degrees(0)
+      });
+      var markedContent = tslib_1.__spreadArrays([
+        operators_1.beginMarkedContent("Tx"),
+        operators_1.pushGraphicsState()
+      ], lines, [
+        operators_1.popGraphicsState(),
+        operators_1.endMarkedContent()
+      ]);
+      return tslib_1.__spreadArrays([
+        operators_1.pushGraphicsState()
+      ], background, highlights, clippingArea, markedContent, [
+        operators_1.popGraphicsState()
+      ]);
+    };
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/errors.js
+var require_errors3 = __commonJS({
+  "node_modules/pdf-lib/cjs/api/errors.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.InvalidMaxLengthError = exports2.ExceededMaxLengthError = exports2.CombedTextLayoutError = exports2.RichTextFieldReadError = exports2.FieldExistsAsNonTerminalError = exports2.InvalidFieldNamePartError = exports2.FieldAlreadyExistsError = exports2.MissingOnValueCheckError = exports2.UnexpectedFieldTypeError = exports2.NoSuchFieldError = exports2.RemovePageFromEmptyDocumentError = exports2.ForeignPageError = exports2.FontkitNotRegisteredError = exports2.EncryptedPDFError = void 0;
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var EncryptedPDFError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(EncryptedPDFError2, _super);
+        function EncryptedPDFError2() {
+          var _this = this;
+          var msg = "Input document to `PDFDocument.load` is encrypted. You can use `PDFDocument.load(..., { ignoreEncryption: true })` if you wish to load the document anyways.";
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return EncryptedPDFError2;
+      })(Error)
+    );
+    exports2.EncryptedPDFError = EncryptedPDFError;
+    var FontkitNotRegisteredError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(FontkitNotRegisteredError2, _super);
+        function FontkitNotRegisteredError2() {
+          var _this = this;
+          var msg = "Input to `PDFDocument.embedFont` was a custom font, but no `fontkit` instance was found. You must register a `fontkit` instance with `PDFDocument.registerFontkit(...)` before embedding custom fonts.";
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return FontkitNotRegisteredError2;
+      })(Error)
+    );
+    exports2.FontkitNotRegisteredError = FontkitNotRegisteredError;
+    var ForeignPageError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(ForeignPageError2, _super);
+        function ForeignPageError2() {
+          var _this = this;
+          var msg = "A `page` passed to `PDFDocument.addPage` or `PDFDocument.insertPage` was from a different (foreign) PDF document. If you want to copy pages from one PDFDocument to another, you must use `PDFDocument.copyPages(...)` to copy the pages before adding or inserting them.";
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return ForeignPageError2;
+      })(Error)
+    );
+    exports2.ForeignPageError = ForeignPageError;
+    var RemovePageFromEmptyDocumentError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(RemovePageFromEmptyDocumentError2, _super);
+        function RemovePageFromEmptyDocumentError2() {
+          var _this = this;
+          var msg = "PDFDocument has no pages so `PDFDocument.removePage` cannot be called";
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return RemovePageFromEmptyDocumentError2;
+      })(Error)
+    );
+    exports2.RemovePageFromEmptyDocumentError = RemovePageFromEmptyDocumentError;
+    var NoSuchFieldError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(NoSuchFieldError2, _super);
+        function NoSuchFieldError2(name) {
+          var _this = this;
+          var msg = 'PDFDocument has no form field with the name "' + name + '"';
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return NoSuchFieldError2;
+      })(Error)
+    );
+    exports2.NoSuchFieldError = NoSuchFieldError;
+    var UnexpectedFieldTypeError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(UnexpectedFieldTypeError2, _super);
+        function UnexpectedFieldTypeError2(name, expected, actual) {
+          var _a, _b;
+          var _this = this;
+          var expectedType = expected === null || expected === void 0 ? void 0 : expected.name;
+          var actualType = (_b = (_a = actual === null || actual === void 0 ? void 0 : actual.constructor) === null || _a === void 0 ? void 0 : _a.name) !== null && _b !== void 0 ? _b : actual;
+          var msg = 'Expected field "' + name + '" to be of type ' + expectedType + ", " + ("but it is actually of type " + actualType);
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return UnexpectedFieldTypeError2;
+      })(Error)
+    );
+    exports2.UnexpectedFieldTypeError = UnexpectedFieldTypeError;
+    var MissingOnValueCheckError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(MissingOnValueCheckError2, _super);
+        function MissingOnValueCheckError2(onValue) {
+          var _this = this;
+          var msg = 'Failed to select check box due to missing onValue: "' + onValue + '"';
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return MissingOnValueCheckError2;
+      })(Error)
+    );
+    exports2.MissingOnValueCheckError = MissingOnValueCheckError;
+    var FieldAlreadyExistsError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(FieldAlreadyExistsError2, _super);
+        function FieldAlreadyExistsError2(name) {
+          var _this = this;
+          var msg = 'A field already exists with the specified name: "' + name + '"';
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return FieldAlreadyExistsError2;
+      })(Error)
+    );
+    exports2.FieldAlreadyExistsError = FieldAlreadyExistsError;
+    var InvalidFieldNamePartError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(InvalidFieldNamePartError2, _super);
+        function InvalidFieldNamePartError2(namePart) {
+          var _this = this;
+          var msg = 'Field name contains invalid component: "' + namePart + '"';
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return InvalidFieldNamePartError2;
+      })(Error)
+    );
+    exports2.InvalidFieldNamePartError = InvalidFieldNamePartError;
+    var FieldExistsAsNonTerminalError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(FieldExistsAsNonTerminalError2, _super);
+        function FieldExistsAsNonTerminalError2(name) {
+          var _this = this;
+          var msg = 'A non-terminal field already exists with the specified name: "' + name + '"';
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return FieldExistsAsNonTerminalError2;
+      })(Error)
+    );
+    exports2.FieldExistsAsNonTerminalError = FieldExistsAsNonTerminalError;
+    var RichTextFieldReadError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(RichTextFieldReadError2, _super);
+        function RichTextFieldReadError2(fieldName) {
+          var _this = this;
+          var msg = "Reading rich text fields is not supported: Attempted to read rich text field: " + fieldName;
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return RichTextFieldReadError2;
+      })(Error)
+    );
+    exports2.RichTextFieldReadError = RichTextFieldReadError;
+    var CombedTextLayoutError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(CombedTextLayoutError2, _super);
+        function CombedTextLayoutError2(lineLength, cellCount) {
+          var _this = this;
+          var msg = "Failed to layout combed text as lineLength=" + lineLength + " is greater than cellCount=" + cellCount;
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return CombedTextLayoutError2;
+      })(Error)
+    );
+    exports2.CombedTextLayoutError = CombedTextLayoutError;
+    var ExceededMaxLengthError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(ExceededMaxLengthError2, _super);
+        function ExceededMaxLengthError2(textLength, maxLength, name) {
+          var _this = this;
+          var msg = "Attempted to set text with length=" + textLength + " for TextField with maxLength=" + maxLength + " and name=" + name;
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return ExceededMaxLengthError2;
+      })(Error)
+    );
+    exports2.ExceededMaxLengthError = ExceededMaxLengthError;
+    var InvalidMaxLengthError = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(InvalidMaxLengthError2, _super);
+        function InvalidMaxLengthError2(textLength, maxLength, name) {
+          var _this = this;
+          var msg = "Attempted to set maxLength=" + maxLength + ", which is less than " + textLength + ", the length of this field's current value (name=" + name + ")";
+          _this = _super.call(this, msg) || this;
+          return _this;
+        }
+        return InvalidMaxLengthError2;
+      })(Error)
+    );
+    exports2.InvalidMaxLengthError = InvalidMaxLengthError;
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/text/alignment.js
+var require_alignment = __commonJS({
+  "node_modules/pdf-lib/cjs/api/text/alignment.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.TextAlignment = void 0;
+    var TextAlignment;
+    (function(TextAlignment2) {
+      TextAlignment2[TextAlignment2["Left"] = 0] = "Left";
+      TextAlignment2[TextAlignment2["Center"] = 1] = "Center";
+      TextAlignment2[TextAlignment2["Right"] = 2] = "Right";
+    })(TextAlignment = exports2.TextAlignment || (exports2.TextAlignment = {}));
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/text/layout.js
+var require_layout = __commonJS({
+  "node_modules/pdf-lib/cjs/api/text/layout.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.layoutSinglelineText = exports2.layoutCombedText = exports2.layoutMultilineText = void 0;
+    var errors_1 = require_errors3();
+    var alignment_1 = require_alignment();
+    var utils_1 = require_utils2();
+    var MIN_FONT_SIZE = 4;
+    var MAX_FONT_SIZE = 500;
+    var computeFontSize = function(lines, font, bounds, multiline) {
+      if (multiline === void 0) {
+        multiline = false;
+      }
+      var fontSize = MIN_FONT_SIZE;
+      while (fontSize < MAX_FONT_SIZE) {
+        var linesUsed = 0;
+        for (var lineIdx = 0, lineLen = lines.length; lineIdx < lineLen; lineIdx++) {
+          linesUsed += 1;
+          var line = lines[lineIdx];
+          var words = line.split(" ");
+          var spaceInLineRemaining = bounds.width;
+          for (var idx = 0, len = words.length; idx < len; idx++) {
+            var isLastWord = idx === len - 1;
+            var word = isLastWord ? words[idx] : words[idx] + " ";
+            var widthOfWord = font.widthOfTextAtSize(word, fontSize);
+            spaceInLineRemaining -= widthOfWord;
+            if (spaceInLineRemaining <= 0) {
+              linesUsed += 1;
+              spaceInLineRemaining = bounds.width - widthOfWord;
+            }
+          }
+        }
+        if (!multiline && linesUsed > lines.length)
+          return fontSize - 1;
+        var height = font.heightAtSize(fontSize);
+        var lineHeight = height + height * 0.2;
+        var totalHeight = lineHeight * linesUsed;
+        if (totalHeight > Math.abs(bounds.height))
+          return fontSize - 1;
+        fontSize += 1;
+      }
+      return fontSize;
+    };
+    var computeCombedFontSize = function(line, font, bounds, cellCount) {
+      var cellWidth = bounds.width / cellCount;
+      var cellHeight = bounds.height;
+      var fontSize = MIN_FONT_SIZE;
+      var chars = utils_1.charSplit(line);
+      while (fontSize < MAX_FONT_SIZE) {
+        for (var idx = 0, len = chars.length; idx < len; idx++) {
+          var c = chars[idx];
+          var tooLong = font.widthOfTextAtSize(c, fontSize) > cellWidth * 0.75;
+          if (tooLong)
+            return fontSize - 1;
+        }
+        var height = font.heightAtSize(fontSize, { descender: false });
+        if (height > cellHeight)
+          return fontSize - 1;
+        fontSize += 1;
+      }
+      return fontSize;
+    };
+    var lastIndexOfWhitespace = function(line) {
+      for (var idx = line.length; idx > 0; idx--) {
+        if (/\s/.test(line[idx]))
+          return idx;
+      }
+      return void 0;
+    };
+    var splitOutLines = function(input, maxWidth, font, fontSize) {
+      var _a;
+      var lastWhitespaceIdx = input.length;
+      while (lastWhitespaceIdx > 0) {
+        var line = input.substring(0, lastWhitespaceIdx);
+        var encoded = font.encodeText(line);
+        var width = font.widthOfTextAtSize(line, fontSize);
+        if (width < maxWidth) {
+          var remainder = input.substring(lastWhitespaceIdx) || void 0;
+          return { line, encoded, width, remainder };
+        }
+        lastWhitespaceIdx = (_a = lastIndexOfWhitespace(line)) !== null && _a !== void 0 ? _a : 0;
+      }
+      return {
+        line: input,
+        encoded: font.encodeText(input),
+        width: font.widthOfTextAtSize(input, fontSize),
+        remainder: void 0
+      };
+    };
+    exports2.layoutMultilineText = function(text, _a) {
+      var alignment = _a.alignment, fontSize = _a.fontSize, font = _a.font, bounds = _a.bounds;
+      var lines = utils_1.lineSplit(utils_1.cleanText(text));
+      if (fontSize === void 0 || fontSize === 0) {
+        fontSize = computeFontSize(lines, font, bounds, true);
+      }
+      var height = font.heightAtSize(fontSize);
+      var lineHeight = height + height * 0.2;
+      var textLines = [];
+      var minX = bounds.x;
+      var minY = bounds.y;
+      var maxX = bounds.x + bounds.width;
+      var maxY = bounds.y + bounds.height;
+      var y = bounds.y + bounds.height;
+      for (var idx = 0, len = lines.length; idx < len; idx++) {
+        var prevRemainder = lines[idx];
+        while (prevRemainder !== void 0) {
+          var _b = splitOutLines(prevRemainder, bounds.width, font, fontSize), line = _b.line, encoded = _b.encoded, width = _b.width, remainder = _b.remainder;
+          var x = alignment === alignment_1.TextAlignment.Left ? bounds.x : alignment === alignment_1.TextAlignment.Center ? bounds.x + bounds.width / 2 - width / 2 : alignment === alignment_1.TextAlignment.Right ? bounds.x + bounds.width - width : bounds.x;
+          y -= lineHeight;
+          if (x < minX)
+            minX = x;
+          if (y < minY)
+            minY = y;
+          if (x + width > maxX)
+            maxX = x + width;
+          if (y + height > maxY)
+            maxY = y + height;
+          textLines.push({ text: line, encoded, width, height, x, y });
+          prevRemainder = remainder === null || remainder === void 0 ? void 0 : remainder.trim();
+        }
+      }
+      return {
+        fontSize,
+        lineHeight,
+        lines: textLines,
+        bounds: {
+          x: minX,
+          y: minY,
+          width: maxX - minX,
+          height: maxY - minY
+        }
+      };
+    };
+    exports2.layoutCombedText = function(text, _a) {
+      var fontSize = _a.fontSize, font = _a.font, bounds = _a.bounds, cellCount = _a.cellCount;
+      var line = utils_1.mergeLines(utils_1.cleanText(text));
+      if (line.length > cellCount) {
+        throw new errors_1.CombedTextLayoutError(line.length, cellCount);
+      }
+      if (fontSize === void 0 || fontSize === 0) {
+        fontSize = computeCombedFontSize(line, font, bounds, cellCount);
+      }
+      var cellWidth = bounds.width / cellCount;
+      var height = font.heightAtSize(fontSize, { descender: false });
+      var y = bounds.y + (bounds.height / 2 - height / 2);
+      var cells = [];
+      var minX = bounds.x;
+      var minY = bounds.y;
+      var maxX = bounds.x + bounds.width;
+      var maxY = bounds.y + bounds.height;
+      var cellOffset = 0;
+      var charOffset = 0;
+      while (cellOffset < cellCount) {
+        var _b = utils_1.charAtIndex(line, charOffset), char = _b[0], charLength = _b[1];
+        var encoded = font.encodeText(char);
+        var width = font.widthOfTextAtSize(char, fontSize);
+        var cellCenter = bounds.x + (cellWidth * cellOffset + cellWidth / 2);
+        var x = cellCenter - width / 2;
+        if (x < minX)
+          minX = x;
+        if (y < minY)
+          minY = y;
+        if (x + width > maxX)
+          maxX = x + width;
+        if (y + height > maxY)
+          maxY = y + height;
+        cells.push({ text: line, encoded, width, height, x, y });
+        cellOffset += 1;
+        charOffset += charLength;
+      }
+      return {
+        fontSize,
+        cells,
+        bounds: {
+          x: minX,
+          y: minY,
+          width: maxX - minX,
+          height: maxY - minY
+        }
+      };
+    };
+    exports2.layoutSinglelineText = function(text, _a) {
+      var alignment = _a.alignment, fontSize = _a.fontSize, font = _a.font, bounds = _a.bounds;
+      var line = utils_1.mergeLines(utils_1.cleanText(text));
+      if (fontSize === void 0 || fontSize === 0) {
+        fontSize = computeFontSize([line], font, bounds);
+      }
+      var encoded = font.encodeText(line);
+      var width = font.widthOfTextAtSize(line, fontSize);
+      var height = font.heightAtSize(fontSize, { descender: false });
+      var x = alignment === alignment_1.TextAlignment.Left ? bounds.x : alignment === alignment_1.TextAlignment.Center ? bounds.x + bounds.width / 2 - width / 2 : alignment === alignment_1.TextAlignment.Right ? bounds.x + bounds.width - width : bounds.x;
+      var y = bounds.y + (bounds.height / 2 - height / 2);
+      return {
+        fontSize,
+        line: { text: line, encoded, width, height, x, y },
+        bounds: { x, y, width, height }
+      };
+    };
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/form/appearances.js
+var require_appearances = __commonJS({
+  "node_modules/pdf-lib/cjs/api/form/appearances.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.defaultOptionListAppearanceProvider = exports2.defaultDropdownAppearanceProvider = exports2.defaultTextFieldAppearanceProvider = exports2.defaultButtonAppearanceProvider = exports2.defaultRadioGroupAppearanceProvider = exports2.defaultCheckBoxAppearanceProvider = exports2.normalizeAppearance = void 0;
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var operations_1 = require_operations();
+    var colors_1 = require_colors();
+    var rotations_1 = require_rotations();
+    var layout_1 = require_layout();
+    var alignment_1 = require_alignment();
+    var operators_1 = require_operators();
+    var utils_1 = require_utils2();
+    exports2.normalizeAppearance = function(appearance) {
+      if ("normal" in appearance)
+        return appearance;
+      return { normal: appearance };
+    };
+    var tfRegex = /\/([^\0\t\n\f\r\ ]+)[\0\t\n\f\r\ ]+(\d*\.\d+|\d+)[\0\t\n\f\r\ ]+Tf/;
+    var getDefaultFontSize = function(field) {
+      var _a, _b;
+      var da = (_a = field.getDefaultAppearance()) !== null && _a !== void 0 ? _a : "";
+      var daMatch = (_b = utils_1.findLastMatch(da, tfRegex).match) !== null && _b !== void 0 ? _b : [];
+      var defaultFontSize = Number(daMatch[2]);
+      return isFinite(defaultFontSize) ? defaultFontSize : void 0;
+    };
+    var colorRegex = /(\d*\.\d+|\d+)[\0\t\n\f\r\ ]*(\d*\.\d+|\d+)?[\0\t\n\f\r\ ]*(\d*\.\d+|\d+)?[\0\t\n\f\r\ ]*(\d*\.\d+|\d+)?[\0\t\n\f\r\ ]+(g|rg|k)/;
+    var getDefaultColor = function(field) {
+      var _a;
+      var da = (_a = field.getDefaultAppearance()) !== null && _a !== void 0 ? _a : "";
+      var daMatch = utils_1.findLastMatch(da, colorRegex).match;
+      var _b = daMatch !== null && daMatch !== void 0 ? daMatch : [], c1 = _b[1], c2 = _b[2], c3 = _b[3], c4 = _b[4], colorSpace = _b[5];
+      if (colorSpace === "g" && c1) {
+        return colors_1.grayscale(Number(c1));
+      }
+      if (colorSpace === "rg" && c1 && c2 && c3) {
+        return colors_1.rgb(Number(c1), Number(c2), Number(c3));
+      }
+      if (colorSpace === "k" && c1 && c2 && c3 && c4) {
+        return colors_1.cmyk(Number(c1), Number(c2), Number(c3), Number(c4));
+      }
+      return void 0;
+    };
+    var updateDefaultAppearance = function(field, color, font, fontSize) {
+      var _a;
+      if (fontSize === void 0) {
+        fontSize = 0;
+      }
+      var da = [
+        colors_1.setFillingColor(color).toString(),
+        operators_1.setFontAndSize((_a = font === null || font === void 0 ? void 0 : font.name) !== null && _a !== void 0 ? _a : "dummy__noop", fontSize).toString()
+      ].join("\n");
+      field.setDefaultAppearance(da);
+    };
+    exports2.defaultCheckBoxAppearanceProvider = function(checkBox, widget) {
+      var _a, _b, _c;
+      var widgetColor = getDefaultColor(widget);
+      var fieldColor = getDefaultColor(checkBox.acroField);
+      var rectangle = widget.getRectangle();
+      var ap = widget.getAppearanceCharacteristics();
+      var bs = widget.getBorderStyle();
+      var borderWidth = (_a = bs === null || bs === void 0 ? void 0 : bs.getWidth()) !== null && _a !== void 0 ? _a : 0;
+      var rotation = rotations_1.reduceRotation(ap === null || ap === void 0 ? void 0 : ap.getRotation());
+      var _d = rotations_1.adjustDimsForRotation(rectangle, rotation), width = _d.width, height = _d.height;
+      var rotate = operations_1.rotateInPlace(tslib_1.__assign(tslib_1.__assign({}, rectangle), { rotation }));
+      var black = colors_1.rgb(0, 0, 0);
+      var borderColor = (_b = colors_1.componentsToColor(ap === null || ap === void 0 ? void 0 : ap.getBorderColor())) !== null && _b !== void 0 ? _b : black;
+      var normalBackgroundColor = colors_1.componentsToColor(ap === null || ap === void 0 ? void 0 : ap.getBackgroundColor());
+      var downBackgroundColor = colors_1.componentsToColor(ap === null || ap === void 0 ? void 0 : ap.getBackgroundColor(), 0.8);
+      var textColor = (_c = widgetColor !== null && widgetColor !== void 0 ? widgetColor : fieldColor) !== null && _c !== void 0 ? _c : black;
+      if (widgetColor) {
+        updateDefaultAppearance(widget, textColor);
+      } else {
+        updateDefaultAppearance(checkBox.acroField, textColor);
+      }
+      var options = {
+        x: 0 + borderWidth / 2,
+        y: 0 + borderWidth / 2,
+        width: width - borderWidth,
+        height: height - borderWidth,
+        thickness: 1.5,
+        borderWidth,
+        borderColor,
+        markColor: textColor
+      };
+      return {
+        normal: {
+          on: tslib_1.__spreadArrays(rotate, operations_1.drawCheckBox(tslib_1.__assign(tslib_1.__assign({}, options), { color: normalBackgroundColor, filled: true }))),
+          off: tslib_1.__spreadArrays(rotate, operations_1.drawCheckBox(tslib_1.__assign(tslib_1.__assign({}, options), { color: normalBackgroundColor, filled: false })))
+        },
+        down: {
+          on: tslib_1.__spreadArrays(rotate, operations_1.drawCheckBox(tslib_1.__assign(tslib_1.__assign({}, options), { color: downBackgroundColor, filled: true }))),
+          off: tslib_1.__spreadArrays(rotate, operations_1.drawCheckBox(tslib_1.__assign(tslib_1.__assign({}, options), { color: downBackgroundColor, filled: false })))
+        }
+      };
+    };
+    exports2.defaultRadioGroupAppearanceProvider = function(radioGroup, widget) {
+      var _a, _b, _c;
+      var widgetColor = getDefaultColor(widget);
+      var fieldColor = getDefaultColor(radioGroup.acroField);
+      var rectangle = widget.getRectangle();
+      var ap = widget.getAppearanceCharacteristics();
+      var bs = widget.getBorderStyle();
+      var borderWidth = (_a = bs === null || bs === void 0 ? void 0 : bs.getWidth()) !== null && _a !== void 0 ? _a : 0;
+      var rotation = rotations_1.reduceRotation(ap === null || ap === void 0 ? void 0 : ap.getRotation());
+      var _d = rotations_1.adjustDimsForRotation(rectangle, rotation), width = _d.width, height = _d.height;
+      var rotate = operations_1.rotateInPlace(tslib_1.__assign(tslib_1.__assign({}, rectangle), { rotation }));
+      var black = colors_1.rgb(0, 0, 0);
+      var borderColor = (_b = colors_1.componentsToColor(ap === null || ap === void 0 ? void 0 : ap.getBorderColor())) !== null && _b !== void 0 ? _b : black;
+      var normalBackgroundColor = colors_1.componentsToColor(ap === null || ap === void 0 ? void 0 : ap.getBackgroundColor());
+      var downBackgroundColor = colors_1.componentsToColor(ap === null || ap === void 0 ? void 0 : ap.getBackgroundColor(), 0.8);
+      var textColor = (_c = widgetColor !== null && widgetColor !== void 0 ? widgetColor : fieldColor) !== null && _c !== void 0 ? _c : black;
+      if (widgetColor) {
+        updateDefaultAppearance(widget, textColor);
+      } else {
+        updateDefaultAppearance(radioGroup.acroField, textColor);
+      }
+      var options = {
+        x: width / 2,
+        y: height / 2,
+        width: width - borderWidth,
+        height: height - borderWidth,
+        borderWidth,
+        borderColor,
+        dotColor: textColor
+      };
+      return {
+        normal: {
+          on: tslib_1.__spreadArrays(rotate, operations_1.drawRadioButton(tslib_1.__assign(tslib_1.__assign({}, options), { color: normalBackgroundColor, filled: true }))),
+          off: tslib_1.__spreadArrays(rotate, operations_1.drawRadioButton(tslib_1.__assign(tslib_1.__assign({}, options), { color: normalBackgroundColor, filled: false })))
+        },
+        down: {
+          on: tslib_1.__spreadArrays(rotate, operations_1.drawRadioButton(tslib_1.__assign(tslib_1.__assign({}, options), { color: downBackgroundColor, filled: true }))),
+          off: tslib_1.__spreadArrays(rotate, operations_1.drawRadioButton(tslib_1.__assign(tslib_1.__assign({}, options), { color: downBackgroundColor, filled: false })))
+        }
+      };
+    };
+    exports2.defaultButtonAppearanceProvider = function(button, widget, font) {
+      var _a, _b, _c, _d, _e;
+      var widgetColor = getDefaultColor(widget);
+      var fieldColor = getDefaultColor(button.acroField);
+      var widgetFontSize = getDefaultFontSize(widget);
+      var fieldFontSize = getDefaultFontSize(button.acroField);
+      var rectangle = widget.getRectangle();
+      var ap = widget.getAppearanceCharacteristics();
+      var bs = widget.getBorderStyle();
+      var captions = ap === null || ap === void 0 ? void 0 : ap.getCaptions();
+      var normalText = (_a = captions === null || captions === void 0 ? void 0 : captions.normal) !== null && _a !== void 0 ? _a : "";
+      var downText = (_c = (_b = captions === null || captions === void 0 ? void 0 : captions.down) !== null && _b !== void 0 ? _b : normalText) !== null && _c !== void 0 ? _c : "";
+      var borderWidth = (_d = bs === null || bs === void 0 ? void 0 : bs.getWidth()) !== null && _d !== void 0 ? _d : 0;
+      var rotation = rotations_1.reduceRotation(ap === null || ap === void 0 ? void 0 : ap.getRotation());
+      var _f = rotations_1.adjustDimsForRotation(rectangle, rotation), width = _f.width, height = _f.height;
+      var rotate = operations_1.rotateInPlace(tslib_1.__assign(tslib_1.__assign({}, rectangle), { rotation }));
+      var black = colors_1.rgb(0, 0, 0);
+      var borderColor = colors_1.componentsToColor(ap === null || ap === void 0 ? void 0 : ap.getBorderColor());
+      var normalBackgroundColor = colors_1.componentsToColor(ap === null || ap === void 0 ? void 0 : ap.getBackgroundColor());
+      var downBackgroundColor = colors_1.componentsToColor(ap === null || ap === void 0 ? void 0 : ap.getBackgroundColor(), 0.8);
+      var bounds = {
+        x: borderWidth,
+        y: borderWidth,
+        width: width - borderWidth * 2,
+        height: height - borderWidth * 2
+      };
+      var normalLayout = layout_1.layoutSinglelineText(normalText, {
+        alignment: alignment_1.TextAlignment.Center,
+        fontSize: widgetFontSize !== null && widgetFontSize !== void 0 ? widgetFontSize : fieldFontSize,
+        font,
+        bounds
+      });
+      var downLayout = layout_1.layoutSinglelineText(downText, {
+        alignment: alignment_1.TextAlignment.Center,
+        fontSize: widgetFontSize !== null && widgetFontSize !== void 0 ? widgetFontSize : fieldFontSize,
+        font,
+        bounds
+      });
+      var fontSize = Math.min(normalLayout.fontSize, downLayout.fontSize);
+      var textColor = (_e = widgetColor !== null && widgetColor !== void 0 ? widgetColor : fieldColor) !== null && _e !== void 0 ? _e : black;
+      if (widgetColor || widgetFontSize !== void 0) {
+        updateDefaultAppearance(widget, textColor, font, fontSize);
+      } else {
+        updateDefaultAppearance(button.acroField, textColor, font, fontSize);
+      }
+      var options = {
+        x: 0 + borderWidth / 2,
+        y: 0 + borderWidth / 2,
+        width: width - borderWidth,
+        height: height - borderWidth,
+        borderWidth,
+        borderColor,
+        textColor,
+        font: font.name,
+        fontSize
+      };
+      return {
+        normal: tslib_1.__spreadArrays(rotate, operations_1.drawButton(tslib_1.__assign(tslib_1.__assign({}, options), { color: normalBackgroundColor, textLines: [normalLayout.line] }))),
+        down: tslib_1.__spreadArrays(rotate, operations_1.drawButton(tslib_1.__assign(tslib_1.__assign({}, options), { color: downBackgroundColor, textLines: [downLayout.line] })))
+      };
+    };
+    exports2.defaultTextFieldAppearanceProvider = function(textField, widget, font) {
+      var _a, _b, _c, _d;
+      var widgetColor = getDefaultColor(widget);
+      var fieldColor = getDefaultColor(textField.acroField);
+      var widgetFontSize = getDefaultFontSize(widget);
+      var fieldFontSize = getDefaultFontSize(textField.acroField);
+      var rectangle = widget.getRectangle();
+      var ap = widget.getAppearanceCharacteristics();
+      var bs = widget.getBorderStyle();
+      var text = (_a = textField.getText()) !== null && _a !== void 0 ? _a : "";
+      var borderWidth = (_b = bs === null || bs === void 0 ? void 0 : bs.getWidth()) !== null && _b !== void 0 ? _b : 0;
+      var rotation = rotations_1.reduceRotation(ap === null || ap === void 0 ? void 0 : ap.getRotation());
+      var _e = rotations_1.adjustDimsForRotation(rectangle, rotation), width = _e.width, height = _e.height;
+      var rotate = operations_1.rotateInPlace(tslib_1.__assign(tslib_1.__assign({}, rectangle), { rotation }));
+      var black = colors_1.rgb(0, 0, 0);
+      var borderColor = colors_1.componentsToColor(ap === null || ap === void 0 ? void 0 : ap.getBorderColor());
+      var normalBackgroundColor = colors_1.componentsToColor(ap === null || ap === void 0 ? void 0 : ap.getBackgroundColor());
+      var textLines;
+      var fontSize;
+      var padding = textField.isCombed() ? 0 : 1;
+      var bounds = {
+        x: borderWidth + padding,
+        y: borderWidth + padding,
+        width: width - (borderWidth + padding) * 2,
+        height: height - (borderWidth + padding) * 2
+      };
+      if (textField.isMultiline()) {
+        var layout = layout_1.layoutMultilineText(text, {
+          alignment: textField.getAlignment(),
+          fontSize: widgetFontSize !== null && widgetFontSize !== void 0 ? widgetFontSize : fieldFontSize,
+          font,
+          bounds
+        });
+        textLines = layout.lines;
+        fontSize = layout.fontSize;
+      } else if (textField.isCombed()) {
+        var layout = layout_1.layoutCombedText(text, {
+          fontSize: widgetFontSize !== null && widgetFontSize !== void 0 ? widgetFontSize : fieldFontSize,
+          font,
+          bounds,
+          cellCount: (_c = textField.getMaxLength()) !== null && _c !== void 0 ? _c : 0
+        });
+        textLines = layout.cells;
+        fontSize = layout.fontSize;
+      } else {
+        var layout = layout_1.layoutSinglelineText(text, {
+          alignment: textField.getAlignment(),
+          fontSize: widgetFontSize !== null && widgetFontSize !== void 0 ? widgetFontSize : fieldFontSize,
+          font,
+          bounds
+        });
+        textLines = [layout.line];
+        fontSize = layout.fontSize;
+      }
+      var textColor = (_d = widgetColor !== null && widgetColor !== void 0 ? widgetColor : fieldColor) !== null && _d !== void 0 ? _d : black;
+      if (widgetColor || widgetFontSize !== void 0) {
+        updateDefaultAppearance(widget, textColor, font, fontSize);
+      } else {
+        updateDefaultAppearance(textField.acroField, textColor, font, fontSize);
+      }
+      var options = {
+        x: 0 + borderWidth / 2,
+        y: 0 + borderWidth / 2,
+        width: width - borderWidth,
+        height: height - borderWidth,
+        borderWidth: borderWidth !== null && borderWidth !== void 0 ? borderWidth : 0,
+        borderColor,
+        textColor,
+        font: font.name,
+        fontSize,
+        color: normalBackgroundColor,
+        textLines,
+        padding
+      };
+      return tslib_1.__spreadArrays(rotate, operations_1.drawTextField(options));
+    };
+    exports2.defaultDropdownAppearanceProvider = function(dropdown, widget, font) {
+      var _a, _b, _c;
+      var widgetColor = getDefaultColor(widget);
+      var fieldColor = getDefaultColor(dropdown.acroField);
+      var widgetFontSize = getDefaultFontSize(widget);
+      var fieldFontSize = getDefaultFontSize(dropdown.acroField);
+      var rectangle = widget.getRectangle();
+      var ap = widget.getAppearanceCharacteristics();
+      var bs = widget.getBorderStyle();
+      var text = (_a = dropdown.getSelected()[0]) !== null && _a !== void 0 ? _a : "";
+      var borderWidth = (_b = bs === null || bs === void 0 ? void 0 : bs.getWidth()) !== null && _b !== void 0 ? _b : 0;
+      var rotation = rotations_1.reduceRotation(ap === null || ap === void 0 ? void 0 : ap.getRotation());
+      var _d = rotations_1.adjustDimsForRotation(rectangle, rotation), width = _d.width, height = _d.height;
+      var rotate = operations_1.rotateInPlace(tslib_1.__assign(tslib_1.__assign({}, rectangle), { rotation }));
+      var black = colors_1.rgb(0, 0, 0);
+      var borderColor = colors_1.componentsToColor(ap === null || ap === void 0 ? void 0 : ap.getBorderColor());
+      var normalBackgroundColor = colors_1.componentsToColor(ap === null || ap === void 0 ? void 0 : ap.getBackgroundColor());
+      var padding = 1;
+      var bounds = {
+        x: borderWidth + padding,
+        y: borderWidth + padding,
+        width: width - (borderWidth + padding) * 2,
+        height: height - (borderWidth + padding) * 2
+      };
+      var _e = layout_1.layoutSinglelineText(text, {
+        alignment: alignment_1.TextAlignment.Left,
+        fontSize: widgetFontSize !== null && widgetFontSize !== void 0 ? widgetFontSize : fieldFontSize,
+        font,
+        bounds
+      }), line = _e.line, fontSize = _e.fontSize;
+      var textColor = (_c = widgetColor !== null && widgetColor !== void 0 ? widgetColor : fieldColor) !== null && _c !== void 0 ? _c : black;
+      if (widgetColor || widgetFontSize !== void 0) {
+        updateDefaultAppearance(widget, textColor, font, fontSize);
+      } else {
+        updateDefaultAppearance(dropdown.acroField, textColor, font, fontSize);
+      }
+      var options = {
+        x: 0 + borderWidth / 2,
+        y: 0 + borderWidth / 2,
+        width: width - borderWidth,
+        height: height - borderWidth,
+        borderWidth: borderWidth !== null && borderWidth !== void 0 ? borderWidth : 0,
+        borderColor,
+        textColor,
+        font: font.name,
+        fontSize,
+        color: normalBackgroundColor,
+        textLines: [line],
+        padding
+      };
+      return tslib_1.__spreadArrays(rotate, operations_1.drawTextField(options));
+    };
+    exports2.defaultOptionListAppearanceProvider = function(optionList, widget, font) {
+      var _a, _b;
+      var widgetColor = getDefaultColor(widget);
+      var fieldColor = getDefaultColor(optionList.acroField);
+      var widgetFontSize = getDefaultFontSize(widget);
+      var fieldFontSize = getDefaultFontSize(optionList.acroField);
+      var rectangle = widget.getRectangle();
+      var ap = widget.getAppearanceCharacteristics();
+      var bs = widget.getBorderStyle();
+      var borderWidth = (_a = bs === null || bs === void 0 ? void 0 : bs.getWidth()) !== null && _a !== void 0 ? _a : 0;
+      var rotation = rotations_1.reduceRotation(ap === null || ap === void 0 ? void 0 : ap.getRotation());
+      var _c = rotations_1.adjustDimsForRotation(rectangle, rotation), width = _c.width, height = _c.height;
+      var rotate = operations_1.rotateInPlace(tslib_1.__assign(tslib_1.__assign({}, rectangle), { rotation }));
+      var black = colors_1.rgb(0, 0, 0);
+      var borderColor = colors_1.componentsToColor(ap === null || ap === void 0 ? void 0 : ap.getBorderColor());
+      var normalBackgroundColor = colors_1.componentsToColor(ap === null || ap === void 0 ? void 0 : ap.getBackgroundColor());
+      var options = optionList.getOptions();
+      var selected = optionList.getSelected();
+      if (optionList.isSorted())
+        options.sort();
+      var text = "";
+      for (var idx = 0, len = options.length; idx < len; idx++) {
+        text += options[idx];
+        if (idx < len - 1)
+          text += "\n";
+      }
+      var padding = 1;
+      var bounds = {
+        x: borderWidth + padding,
+        y: borderWidth + padding,
+        width: width - (borderWidth + padding) * 2,
+        height: height - (borderWidth + padding) * 2
+      };
+      var _d = layout_1.layoutMultilineText(text, {
+        alignment: alignment_1.TextAlignment.Left,
+        fontSize: widgetFontSize !== null && widgetFontSize !== void 0 ? widgetFontSize : fieldFontSize,
+        font,
+        bounds
+      }), lines = _d.lines, fontSize = _d.fontSize, lineHeight = _d.lineHeight;
+      var selectedLines = [];
+      for (var idx = 0, len = lines.length; idx < len; idx++) {
+        var line = lines[idx];
+        if (selected.includes(line.text))
+          selectedLines.push(idx);
+      }
+      var blue = colors_1.rgb(153 / 255, 193 / 255, 218 / 255);
+      var textColor = (_b = widgetColor !== null && widgetColor !== void 0 ? widgetColor : fieldColor) !== null && _b !== void 0 ? _b : black;
+      if (widgetColor || widgetFontSize !== void 0) {
+        updateDefaultAppearance(widget, textColor, font, fontSize);
+      } else {
+        updateDefaultAppearance(optionList.acroField, textColor, font, fontSize);
+      }
+      return tslib_1.__spreadArrays(rotate, operations_1.drawOptionList({
+        x: 0 + borderWidth / 2,
+        y: 0 + borderWidth / 2,
+        width: width - borderWidth,
+        height: height - borderWidth,
+        borderWidth: borderWidth !== null && borderWidth !== void 0 ? borderWidth : 0,
+        borderColor,
+        textColor,
+        font: font.name,
+        fontSize,
+        color: normalBackgroundColor,
+        textLines: lines,
+        lineHeight,
+        selectedColor: blue,
+        selectedLines,
+        padding
+      }));
+    };
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/PDFEmbeddedPage.js
+var require_PDFEmbeddedPage = __commonJS({
+  "node_modules/pdf-lib/cjs/api/PDFEmbeddedPage.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var PDFDocument_1 = tslib_1.__importDefault(require_PDFDocument());
+    var core_1 = require_core();
+    var utils_1 = require_utils2();
+    var PDFEmbeddedPage = (
+      /** @class */
+      (function() {
+        function PDFEmbeddedPage2(ref, doc, embedder) {
+          this.alreadyEmbedded = false;
+          utils_1.assertIs(ref, "ref", [[core_1.PDFRef, "PDFRef"]]);
+          utils_1.assertIs(doc, "doc", [[PDFDocument_1.default, "PDFDocument"]]);
+          utils_1.assertIs(embedder, "embedder", [[core_1.PDFPageEmbedder, "PDFPageEmbedder"]]);
+          this.ref = ref;
+          this.doc = doc;
+          this.width = embedder.width;
+          this.height = embedder.height;
+          this.embedder = embedder;
+        }
+        PDFEmbeddedPage2.prototype.scale = function(factor) {
+          utils_1.assertIs(factor, "factor", ["number"]);
+          return { width: this.width * factor, height: this.height * factor };
+        };
+        PDFEmbeddedPage2.prototype.size = function() {
+          return this.scale(1);
+        };
+        PDFEmbeddedPage2.prototype.embed = function() {
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            return tslib_1.__generator(this, function(_a) {
+              switch (_a.label) {
+                case 0:
+                  if (!!this.alreadyEmbedded) return [3, 2];
+                  return [4, this.embedder.embedIntoContext(this.doc.context, this.ref)];
+                case 1:
+                  _a.sent();
+                  this.alreadyEmbedded = true;
+                  _a.label = 2;
+                case 2:
+                  return [
+                    2
+                    /*return*/
+                  ];
+              }
+            });
+          });
+        };
+        PDFEmbeddedPage2.of = function(ref, doc, embedder) {
+          return new PDFEmbeddedPage2(ref, doc, embedder);
+        };
+        return PDFEmbeddedPage2;
+      })()
+    );
+    exports2.default = PDFEmbeddedPage;
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/PDFFont.js
+var require_PDFFont = __commonJS({
+  "node_modules/pdf-lib/cjs/api/PDFFont.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var PDFDocument_1 = tslib_1.__importDefault(require_PDFDocument());
+    var core_1 = require_core();
+    var utils_1 = require_utils2();
+    var PDFFont = (
+      /** @class */
+      (function() {
+        function PDFFont2(ref, doc, embedder) {
+          this.modified = true;
+          utils_1.assertIs(ref, "ref", [[core_1.PDFRef, "PDFRef"]]);
+          utils_1.assertIs(doc, "doc", [[PDFDocument_1.default, "PDFDocument"]]);
+          utils_1.assertIs(embedder, "embedder", [
+            [core_1.CustomFontEmbedder, "CustomFontEmbedder"],
+            [core_1.StandardFontEmbedder, "StandardFontEmbedder"]
+          ]);
+          this.ref = ref;
+          this.doc = doc;
+          this.name = embedder.fontName;
+          this.embedder = embedder;
+        }
+        PDFFont2.prototype.encodeText = function(text) {
+          utils_1.assertIs(text, "text", ["string"]);
+          this.modified = true;
+          return this.embedder.encodeText(text);
+        };
+        PDFFont2.prototype.widthOfTextAtSize = function(text, size) {
+          utils_1.assertIs(text, "text", ["string"]);
+          utils_1.assertIs(size, "size", ["number"]);
+          return this.embedder.widthOfTextAtSize(text, size);
+        };
+        PDFFont2.prototype.heightAtSize = function(size, options) {
+          var _a;
+          utils_1.assertIs(size, "size", ["number"]);
+          utils_1.assertOrUndefined(options === null || options === void 0 ? void 0 : options.descender, "options.descender", ["boolean"]);
+          return this.embedder.heightOfFontAtSize(size, {
+            descender: (_a = options === null || options === void 0 ? void 0 : options.descender) !== null && _a !== void 0 ? _a : true
+          });
+        };
+        PDFFont2.prototype.sizeAtHeight = function(height) {
+          utils_1.assertIs(height, "height", ["number"]);
+          return this.embedder.sizeOfFontAtHeight(height);
+        };
+        PDFFont2.prototype.getCharacterSet = function() {
+          if (this.embedder instanceof core_1.StandardFontEmbedder) {
+            return this.embedder.encoding.supportedCodePoints;
+          } else {
+            return this.embedder.font.characterSet;
+          }
+        };
+        PDFFont2.prototype.embed = function() {
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            return tslib_1.__generator(this, function(_a) {
+              switch (_a.label) {
+                case 0:
+                  if (!this.modified) return [3, 2];
+                  return [4, this.embedder.embedIntoContext(this.doc.context, this.ref)];
+                case 1:
+                  _a.sent();
+                  this.modified = false;
+                  _a.label = 2;
+                case 2:
+                  return [
+                    2
+                    /*return*/
+                  ];
+              }
+            });
+          });
+        };
+        PDFFont2.of = function(ref, doc, embedder) {
+          return new PDFFont2(ref, doc, embedder);
+        };
+        return PDFFont2;
+      })()
+    );
+    exports2.default = PDFFont;
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/PDFImage.js
+var require_PDFImage = __commonJS({
+  "node_modules/pdf-lib/cjs/api/PDFImage.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var PDFDocument_1 = tslib_1.__importDefault(require_PDFDocument());
+    var core_1 = require_core();
+    var utils_1 = require_utils2();
+    var PDFImage = (
+      /** @class */
+      (function() {
+        function PDFImage2(ref, doc, embedder) {
+          utils_1.assertIs(ref, "ref", [[core_1.PDFRef, "PDFRef"]]);
+          utils_1.assertIs(doc, "doc", [[PDFDocument_1.default, "PDFDocument"]]);
+          utils_1.assertIs(embedder, "embedder", [
+            [core_1.JpegEmbedder, "JpegEmbedder"],
+            [core_1.PngEmbedder, "PngEmbedder"]
+          ]);
+          this.ref = ref;
+          this.doc = doc;
+          this.width = embedder.width;
+          this.height = embedder.height;
+          this.embedder = embedder;
+        }
+        PDFImage2.prototype.scale = function(factor) {
+          utils_1.assertIs(factor, "factor", ["number"]);
+          return { width: this.width * factor, height: this.height * factor };
+        };
+        PDFImage2.prototype.scaleToFit = function(width, height) {
+          utils_1.assertIs(width, "width", ["number"]);
+          utils_1.assertIs(height, "height", ["number"]);
+          var imgWidthScale = width / this.width;
+          var imgHeightScale = height / this.height;
+          var scale = Math.min(imgWidthScale, imgHeightScale);
+          return this.scale(scale);
+        };
+        PDFImage2.prototype.size = function() {
+          return this.scale(1);
+        };
+        PDFImage2.prototype.embed = function() {
+          return tslib_1.__awaiter(this, void 0, void 0, function() {
+            var _a, doc, ref;
+            return tslib_1.__generator(this, function(_b) {
+              switch (_b.label) {
+                case 0:
+                  if (!this.embedder)
+                    return [
+                      2
+                      /*return*/
+                    ];
+                  if (!this.embedTask) {
+                    _a = this, doc = _a.doc, ref = _a.ref;
+                    this.embedTask = this.embedder.embedIntoContext(doc.context, ref);
+                  }
+                  return [4, this.embedTask];
+                case 1:
+                  _b.sent();
+                  this.embedder = void 0;
+                  return [
+                    2
+                    /*return*/
+                  ];
+              }
+            });
+          });
+        };
+        PDFImage2.of = function(ref, doc, embedder) {
+          return new PDFImage2(ref, doc, embedder);
+        };
+        return PDFImage2;
+      })()
+    );
+    exports2.default = PDFImage;
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/image/alignment.js
+var require_alignment2 = __commonJS({
+  "node_modules/pdf-lib/cjs/api/image/alignment.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.ImageAlignment = void 0;
+    var ImageAlignment;
+    (function(ImageAlignment2) {
+      ImageAlignment2[ImageAlignment2["Left"] = 0] = "Left";
+      ImageAlignment2[ImageAlignment2["Center"] = 1] = "Center";
+      ImageAlignment2[ImageAlignment2["Right"] = 2] = "Right";
+    })(ImageAlignment = exports2.ImageAlignment || (exports2.ImageAlignment = {}));
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/image/index.js
+var require_image = __commonJS({
+  "node_modules/pdf-lib/cjs/api/image/index.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    tslib_1.__exportStar(require_alignment2(), exports2);
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/form/PDFField.js
+var require_PDFField = __commonJS({
+  "node_modules/pdf-lib/cjs/api/form/PDFField.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.assertFieldAppearanceOptions = void 0;
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var PDFDocument_1 = tslib_1.__importDefault(require_PDFDocument());
+    var colors_1 = require_colors();
+    var rotations_1 = require_rotations();
+    var core_1 = require_core();
+    var utils_1 = require_utils2();
+    var image_1 = require_image();
+    var operations_1 = require_operations();
+    exports2.assertFieldAppearanceOptions = function(options) {
+      utils_1.assertOrUndefined(options === null || options === void 0 ? void 0 : options.x, "options.x", ["number"]);
+      utils_1.assertOrUndefined(options === null || options === void 0 ? void 0 : options.y, "options.y", ["number"]);
+      utils_1.assertOrUndefined(options === null || options === void 0 ? void 0 : options.width, "options.width", ["number"]);
+      utils_1.assertOrUndefined(options === null || options === void 0 ? void 0 : options.height, "options.height", ["number"]);
+      utils_1.assertOrUndefined(options === null || options === void 0 ? void 0 : options.textColor, "options.textColor", [
+        [Object, "Color"]
+      ]);
+      utils_1.assertOrUndefined(options === null || options === void 0 ? void 0 : options.backgroundColor, "options.backgroundColor", [
+        [Object, "Color"]
+      ]);
+      utils_1.assertOrUndefined(options === null || options === void 0 ? void 0 : options.borderColor, "options.borderColor", [
+        [Object, "Color"]
+      ]);
+      utils_1.assertOrUndefined(options === null || options === void 0 ? void 0 : options.borderWidth, "options.borderWidth", ["number"]);
+      utils_1.assertOrUndefined(options === null || options === void 0 ? void 0 : options.rotate, "options.rotate", [[Object, "Rotation"]]);
+    };
+    var PDFField = (
+      /** @class */
+      (function() {
+        function PDFField2(acroField, ref, doc) {
+          utils_1.assertIs(acroField, "acroField", [[core_1.PDFAcroTerminal, "PDFAcroTerminal"]]);
+          utils_1.assertIs(ref, "ref", [[core_1.PDFRef, "PDFRef"]]);
+          utils_1.assertIs(doc, "doc", [[PDFDocument_1.default, "PDFDocument"]]);
+          this.acroField = acroField;
+          this.ref = ref;
+          this.doc = doc;
+        }
+        PDFField2.prototype.getName = function() {
+          var _a;
+          return (_a = this.acroField.getFullyQualifiedName()) !== null && _a !== void 0 ? _a : "";
+        };
+        PDFField2.prototype.isReadOnly = function() {
+          return this.acroField.hasFlag(core_1.AcroFieldFlags.ReadOnly);
+        };
+        PDFField2.prototype.enableReadOnly = function() {
+          this.acroField.setFlagTo(core_1.AcroFieldFlags.ReadOnly, true);
+        };
+        PDFField2.prototype.disableReadOnly = function() {
+          this.acroField.setFlagTo(core_1.AcroFieldFlags.ReadOnly, false);
+        };
+        PDFField2.prototype.isRequired = function() {
+          return this.acroField.hasFlag(core_1.AcroFieldFlags.Required);
+        };
+        PDFField2.prototype.enableRequired = function() {
+          this.acroField.setFlagTo(core_1.AcroFieldFlags.Required, true);
+        };
+        PDFField2.prototype.disableRequired = function() {
+          this.acroField.setFlagTo(core_1.AcroFieldFlags.Required, false);
+        };
+        PDFField2.prototype.isExported = function() {
+          return !this.acroField.hasFlag(core_1.AcroFieldFlags.NoExport);
+        };
+        PDFField2.prototype.enableExporting = function() {
+          this.acroField.setFlagTo(core_1.AcroFieldFlags.NoExport, false);
+        };
+        PDFField2.prototype.disableExporting = function() {
+          this.acroField.setFlagTo(core_1.AcroFieldFlags.NoExport, true);
+        };
+        PDFField2.prototype.needsAppearancesUpdate = function() {
+          throw new core_1.MethodNotImplementedError(this.constructor.name, "needsAppearancesUpdate");
+        };
+        PDFField2.prototype.defaultUpdateAppearances = function(_font) {
+          throw new core_1.MethodNotImplementedError(this.constructor.name, "defaultUpdateAppearances");
+        };
+        PDFField2.prototype.markAsDirty = function() {
+          this.doc.getForm().markFieldAsDirty(this.ref);
+        };
+        PDFField2.prototype.markAsClean = function() {
+          this.doc.getForm().markFieldAsClean(this.ref);
+        };
+        PDFField2.prototype.isDirty = function() {
+          return this.doc.getForm().fieldIsDirty(this.ref);
+        };
+        PDFField2.prototype.createWidget = function(options) {
+          var _a;
+          var textColor = options.textColor;
+          var backgroundColor = options.backgroundColor;
+          var borderColor = options.borderColor;
+          var borderWidth = options.borderWidth;
+          var degreesAngle = rotations_1.toDegrees(options.rotate);
+          var caption = options.caption;
+          var x = options.x;
+          var y = options.y;
+          var width = options.width + borderWidth;
+          var height = options.height + borderWidth;
+          var hidden = Boolean(options.hidden);
+          var pageRef = options.page;
+          utils_1.assertMultiple(degreesAngle, "degreesAngle", 90);
+          var widget = core_1.PDFWidgetAnnotation.create(this.doc.context, this.ref);
+          var rect = rotations_1.rotateRectangle({ x, y, width, height }, borderWidth, degreesAngle);
+          widget.setRectangle(rect);
+          if (pageRef)
+            widget.setP(pageRef);
+          var ac = widget.getOrCreateAppearanceCharacteristics();
+          if (backgroundColor) {
+            ac.setBackgroundColor(colors_1.colorToComponents(backgroundColor));
+          }
+          ac.setRotation(degreesAngle);
+          if (caption)
+            ac.setCaptions({ normal: caption });
+          if (borderColor)
+            ac.setBorderColor(colors_1.colorToComponents(borderColor));
+          var bs = widget.getOrCreateBorderStyle();
+          if (borderWidth !== void 0)
+            bs.setWidth(borderWidth);
+          widget.setFlagTo(core_1.AnnotationFlags.Print, true);
+          widget.setFlagTo(core_1.AnnotationFlags.Hidden, hidden);
+          widget.setFlagTo(core_1.AnnotationFlags.Invisible, false);
+          if (textColor) {
+            var da = (_a = this.acroField.getDefaultAppearance()) !== null && _a !== void 0 ? _a : "";
+            var newDa = da + "\n" + colors_1.setFillingColor(textColor).toString();
+            this.acroField.setDefaultAppearance(newDa);
+          }
+          return widget;
+        };
+        PDFField2.prototype.updateWidgetAppearanceWithFont = function(widget, font, _a) {
+          var normal = _a.normal, rollover = _a.rollover, down = _a.down;
+          this.updateWidgetAppearances(widget, {
+            normal: this.createAppearanceStream(widget, normal, font),
+            rollover: rollover && this.createAppearanceStream(widget, rollover, font),
+            down: down && this.createAppearanceStream(widget, down, font)
+          });
+        };
+        PDFField2.prototype.updateOnOffWidgetAppearance = function(widget, onValue, _a) {
+          var normal = _a.normal, rollover = _a.rollover, down = _a.down;
+          this.updateWidgetAppearances(widget, {
+            normal: this.createAppearanceDict(widget, normal, onValue),
+            rollover: rollover && this.createAppearanceDict(widget, rollover, onValue),
+            down: down && this.createAppearanceDict(widget, down, onValue)
+          });
+        };
+        PDFField2.prototype.updateWidgetAppearances = function(widget, _a) {
+          var normal = _a.normal, rollover = _a.rollover, down = _a.down;
+          widget.setNormalAppearance(normal);
+          if (rollover) {
+            widget.setRolloverAppearance(rollover);
+          } else {
+            widget.removeRolloverAppearance();
+          }
+          if (down) {
+            widget.setDownAppearance(down);
+          } else {
+            widget.removeDownAppearance();
+          }
+        };
+        PDFField2.prototype.createAppearanceStream = function(widget, appearance, font) {
+          var _a;
+          var context = this.acroField.dict.context;
+          var _b = widget.getRectangle(), width = _b.width, height = _b.height;
+          var Resources = font && { Font: (_a = {}, _a[font.name] = font.ref, _a) };
+          var stream = context.formXObject(appearance, {
+            Resources,
+            BBox: context.obj([0, 0, width, height]),
+            Matrix: context.obj([1, 0, 0, 1, 0, 0])
+          });
+          var streamRef = context.register(stream);
+          return streamRef;
+        };
+        PDFField2.prototype.createImageAppearanceStream = function(widget, image, alignment) {
+          var _a;
+          var _b;
+          var context = this.acroField.dict.context;
+          var rectangle = widget.getRectangle();
+          var ap = widget.getAppearanceCharacteristics();
+          var bs = widget.getBorderStyle();
+          var borderWidth = (_b = bs === null || bs === void 0 ? void 0 : bs.getWidth()) !== null && _b !== void 0 ? _b : 0;
+          var rotation = rotations_1.reduceRotation(ap === null || ap === void 0 ? void 0 : ap.getRotation());
+          var rotate = operations_1.rotateInPlace(tslib_1.__assign(tslib_1.__assign({}, rectangle), { rotation }));
+          var adj = rotations_1.adjustDimsForRotation(rectangle, rotation);
+          var imageDims = image.scaleToFit(adj.width - borderWidth * 2, adj.height - borderWidth * 2);
+          var options = {
+            x: borderWidth,
+            y: borderWidth,
+            width: imageDims.width,
+            height: imageDims.height,
+            //
+            rotate: rotations_1.degrees(0),
+            xSkew: rotations_1.degrees(0),
+            ySkew: rotations_1.degrees(0)
+          };
+          if (alignment === image_1.ImageAlignment.Center) {
+            options.x += (adj.width - borderWidth * 2) / 2 - imageDims.width / 2;
+            options.y += (adj.height - borderWidth * 2) / 2 - imageDims.height / 2;
+          } else if (alignment === image_1.ImageAlignment.Right) {
+            options.x = adj.width - borderWidth - imageDims.width;
+            options.y = adj.height - borderWidth - imageDims.height;
+          }
+          var imageName = this.doc.context.addRandomSuffix("Image", 10);
+          var appearance = tslib_1.__spreadArrays(rotate, operations_1.drawImage(imageName, options));
+          var Resources = { XObject: (_a = {}, _a[imageName] = image.ref, _a) };
+          var stream = context.formXObject(appearance, {
+            Resources,
+            BBox: context.obj([0, 0, rectangle.width, rectangle.height]),
+            Matrix: context.obj([1, 0, 0, 1, 0, 0])
+          });
+          return context.register(stream);
+        };
+        PDFField2.prototype.createAppearanceDict = function(widget, appearance, onValue) {
+          var context = this.acroField.dict.context;
+          var onStreamRef = this.createAppearanceStream(widget, appearance.on);
+          var offStreamRef = this.createAppearanceStream(widget, appearance.off);
+          var appearanceDict = context.obj({});
+          appearanceDict.set(onValue, onStreamRef);
+          appearanceDict.set(core_1.PDFName.of("Off"), offStreamRef);
+          return appearanceDict;
+        };
+        return PDFField2;
+      })()
+    );
+    exports2.default = PDFField;
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/form/PDFCheckBox.js
+var require_PDFCheckBox = __commonJS({
+  "node_modules/pdf-lib/cjs/api/form/PDFCheckBox.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var PDFPage_1 = tslib_1.__importDefault(require_PDFPage());
+    var appearances_1 = require_appearances();
+    var colors_1 = require_colors();
+    var rotations_1 = require_rotations();
+    var PDFField_1 = tslib_1.__importStar(require_PDFField());
+    var core_1 = require_core();
+    var utils_1 = require_utils2();
+    var PDFCheckBox = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFCheckBox2, _super);
+        function PDFCheckBox2(acroCheckBox, ref, doc) {
+          var _this = _super.call(this, acroCheckBox, ref, doc) || this;
+          utils_1.assertIs(acroCheckBox, "acroCheckBox", [
+            [core_1.PDFAcroCheckBox, "PDFAcroCheckBox"]
+          ]);
+          _this.acroField = acroCheckBox;
+          return _this;
+        }
+        PDFCheckBox2.prototype.check = function() {
+          var _a;
+          var onValue = (_a = this.acroField.getOnValue()) !== null && _a !== void 0 ? _a : core_1.PDFName.of("Yes");
+          this.markAsDirty();
+          this.acroField.setValue(onValue);
+        };
+        PDFCheckBox2.prototype.uncheck = function() {
+          this.markAsDirty();
+          this.acroField.setValue(core_1.PDFName.of("Off"));
+        };
+        PDFCheckBox2.prototype.isChecked = function() {
+          var onValue = this.acroField.getOnValue();
+          return !!onValue && onValue === this.acroField.getValue();
+        };
+        PDFCheckBox2.prototype.addToPage = function(page, options) {
+          var _a, _b, _c, _d, _e, _f;
+          utils_1.assertIs(page, "page", [[PDFPage_1.default, "PDFPage"]]);
+          PDFField_1.assertFieldAppearanceOptions(options);
+          if (!options)
+            options = {};
+          if (!("textColor" in options))
+            options.textColor = colors_1.rgb(0, 0, 0);
+          if (!("backgroundColor" in options))
+            options.backgroundColor = colors_1.rgb(1, 1, 1);
+          if (!("borderColor" in options))
+            options.borderColor = colors_1.rgb(0, 0, 0);
+          if (!("borderWidth" in options))
+            options.borderWidth = 1;
+          var widget = this.createWidget({
+            x: (_a = options.x) !== null && _a !== void 0 ? _a : 0,
+            y: (_b = options.y) !== null && _b !== void 0 ? _b : 0,
+            width: (_c = options.width) !== null && _c !== void 0 ? _c : 50,
+            height: (_d = options.height) !== null && _d !== void 0 ? _d : 50,
+            textColor: options.textColor,
+            backgroundColor: options.backgroundColor,
+            borderColor: options.borderColor,
+            borderWidth: (_e = options.borderWidth) !== null && _e !== void 0 ? _e : 0,
+            rotate: (_f = options.rotate) !== null && _f !== void 0 ? _f : rotations_1.degrees(0),
+            hidden: options.hidden,
+            page: page.ref
+          });
+          var widgetRef = this.doc.context.register(widget.dict);
+          this.acroField.addWidget(widgetRef);
+          widget.setAppearanceState(core_1.PDFName.of("Off"));
+          this.updateWidgetAppearance(widget, core_1.PDFName.of("Yes"));
+          page.node.addAnnot(widgetRef);
+        };
+        PDFCheckBox2.prototype.needsAppearancesUpdate = function() {
+          var _a;
+          var widgets = this.acroField.getWidgets();
+          for (var idx = 0, len = widgets.length; idx < len; idx++) {
+            var widget = widgets[idx];
+            var state = widget.getAppearanceState();
+            var normal = (_a = widget.getAppearances()) === null || _a === void 0 ? void 0 : _a.normal;
+            if (!(normal instanceof core_1.PDFDict))
+              return true;
+            if (state && !normal.has(state))
+              return true;
+          }
+          return false;
+        };
+        PDFCheckBox2.prototype.defaultUpdateAppearances = function() {
+          this.updateAppearances();
+        };
+        PDFCheckBox2.prototype.updateAppearances = function(provider) {
+          var _a;
+          utils_1.assertOrUndefined(provider, "provider", [Function]);
+          var widgets = this.acroField.getWidgets();
+          for (var idx = 0, len = widgets.length; idx < len; idx++) {
+            var widget = widgets[idx];
+            var onValue = (_a = widget.getOnValue()) !== null && _a !== void 0 ? _a : core_1.PDFName.of("Yes");
+            if (!onValue)
+              continue;
+            this.updateWidgetAppearance(widget, onValue, provider);
+          }
+          this.markAsClean();
+        };
+        PDFCheckBox2.prototype.updateWidgetAppearance = function(widget, onValue, provider) {
+          var apProvider = provider !== null && provider !== void 0 ? provider : appearances_1.defaultCheckBoxAppearanceProvider;
+          var appearances = appearances_1.normalizeAppearance(apProvider(this, widget));
+          this.updateOnOffWidgetAppearance(widget, onValue, appearances);
+        };
+        PDFCheckBox2.of = function(acroCheckBox, ref, doc) {
+          return new PDFCheckBox2(acroCheckBox, ref, doc);
+        };
+        return PDFCheckBox2;
+      })(PDFField_1.default)
+    );
+    exports2.default = PDFCheckBox;
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/form/PDFDropdown.js
+var require_PDFDropdown = __commonJS({
+  "node_modules/pdf-lib/cjs/api/form/PDFDropdown.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var PDFPage_1 = tslib_1.__importDefault(require_PDFPage());
+    var PDFFont_1 = tslib_1.__importDefault(require_PDFFont());
+    var PDFField_1 = tslib_1.__importStar(require_PDFField());
+    var appearances_1 = require_appearances();
+    var colors_1 = require_colors();
+    var rotations_1 = require_rotations();
+    var core_1 = require_core();
+    var utils_1 = require_utils2();
+    var PDFDropdown = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFDropdown2, _super);
+        function PDFDropdown2(acroComboBox, ref, doc) {
+          var _this = _super.call(this, acroComboBox, ref, doc) || this;
+          utils_1.assertIs(acroComboBox, "acroComboBox", [
+            [core_1.PDFAcroComboBox, "PDFAcroComboBox"]
+          ]);
+          _this.acroField = acroComboBox;
+          return _this;
+        }
+        PDFDropdown2.prototype.getOptions = function() {
+          var rawOptions = this.acroField.getOptions();
+          var options = new Array(rawOptions.length);
+          for (var idx = 0, len = options.length; idx < len; idx++) {
+            var _a = rawOptions[idx], display = _a.display, value = _a.value;
+            options[idx] = (display !== null && display !== void 0 ? display : value).decodeText();
+          }
+          return options;
+        };
+        PDFDropdown2.prototype.getSelected = function() {
+          var values = this.acroField.getValues();
+          var selected = new Array(values.length);
+          for (var idx = 0, len = values.length; idx < len; idx++) {
+            selected[idx] = values[idx].decodeText();
+          }
+          return selected;
+        };
+        PDFDropdown2.prototype.setOptions = function(options) {
+          utils_1.assertIs(options, "options", [Array]);
+          var optionObjects = new Array(options.length);
+          for (var idx = 0, len = options.length; idx < len; idx++) {
+            optionObjects[idx] = { value: core_1.PDFHexString.fromText(options[idx]) };
+          }
+          this.acroField.setOptions(optionObjects);
+        };
+        PDFDropdown2.prototype.addOptions = function(options) {
+          utils_1.assertIs(options, "options", ["string", Array]);
+          var optionsArr = Array.isArray(options) ? options : [options];
+          var existingOptions = this.acroField.getOptions();
+          var newOptions = new Array(optionsArr.length);
+          for (var idx = 0, len = optionsArr.length; idx < len; idx++) {
+            newOptions[idx] = { value: core_1.PDFHexString.fromText(optionsArr[idx]) };
+          }
+          this.acroField.setOptions(existingOptions.concat(newOptions));
+        };
+        PDFDropdown2.prototype.select = function(options, merge) {
+          if (merge === void 0) {
+            merge = false;
+          }
+          utils_1.assertIs(options, "options", ["string", Array]);
+          utils_1.assertIs(merge, "merge", ["boolean"]);
+          var optionsArr = Array.isArray(options) ? options : [options];
+          var validOptions = this.getOptions();
+          var hasCustomOption = optionsArr.find(function(option) {
+            return !validOptions.includes(option);
+          });
+          if (hasCustomOption)
+            this.enableEditing();
+          this.markAsDirty();
+          if (optionsArr.length > 1 || optionsArr.length === 1 && merge) {
+            this.enableMultiselect();
+          }
+          var values = new Array(optionsArr.length);
+          for (var idx = 0, len = optionsArr.length; idx < len; idx++) {
+            values[idx] = core_1.PDFHexString.fromText(optionsArr[idx]);
+          }
+          if (merge) {
+            var existingValues = this.acroField.getValues();
+            this.acroField.setValues(existingValues.concat(values));
+          } else {
+            this.acroField.setValues(values);
+          }
+        };
+        PDFDropdown2.prototype.clear = function() {
+          this.markAsDirty();
+          this.acroField.setValues([]);
+        };
+        PDFDropdown2.prototype.setFontSize = function(fontSize) {
+          utils_1.assertPositive(fontSize, "fontSize");
+          this.acroField.setFontSize(fontSize);
+          this.markAsDirty();
+        };
+        PDFDropdown2.prototype.isEditable = function() {
+          return this.acroField.hasFlag(core_1.AcroChoiceFlags.Edit);
+        };
+        PDFDropdown2.prototype.enableEditing = function() {
+          this.acroField.setFlagTo(core_1.AcroChoiceFlags.Edit, true);
+        };
+        PDFDropdown2.prototype.disableEditing = function() {
+          this.acroField.setFlagTo(core_1.AcroChoiceFlags.Edit, false);
+        };
+        PDFDropdown2.prototype.isSorted = function() {
+          return this.acroField.hasFlag(core_1.AcroChoiceFlags.Sort);
+        };
+        PDFDropdown2.prototype.enableSorting = function() {
+          this.acroField.setFlagTo(core_1.AcroChoiceFlags.Sort, true);
+        };
+        PDFDropdown2.prototype.disableSorting = function() {
+          this.acroField.setFlagTo(core_1.AcroChoiceFlags.Sort, false);
+        };
+        PDFDropdown2.prototype.isMultiselect = function() {
+          return this.acroField.hasFlag(core_1.AcroChoiceFlags.MultiSelect);
+        };
+        PDFDropdown2.prototype.enableMultiselect = function() {
+          this.acroField.setFlagTo(core_1.AcroChoiceFlags.MultiSelect, true);
+        };
+        PDFDropdown2.prototype.disableMultiselect = function() {
+          this.acroField.setFlagTo(core_1.AcroChoiceFlags.MultiSelect, false);
+        };
+        PDFDropdown2.prototype.isSpellChecked = function() {
+          return !this.acroField.hasFlag(core_1.AcroChoiceFlags.DoNotSpellCheck);
+        };
+        PDFDropdown2.prototype.enableSpellChecking = function() {
+          this.acroField.setFlagTo(core_1.AcroChoiceFlags.DoNotSpellCheck, false);
+        };
+        PDFDropdown2.prototype.disableSpellChecking = function() {
+          this.acroField.setFlagTo(core_1.AcroChoiceFlags.DoNotSpellCheck, true);
+        };
+        PDFDropdown2.prototype.isSelectOnClick = function() {
+          return this.acroField.hasFlag(core_1.AcroChoiceFlags.CommitOnSelChange);
+        };
+        PDFDropdown2.prototype.enableSelectOnClick = function() {
+          this.acroField.setFlagTo(core_1.AcroChoiceFlags.CommitOnSelChange, true);
+        };
+        PDFDropdown2.prototype.disableSelectOnClick = function() {
+          this.acroField.setFlagTo(core_1.AcroChoiceFlags.CommitOnSelChange, false);
+        };
+        PDFDropdown2.prototype.addToPage = function(page, options) {
+          var _a, _b, _c, _d, _e, _f, _g;
+          utils_1.assertIs(page, "page", [[PDFPage_1.default, "PDFPage"]]);
+          PDFField_1.assertFieldAppearanceOptions(options);
+          if (!options)
+            options = {};
+          if (!("textColor" in options))
+            options.textColor = colors_1.rgb(0, 0, 0);
+          if (!("backgroundColor" in options))
+            options.backgroundColor = colors_1.rgb(1, 1, 1);
+          if (!("borderColor" in options))
+            options.borderColor = colors_1.rgb(0, 0, 0);
+          if (!("borderWidth" in options))
+            options.borderWidth = 1;
+          var widget = this.createWidget({
+            x: (_a = options.x) !== null && _a !== void 0 ? _a : 0,
+            y: (_b = options.y) !== null && _b !== void 0 ? _b : 0,
+            width: (_c = options.width) !== null && _c !== void 0 ? _c : 200,
+            height: (_d = options.height) !== null && _d !== void 0 ? _d : 50,
+            textColor: options.textColor,
+            backgroundColor: options.backgroundColor,
+            borderColor: options.borderColor,
+            borderWidth: (_e = options.borderWidth) !== null && _e !== void 0 ? _e : 0,
+            rotate: (_f = options.rotate) !== null && _f !== void 0 ? _f : rotations_1.degrees(0),
+            hidden: options.hidden,
+            page: page.ref
+          });
+          var widgetRef = this.doc.context.register(widget.dict);
+          this.acroField.addWidget(widgetRef);
+          var font = (_g = options.font) !== null && _g !== void 0 ? _g : this.doc.getForm().getDefaultFont();
+          this.updateWidgetAppearance(widget, font);
+          page.node.addAnnot(widgetRef);
+        };
+        PDFDropdown2.prototype.needsAppearancesUpdate = function() {
+          var _a;
+          if (this.isDirty())
+            return true;
+          var widgets = this.acroField.getWidgets();
+          for (var idx = 0, len = widgets.length; idx < len; idx++) {
+            var widget = widgets[idx];
+            var hasAppearances = ((_a = widget.getAppearances()) === null || _a === void 0 ? void 0 : _a.normal) instanceof core_1.PDFStream;
+            if (!hasAppearances)
+              return true;
+          }
+          return false;
+        };
+        PDFDropdown2.prototype.defaultUpdateAppearances = function(font) {
+          utils_1.assertIs(font, "font", [[PDFFont_1.default, "PDFFont"]]);
+          this.updateAppearances(font);
+        };
+        PDFDropdown2.prototype.updateAppearances = function(font, provider) {
+          utils_1.assertIs(font, "font", [[PDFFont_1.default, "PDFFont"]]);
+          utils_1.assertOrUndefined(provider, "provider", [Function]);
+          var widgets = this.acroField.getWidgets();
+          for (var idx = 0, len = widgets.length; idx < len; idx++) {
+            var widget = widgets[idx];
+            this.updateWidgetAppearance(widget, font, provider);
+          }
+          this.markAsClean();
+        };
+        PDFDropdown2.prototype.updateWidgetAppearance = function(widget, font, provider) {
+          var apProvider = provider !== null && provider !== void 0 ? provider : appearances_1.defaultDropdownAppearanceProvider;
+          var appearances = appearances_1.normalizeAppearance(apProvider(this, widget, font));
+          this.updateWidgetAppearanceWithFont(widget, font, appearances);
+        };
+        PDFDropdown2.of = function(acroComboBox, ref, doc) {
+          return new PDFDropdown2(acroComboBox, ref, doc);
+        };
+        return PDFDropdown2;
+      })(PDFField_1.default)
+    );
+    exports2.default = PDFDropdown;
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/form/PDFOptionList.js
+var require_PDFOptionList = __commonJS({
+  "node_modules/pdf-lib/cjs/api/form/PDFOptionList.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var PDFPage_1 = tslib_1.__importDefault(require_PDFPage());
+    var PDFFont_1 = tslib_1.__importDefault(require_PDFFont());
+    var PDFField_1 = tslib_1.__importStar(require_PDFField());
+    var appearances_1 = require_appearances();
+    var colors_1 = require_colors();
+    var rotations_1 = require_rotations();
+    var core_1 = require_core();
+    var utils_1 = require_utils2();
+    var PDFOptionList = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFOptionList2, _super);
+        function PDFOptionList2(acroListBox, ref, doc) {
+          var _this = _super.call(this, acroListBox, ref, doc) || this;
+          utils_1.assertIs(acroListBox, "acroListBox", [[core_1.PDFAcroListBox, "PDFAcroListBox"]]);
+          _this.acroField = acroListBox;
+          return _this;
+        }
+        PDFOptionList2.prototype.getOptions = function() {
+          var rawOptions = this.acroField.getOptions();
+          var options = new Array(rawOptions.length);
+          for (var idx = 0, len = options.length; idx < len; idx++) {
+            var _a = rawOptions[idx], display = _a.display, value = _a.value;
+            options[idx] = (display !== null && display !== void 0 ? display : value).decodeText();
+          }
+          return options;
+        };
+        PDFOptionList2.prototype.getSelected = function() {
+          var values = this.acroField.getValues();
+          var selected = new Array(values.length);
+          for (var idx = 0, len = values.length; idx < len; idx++) {
+            selected[idx] = values[idx].decodeText();
+          }
+          return selected;
+        };
+        PDFOptionList2.prototype.setOptions = function(options) {
+          utils_1.assertIs(options, "options", [Array]);
+          this.markAsDirty();
+          var optionObjects = new Array(options.length);
+          for (var idx = 0, len = options.length; idx < len; idx++) {
+            optionObjects[idx] = { value: core_1.PDFHexString.fromText(options[idx]) };
+          }
+          this.acroField.setOptions(optionObjects);
+        };
+        PDFOptionList2.prototype.addOptions = function(options) {
+          utils_1.assertIs(options, "options", ["string", Array]);
+          this.markAsDirty();
+          var optionsArr = Array.isArray(options) ? options : [options];
+          var existingOptions = this.acroField.getOptions();
+          var newOptions = new Array(optionsArr.length);
+          for (var idx = 0, len = optionsArr.length; idx < len; idx++) {
+            newOptions[idx] = { value: core_1.PDFHexString.fromText(optionsArr[idx]) };
+          }
+          this.acroField.setOptions(existingOptions.concat(newOptions));
+        };
+        PDFOptionList2.prototype.select = function(options, merge) {
+          if (merge === void 0) {
+            merge = false;
+          }
+          utils_1.assertIs(options, "options", ["string", Array]);
+          utils_1.assertIs(merge, "merge", ["boolean"]);
+          var optionsArr = Array.isArray(options) ? options : [options];
+          var validOptions = this.getOptions();
+          utils_1.assertIsSubset(optionsArr, "option", validOptions);
+          this.markAsDirty();
+          if (optionsArr.length > 1 || optionsArr.length === 1 && merge) {
+            this.enableMultiselect();
+          }
+          var values = new Array(optionsArr.length);
+          for (var idx = 0, len = optionsArr.length; idx < len; idx++) {
+            values[idx] = core_1.PDFHexString.fromText(optionsArr[idx]);
+          }
+          if (merge) {
+            var existingValues = this.acroField.getValues();
+            this.acroField.setValues(existingValues.concat(values));
+          } else {
+            this.acroField.setValues(values);
+          }
+        };
+        PDFOptionList2.prototype.clear = function() {
+          this.markAsDirty();
+          this.acroField.setValues([]);
+        };
+        PDFOptionList2.prototype.setFontSize = function(fontSize) {
+          utils_1.assertPositive(fontSize, "fontSize");
+          this.acroField.setFontSize(fontSize);
+          this.markAsDirty();
+        };
+        PDFOptionList2.prototype.isSorted = function() {
+          return this.acroField.hasFlag(core_1.AcroChoiceFlags.Sort);
+        };
+        PDFOptionList2.prototype.enableSorting = function() {
+          this.acroField.setFlagTo(core_1.AcroChoiceFlags.Sort, true);
+        };
+        PDFOptionList2.prototype.disableSorting = function() {
+          this.acroField.setFlagTo(core_1.AcroChoiceFlags.Sort, false);
+        };
+        PDFOptionList2.prototype.isMultiselect = function() {
+          return this.acroField.hasFlag(core_1.AcroChoiceFlags.MultiSelect);
+        };
+        PDFOptionList2.prototype.enableMultiselect = function() {
+          this.acroField.setFlagTo(core_1.AcroChoiceFlags.MultiSelect, true);
+        };
+        PDFOptionList2.prototype.disableMultiselect = function() {
+          this.acroField.setFlagTo(core_1.AcroChoiceFlags.MultiSelect, false);
+        };
+        PDFOptionList2.prototype.isSelectOnClick = function() {
+          return this.acroField.hasFlag(core_1.AcroChoiceFlags.CommitOnSelChange);
+        };
+        PDFOptionList2.prototype.enableSelectOnClick = function() {
+          this.acroField.setFlagTo(core_1.AcroChoiceFlags.CommitOnSelChange, true);
+        };
+        PDFOptionList2.prototype.disableSelectOnClick = function() {
+          this.acroField.setFlagTo(core_1.AcroChoiceFlags.CommitOnSelChange, false);
+        };
+        PDFOptionList2.prototype.addToPage = function(page, options) {
+          var _a, _b, _c, _d, _e, _f, _g;
+          utils_1.assertIs(page, "page", [[PDFPage_1.default, "PDFPage"]]);
+          PDFField_1.assertFieldAppearanceOptions(options);
+          if (!options)
+            options = {};
+          if (!("textColor" in options))
+            options.textColor = colors_1.rgb(0, 0, 0);
+          if (!("backgroundColor" in options))
+            options.backgroundColor = colors_1.rgb(1, 1, 1);
+          if (!("borderColor" in options))
+            options.borderColor = colors_1.rgb(0, 0, 0);
+          if (!("borderWidth" in options))
+            options.borderWidth = 1;
+          var widget = this.createWidget({
+            x: (_a = options.x) !== null && _a !== void 0 ? _a : 0,
+            y: (_b = options.y) !== null && _b !== void 0 ? _b : 0,
+            width: (_c = options.width) !== null && _c !== void 0 ? _c : 200,
+            height: (_d = options.height) !== null && _d !== void 0 ? _d : 100,
+            textColor: options.textColor,
+            backgroundColor: options.backgroundColor,
+            borderColor: options.borderColor,
+            borderWidth: (_e = options.borderWidth) !== null && _e !== void 0 ? _e : 0,
+            rotate: (_f = options.rotate) !== null && _f !== void 0 ? _f : rotations_1.degrees(0),
+            hidden: options.hidden,
+            page: page.ref
+          });
+          var widgetRef = this.doc.context.register(widget.dict);
+          this.acroField.addWidget(widgetRef);
+          var font = (_g = options.font) !== null && _g !== void 0 ? _g : this.doc.getForm().getDefaultFont();
+          this.updateWidgetAppearance(widget, font);
+          page.node.addAnnot(widgetRef);
+        };
+        PDFOptionList2.prototype.needsAppearancesUpdate = function() {
+          var _a;
+          if (this.isDirty())
+            return true;
+          var widgets = this.acroField.getWidgets();
+          for (var idx = 0, len = widgets.length; idx < len; idx++) {
+            var widget = widgets[idx];
+            var hasAppearances = ((_a = widget.getAppearances()) === null || _a === void 0 ? void 0 : _a.normal) instanceof core_1.PDFStream;
+            if (!hasAppearances)
+              return true;
+          }
+          return false;
+        };
+        PDFOptionList2.prototype.defaultUpdateAppearances = function(font) {
+          utils_1.assertIs(font, "font", [[PDFFont_1.default, "PDFFont"]]);
+          this.updateAppearances(font);
+        };
+        PDFOptionList2.prototype.updateAppearances = function(font, provider) {
+          utils_1.assertIs(font, "font", [[PDFFont_1.default, "PDFFont"]]);
+          utils_1.assertOrUndefined(provider, "provider", [Function]);
+          var widgets = this.acroField.getWidgets();
+          for (var idx = 0, len = widgets.length; idx < len; idx++) {
+            var widget = widgets[idx];
+            this.updateWidgetAppearance(widget, font, provider);
+          }
+          this.markAsClean();
+        };
+        PDFOptionList2.prototype.updateWidgetAppearance = function(widget, font, provider) {
+          var apProvider = provider !== null && provider !== void 0 ? provider : appearances_1.defaultOptionListAppearanceProvider;
+          var appearances = appearances_1.normalizeAppearance(apProvider(this, widget, font));
+          this.updateWidgetAppearanceWithFont(widget, font, appearances);
+        };
+        PDFOptionList2.of = function(acroListBox, ref, doc) {
+          return new PDFOptionList2(acroListBox, ref, doc);
+        };
+        return PDFOptionList2;
+      })(PDFField_1.default)
+    );
+    exports2.default = PDFOptionList;
+  }
+});
+
+// node_modules/pdf-lib/cjs/api/form/PDFRadioGroup.js
+var require_PDFRadioGroup = __commonJS({
+  "node_modules/pdf-lib/cjs/api/form/PDFRadioGroup.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    var tslib_1 = (init_tslib_es6(), __toCommonJS(tslib_es6_exports));
+    var PDFPage_1 = tslib_1.__importDefault(require_PDFPage());
+    var PDFField_1 = tslib_1.__importStar(require_PDFField());
+    var appearances_1 = require_appearances();
+    var colors_1 = require_colors();
+    var rotations_1 = require_rotations();
+    var core_1 = require_core();
+    var utils_1 = require_utils2();
+    var PDFRadioGroup = (
+      /** @class */
+      (function(_super) {
+        tslib_1.__extends(PDFRadioGroup2, _super);
+        function PDFRadioGroup2(acroRadioButton, ref, doc) {
+          var _this = _super.call(this, acroRadioButton, ref, doc) || this;
+          utils_1.assertIs(acroRadioButton, "acroRadioButton", [
+            [core_1.PDFAcroRadioButton, "PDFAcroRadioButton"]
+          ]);
+          _this.acroField = acroRadioButton;
+          return _this;
+        }
+        PDFRadioGroup2.prototype.getOptions = function() {
+          var exportValues = this.acroField.getExportValues();
+          if (exportValues) {
+            var exportOptions = new Array(exportValues.length);
