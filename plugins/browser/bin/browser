@@ -3265,7 +3265,7 @@ _signin_site_said() {  # <html-file> -> {"message","kind"} or nothing
 }
 
 _signin_refuse() {  # <html-file> <today's refusal words>  — never returns
-  local f="$1" base="$2" said msg kind site="${_SIGNIN_SITE:-${_PG_SITE:-<site>}}" who next
+  local f="$1" base="$2" said msg kind site="${_SIGNIN_SITE:-${_PG_SITE:-<site>}}" who next route=""
   local auth="If this account should be signed in, a person logs in again: 5dive browser auth $site"
   said=$(_signin_site_said "$f") || said=""
   msg=$(jq -r '.message // ""' <<<"${said:-null}" 2>/dev/null)
@@ -3280,6 +3280,10 @@ _signin_refuse() {  # <html-file> <today's refusal words>  — never returns
     _signin_refused_json "" "" ""
     die "$E_COLD" "$(_cic_route)$base $auth"
   fi
+  # Claude in Chrome's route (finish the sign-in there) leads a refusal it can help with: a login that
+  # may be right in the owner's own Chrome, or a line we cannot sort. Never a blocked account (signing
+  # it in anywhere else is the same hammering) and never a robot check (C6: never solved by an agent).
+  case "$kind" in blocked | robot) ;; *) route=$(_cic_route) ;; esac
   case "$kind" in
     blocked)     next="STOP: do not sign in again, and stop any job that repeats this sign-in. The site will not take this account until someone sorts it out with them: tell your owner what it said, word for word." ;;
     credentials) next="The saved login is wrong for this site (a changed password, or another email). Do not try it again: ask your owner for the right one, 5dive browser login-ask $site --saved-failed" ;;
@@ -3287,7 +3291,7 @@ _signin_refuse() {  # <html-file> <today's refusal words>  — never returns
     *)           next="Do not sign in again until your owner has seen this: tell them what the site said. If it is about the login itself: 5dive browser login-ask $site --saved-failed" ;;
   esac
   _signin_refused_json "$msg" "$kind" "$next"
-  die "$E_COLD" "$site refused the saved sign-in${who:+ ($who)}: «$msg». No evidence was written. $next"
+  die "$E_COLD" "${route}$site refused the saved sign-in${who:+ ($who)}: «$msg». No evidence was written. $next"
 }
 
 # The --json line of a refused saved sign-in, on stdout, before the refusal (75).
