@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import {
   CONTROL_OPS, ChannelDispatcher, DEVELOPER_INSTRUCTIONS, GOAL_OPS, isEffortLevel, isModelId, isThreadId, ownerChatIds, parseOutboundMessage, wellFormedJson,
   type DispatchMessage, type DispatchRoute, type UsageSample,
+  inboxIngester, timedRpc,
 } from './dispatcher-core.ts'
 import { installLifecycle, recordLifecycle } from './lifecycle.ts'
 import { readMessages } from './msglog.ts'
@@ -393,7 +394,9 @@ function takeResumeNowMarker(): boolean {
 // client rules. Read once per start: `agent config set telegram.profile=`
 // restarts the seat, which is when it can change.
 const LITE_TELEGRAM = CHANNELS.has('telegram') && resolveProfile({ ...process.env, TELEGRAM_STATE_DIR }) === 'lite'
-const dispatcher = new ChannelDispatcher(rpc, stateStore(), { publish, ownerRoute: pairedOwnerRoute, usage: recordUsageSample, transcript: chatTranscript, ...(LITE_TELEGRAM ? { instructions: liteDeveloperInstructions(DEVELOPER_INSTRUCTIONS) } : {}), restart: restartWedged, receipts: attachReceipts }, WORKDIR, configuredModel, rolloutSize, undefined, takeResumeNowMarker)
+// DIVE-10630: a call that never answers fails, so it cannot hold the queue's lock;
+// the app-server is then restarted the way a stalled turn's is (DIVE-9977).
+const dispatcher = new ChannelDispatcher(timedRpc(rpc, { onTimeout: why => restartWedged(`app-server is wedged: ${why}`) }), stateStore(), { publish, log: line => process.stderr.write(`codex-dispatcher: ${line}\n`), ownerRoute: pairedOwnerRoute, usage: recordUsageSample, transcript: chatTranscript, ...(LITE_TELEGRAM ? { instructions: liteDeveloperInstructions(DEVELOPER_INSTRUCTIONS) } : {}), restart: restartWedged, receipts: attachReceipts }, WORKDIR, configuredModel, rolloutSize, undefined, takeResumeNowMarker)
 
 // ── approvals (DIVE-5504) ───────────────────────────────────────────────────
 //
@@ -480,7 +483,9 @@ async function initialize(): Promise<void> {
   process.stderr.write(`codex-dispatcher: ready thread=${dispatcher.snapshot().threadId} cwd=${WORKDIR}\n`)
 }
 
-function ingest(name: string): void {
+// DIVE-10630: called through `ingest` only, which skips a file still in hand and
+// retries a failed one on a single backoff chain. A rejection here is a retry.
+async function handleInbox(name: string): Promise<void> {
   if (!name.endsWith('.json')) return
   const full = join(INBOX_DIR, name)
   let raw = ''
@@ -534,17 +539,20 @@ function ingest(name: string): void {
     return
   }
   health.lastInboundAt = new Date().toISOString()
-  void dispatcher.submit(msg).then(outcome => {
-    publishHealth()
-    try { unlinkSync(full) } catch {}
-    process.stderr.write(`codex-dispatcher: ${outcome} ${msg.id} source=${msg.route.source}\n`)
-  }).catch(err => {
-    // Keep the file: a run-loop restart will retry it after app-server recovers.
+  let outcome: string
+  try {
+    outcome = await dispatcher.submit(msg)
+  } catch (err) {
+    // Keep the file: it is retried (backing off) and survives a restart.
     process.stderr.write(`codex-dispatcher: dispatch failed for ${msg.id}: ${err}\n`)
     markFailure(msg.route.source, `dispatch failed for ${msg.id}: ${err}`)
-    setTimeout(() => ingest(name), 1000).unref?.()
-  })
+    throw err
+  }
+  publishHealth()
+  try { unlinkSync(full) } catch {}
+  process.stderr.write(`codex-dispatcher: ${outcome} ${msg.id} source=${msg.route.source}\n`)
 }
+const ingest = inboxIngester(handleInbox)
 
 function startInbox(): void {
   const drain = () => { try { for (const f of readdirSync(INBOX_DIR)) ingest(f) } catch {} }
