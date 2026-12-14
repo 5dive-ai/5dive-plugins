@@ -16427,6 +16427,13 @@ cmd_handoff() {
       || die "$E_UNAVAILABLE" "no $site browser is open right now, so there is no window to hand over (nothing was kept after the last step). Open the page again (5dive browser act $site <the page>), then hand it over. For a check on a page you can name: 5dive browser connect-request $site --challenge --url=<the page>"
     [[ "$(_daemon_call "$_SITE_DIR" '{"op":"title"}' 2>/dev/null | jq -r '.drive // empty' 2>/dev/null)" != input ]] \
       || die "$E_UNAVAILABLE" "the browser $site shares with its group is in input mode for another site right now, so the window on screen is not $site's. Nothing was handed over; open $site's page first (5dive browser act $site <the page>)."
+    # THE OWNER'S LINK OPENS THE BOX'S BROWSER. On a box with a web front the
+    # one-time link is redeemed as the box seat, so a window in THIS seat's own
+    # profile cannot be shown by it: the hand would open, the link would fail,
+    # and the agent would sit paused. Said before anything is opened.
+    if [[ "$act" == open ]] && (( ask && ! _SITE_BROKERED )) && [[ "$(_seat)" != "$BOX_SEAT" ]] && _connect_has_front; then
+      die "$E_UNAVAILABLE" "the $site window is in this agent's own browser, and the owner's link can only open the box's browser, so it cannot be handed over from here. Nothing was paused. Ask for the page instead: 5dive browser connect-request $site --challenge --url=<the page>"
+    fi
     cdp=1
   fi
   local dir="$_SITE_DIR" st
