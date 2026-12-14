@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed — browser 1.115.0 mirror: a captcha mid-form is handed to the owner in the same window, form and all (DIVE-10654)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10654-handoff-same-window (1.115.0), on top of the 1.114.0 mirror. Box report 3527: an agent filling Bright Data's sign-up in the automated browser met a captcha; `handoff` refused anything not in input mode, and `connect-request` restarted the browser on the homepage, losing the form. `handoff` now hands over the automated browser's own window (no restart; the agent waits until Done), a check on a warm automated box browser is shown in that window, and a sign-in's plain restart opens the tab's own page instead of the start page.
+
 ### Fixed — browser 1.114.0 mirror: on a phone, Google's sign-in window fits the screen (DIVE-10641)
 
 - `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10641-popup-fit (1.114.0), on top of the 1.113.0 mirror (DIVE-10136). "Sign in with Google" (Bright Data, on lodar's box) opens Google in a second browser window at the site's size; the phone fit only resized the main window, so Google's card ran off the right edge of the login viewer. While a phone is at the viewer, every other browser window now gets the phone's size at the corner the phone sees, and its own size back after.
