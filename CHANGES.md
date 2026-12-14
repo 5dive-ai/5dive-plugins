@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed — browser 1.116.0 mirror: after the owner logs in through an agent's Connect and taps Done, that agent uses the login (DIVE-10669)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10669-own-copy-done (1.116.0), on top of the 1.115.1 mirror. Box report 3552: an agent with its own old signed-out copy of a site kept reading "expired" after the owner logged in to the box login through its Connect, because its own copy hid that login. Done now removes the asking agent's own copy when it is seen signed out, so the agent uses the new login at once; a copy that may still be signed in is kept and the agent is told `5dive browser forget <site>`. `ls` and the "is logged out" refusal say the same.
+
 ### Fixed — browser 1.115.1 mirror: the agent signs in with the login your Vault holds, instead of being told to and then refused (DIVE-10660)
 
 - `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser#219 (branch dive-10660-saved-signin, ce4d997, on top of the 1.115.0 mirror). Box report 3542: `connect-request google.com` told the agent to sign in with the Vault's login, then `snapshot` and `act` refused it as logged out. While the Vault holds a login for the site, a snapshot of its sign-in page and an act typing that login's saved fields now go through; Google's email and password pages allow only Vault values, and a refused login points to `--saved-failed`. Everything else still refuses.
