@@ -3443,7 +3443,7 @@ _google_page_guard() {
   [[ -n "$v" ]] || return 1
   if [[ "$(jq -r '.verdict' <<<"$v" 2>/dev/null)" == allow ]]; then
     case "$(jq -r '.kind' <<<"$v" 2>/dev/null)" in
-      code|robot)
+      code|robot|saved-login)   # saved-login: DIVE-10660
         printf '%s: Google sign-in page, yours to clear: %s. Carry on in this same browser, with no URL: 5dive browser act %s --steps='"'"'[…]'"'"'\n' \
           "$PROG" "$(jq -r '.why' <<<"$v")" "${_PG_SITE:-<site>}" >&2
         return 0 ;;
@@ -8035,11 +8035,63 @@ _page_open_probe() {
       fi
       die "$E_COLD" "$site is presenting a security challenge${ck:+ (a $ck check)}, and your owner asked to be asked first (5dive browser gate). Anything rendered now is the challenge page and not the page you asked for. Ask your owner to clear it, then carry on after their Done: 5dive browser connect-request $site --challenge --url=<the page you asked for>" ;;
     session\ expired*)
+      # DIVE-10660: the sign-in itself, with the login the Vault holds, IS how
+      # this clears (_saved_signin_pass says when). Everything else still stops.
+      local sv
+      if sv="$(_saved_signin_pass "$site")"; then
+        _SAVED_SIGNIN="$sv"
+        printf '%s: %s is logged out, and your owner'"'"'s Vault holds its login ("%s"), so this proceeds for the sign-in only. Type it from the Vault ("saved":"%s.login", "%s.password"). If the site refuses it, ask your owner: 5dive browser connect-request %s --saved-failed\n' \
+          "$PROG" "$site" "$sv" "$sv" "$sv" "$site" >&2
+        return 0
+      fi
       die "$E_COLD" "$site is logged out. Refusing rather than handing back a screenshot of the sign-in page: that PNG would look exactly like evidence and would be the opposite. A person clears this — 5dive browser auth $site" ;;
     *)
       die "$E_COLD" "cannot confirm the $site session is live ($state), so a render now could be the sign-in page with no way for the reader to tell. Refusing." ;;
   esac
 }
+
+# >>> DIVE-10660 the sign-in the Vault's login was offered for (box report 3542)
+# connect-request (DIVE-9792) tells the agent: your owner's Vault holds this
+# site's login, read the sign-in form with snapshot, then act with its saved
+# fields. On a site with an adapter (google.com) the check above reads "session
+# expired" exactly then, so both commands were refused and the owner was asked
+# anyway. A logged-out site now lets through two things, and only while the Vault
+# holds a login for it (_connect_saved_for; no list, no pass):
+#   snapshot  of the site's sign-in page: its probe page, a URL whose PATH reads
+#             as a sign-in, or any accounts.google page
+#   act       whose steps type a saved field of that login
+# shot, read, links, tree, run and an act with no saved step refuse as before.
+# _SAVED_SIGNIN is the login a pass was given for: _gates_for adds "saved-login"
+# for it, which is what lets Google's own email and password pages through
+# (lib/google-signin.cjs), and nothing but a Vault value is typed there.
+_SAVED_SIGNIN=""
+_SIGNIN_ASK=""   # what the verb asks for: "snapshot <url>" or "act <steps-json>"
+# The sign-in words are read in the URL's PATH only: a host is not a page, and a
+# site whose own name reads as one (signin.test, login.example.com) would pass
+# every page of it. A query (?next=/login) is not the page either. Google's
+# sign-in host is named outright.
+SAVED_SIGNIN_URL="$GENERIC_SIGNIN_URL"
+SAVED_SIGNIN_HOST='^https?://accounts\.google\.[a-z.]+([:/?#]|$)'
+_saved_signin_pass() {  # <site> -> the login's name, when this verb may sign in with it
+  local site="$1" item name u path
+  [[ -n "${_SIGNIN_ASK:-}" ]] || return 1
+  item="$(_connect_saved_for "$site")" || return 1
+  name="${item%% *}"
+  case "$_SIGNIN_ASK" in
+    snapshot\ *)
+      u="${_SIGNIN_ASK#snapshot }"
+      path="${u#*://}"; [[ "$path" == */* ]] && path="/${path#*/}" || path=/
+      path="${path%%[?#]*}"
+      [[ "$u" == "$(_site_url "$site")" ]] || grep -qiE "$SAVED_SIGNIN_HOST" <<<"$u" \
+        || grep -qiE "$SAVED_SIGNIN_URL" <<<"$path" || return 1 ;;
+    act\ *)
+      jq -e --arg n "$name" 'any(.[]; (.saved // "" | tostring) as $s | $s == $n or ($s | startswith($n + ".")))' \
+        <<<"${_SIGNIN_ASK#act }" >/dev/null 2>&1 || return 1 ;;
+    *) return 1 ;;
+  esac
+  printf '%s' "$name"
+}
+# <<< DIVE-10660
 
 cmd_shot() {
   local site="" url="" out="" domout="" size="$SHOT_SIZE_DEFAULT" wait="$SHOT_WAIT_DEFAULT"
@@ -9102,6 +9154,7 @@ cmd_snapshot() {
   # serves, and the verb an agent runs most in a loop.
   _PG_WARM=1
   _PG_GUARDED=1   # DIVE-7722: this verb runs _signin_guard on the page it reads
+  _SIGNIN_ASK="snapshot $url"   # DIVE-10660: a sign-in page may be read for the Vault's login
   _page_open "$site" "$url"
 
   out="$(_read_output_dir "$site" "$out" "$_PG_DIR")" || exit $?
@@ -10241,6 +10294,8 @@ cmd_act() {
   # lease, host scope, login gate. Without one, the only page there is to act on
   # is the one a served browser is holding, so a live session is required.
   _PG_WARM=1; _PG_PURPOSE="act"; _PG_GUARDED=1   # DIVE-7722: act guards its re-read
+  # DIVE-10660: an act that types the Vault's login may run on its logged-out site.
+  [[ -n "$saved_json" ]] && _SIGNIN_ASK="act $orig_steps"
   _open_site "$site"
   if [[ -n "$url" ]]; then
     _lease_take "$site" "$_SITE_DIR" "act" "$wait"
@@ -11652,10 +11707,18 @@ _gates_owned() {  # the owner's file as {site:[kinds]}, {} when there is none th
 # _gates_for <site-or-host> [<host>...] -> a JSON array of the kinds gated for
 # any of them: "*", the name itself, or a parent domain of it.
 _gates_for() {
-  local g; g="$(_gates_owned)"
-  [[ "$g" == '{}' ]] && { echo '[]'; return 0; }
-  jq -c --args '. as $g | [$ARGS.positional[] | select(. != "") | ascii_downcase] as $names
-    | [ $g | to_entries[] | select(.key == "*" or (.key as $k | $names | any(. == $k or endswith("." + $k)))) | .value[] ] | unique' "$@" <<<"$g"
+  local g out; g="$(_gates_owned)"
+  if [[ "$g" == '{}' ]]; then
+    out='[]'
+  else
+    out="$(jq -c --args '. as $g | [$ARGS.positional[] | select(. != "") | ascii_downcase] as $names
+      | [ $g | to_entries[] | select(.key == "*" or (.key as $k | $names | any(. == $k or endswith("." + $k)))) | .value[] ] | unique' "$@" <<<"$g")" || return 1
+  fi
+  # DIVE-10660: a sign-in with the Vault's login (_saved_signin_pass) is not a
+  # gate the owner set; it lets Google's email and password pages through, and
+  # the step loops then type only a Vault value there (lib/google-signin.cjs).
+  [[ -n "${_SAVED_SIGNIN:-}" ]] && out="$(jq -c '. + ["saved-login"] | unique' <<<"$out")"
+  printf '%s\n' "$out"
 }
 _gates_json() { jq -nc --argjson g "$(_gates_for "$@")" '{gates:$g}'; }   # the step loops' copy
 _gate_on() {  # <kind> <site-or-host>... -> 0 when the owner gated that kind there

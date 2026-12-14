@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed — browser 1.115.1 mirror: the agent signs in with the login your Vault holds, instead of being told to and then refused (DIVE-10660)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser#219 (branch dive-10660-saved-signin, ce4d997, on top of the 1.115.0 mirror). Box report 3542: `connect-request google.com` told the agent to sign in with the Vault's login, then `snapshot` and `act` refused it as logged out. While the Vault holds a login for the site, a snapshot of its sign-in page and an act typing that login's saved fields now go through; Google's email and password pages allow only Vault values, and a refused login points to `--saved-failed`. Everything else still refuses.
+
 ### Fixed — browser 1.115.0 mirror: a captcha mid-form is handed to the owner in the same window, form and all (DIVE-10654)
 
 - `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10654-handoff-same-window (1.115.0), on top of the 1.114.0 mirror. Box report 3527: an agent filling Bright Data's sign-up in the automated browser met a captcha; `handoff` refused anything not in input mode, and `connect-request` restarted the browser on the homepage, losing the form. `handoff` now hands over the automated browser's own window (no restart; the agent waits until Done), a check on a warm automated box browser is shown in that window, and a sign-in's plain restart opens the tab's own page instead of the start page.
