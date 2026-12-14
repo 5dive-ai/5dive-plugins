@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Fixed — dashboard 0.5.54: the app chat keeps "working" while a long command runs in the background (DIVE-10638)
+
+- QA 12-14 (DIVE-10635): «run sleep 90 three times, then reply late» showed the working line for 4 s, then nothing for 4.5 minutes until the reply, so the chat looked finished. A long command runs in the background: the turn stops seconds after it starts and the job wakes the agent when it is done. The Stop hook stamped that first stop as the end of the work, and the chat dropped the line.
+- `stop-reply-relay.ts` now holds the end (`holdTurnEnd`, hooks/lib/dashboard-chat.ts) while the newest web-chat message is unanswered and the turn, since its newest prompt (the message or a job's wake), started something with `run_in_background`. The server keeps the status up (its 60 s heartbeat; its 30-minute silence ceiling still ends it). The turn that answers, one that starts nothing more, or one whose text is relayed as the answer ends it as before; no transcript, or the hook's own deadline, ends it at once.
+- `test/dive10638-background-turn.test.ts`: 12 arms through the real hook (the QA repro turn by turn, string and text-block wakes, answered first, relayed text, a Telegram turn, a plain turn, no transcript) plus the pure half. Mutation: the hold off, the two repro arms red.
+
 ### Fixed — telegram-codex 0.5.73: a Codex dispatcher stays bounded while a step hangs, and drops stale replays (DIVE-10630)
 
 - Box report 3504: a Codex seat's dispatcher reached 2.4 GB RSS and 64% CPU over ~80 h of 5dive control-plane failures, then after a restart replayed 2-day-old task wakes and closed ten sessions in 699 ms. `ingest` re-submitted every inbox file on each 15 s drain with no in-flight set, behind a serial lock that one unanswered app-server call held forever, and each failed file grew one more 1 s retry loop per drain.
