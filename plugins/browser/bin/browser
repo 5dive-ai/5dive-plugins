@@ -8038,8 +8038,8 @@ _page_open_probe() {
 # expired" exactly then, so both commands were refused and the owner was asked
 # anyway. A logged-out site now lets through two things, and only while the Vault
 # holds a login for it (_connect_saved_for; no list, no pass):
-#   snapshot  of the site's sign-in page: its probe page, or a URL that reads as
-#             a sign-in (or any accounts.google page)
+#   snapshot  of the site's sign-in page: its probe page, a URL whose PATH reads
+#             as a sign-in, or any accounts.google page
 #   act       whose steps type a saved field of that login
 # shot, read, links, tree, run and an act with no saved step refuse as before.
 # _SAVED_SIGNIN is the login a pass was given for: _gates_for adds "saved-login"
@@ -8047,16 +8047,24 @@ _page_open_probe() {
 # (lib/google-signin.cjs), and nothing but a Vault value is typed there.
 _SAVED_SIGNIN=""
 _SIGNIN_ASK=""   # what the verb asks for: "snapshot <url>" or "act <steps-json>"
-SAVED_SIGNIN_URL="$GENERIC_SIGNIN_URL|^https?://accounts\.google\.[a-z.]+([:/?#]|$)"
+# The sign-in words are read in the URL's PATH only: a host is not a page, and a
+# site whose own name reads as one (signin.test, login.example.com) would pass
+# every page of it. A query (?next=/login) is not the page either. Google's
+# sign-in host is named outright.
+SAVED_SIGNIN_URL="$GENERIC_SIGNIN_URL"
+SAVED_SIGNIN_HOST='^https?://accounts\.google\.[a-z.]+([:/?#]|$)'
 _saved_signin_pass() {  # <site> -> the login's name, when this verb may sign in with it
-  local site="$1" item name u
+  local site="$1" item name u path
   [[ -n "${_SIGNIN_ASK:-}" ]] || return 1
   item="$(_connect_saved_for "$site")" || return 1
   name="${item%% *}"
   case "$_SIGNIN_ASK" in
     snapshot\ *)
       u="${_SIGNIN_ASK#snapshot }"
-      [[ "$u" == "$(_site_url "$site")" ]] || grep -qiE "$SAVED_SIGNIN_URL" <<<"$u" || return 1 ;;
+      path="${u#*://}"; [[ "$path" == */* ]] && path="/${path#*/}" || path=/
+      path="${path%%[?#]*}"
+      [[ "$u" == "$(_site_url "$site")" ]] || grep -qiE "$SAVED_SIGNIN_HOST" <<<"$u" \
+        || grep -qiE "$SAVED_SIGNIN_URL" <<<"$path" || return 1 ;;
     act\ *)
       jq -e --arg n "$name" 'any(.[]; (.saved // "" | tostring) as $s | $s == $n or ($s | startswith($n + ".")))' \
         <<<"${_SIGNIN_ASK#act }" >/dev/null 2>&1 || return 1 ;;
