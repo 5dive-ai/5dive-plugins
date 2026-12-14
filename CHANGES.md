@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed — browser 1.114.0 mirror: on a phone, Google's sign-in window fits the screen (DIVE-10641)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10641-popup-fit (1.114.0), on top of the 1.113.0 mirror (DIVE-10136). "Sign in with Google" (Bright Data, on lodar's box) opens Google in a second browser window at the site's size; the phone fit only resized the main window, so Google's card ran off the right edge of the login viewer. While a phone is at the viewer, every other browser window now gets the phone's size at the corner the phone sees, and its own size back after.
+
 ### Added — browser 1.113.0 mirror: an agent joins a Teams, Webex, Meet or Zoom call by link and hands back notes (DIVE-10136)
 
 - `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser main 3be5b99 (#212, 1.113.0), with `tests/browser_mirror.sh sync`. New: `5dive browser meeting join|status|leave|ls`, `bin/meeting-runner` (guest join in a fresh profile, camera off and muted, AI-named; audio transcribed on the box with local whisper) and the `attend-meeting` skill (owner links only, follow-ups held until the owner says go). Teams and Webex passed on real meetings (DIVE-10626); Zoom refuses browser guests as bots and is reported as "not let in".

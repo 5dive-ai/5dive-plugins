@@ -17,7 +17,8 @@
 //
 //   viewer-fit.cjs fit <display> <W>x<H> <state>    W, H: the phone page's CSS size
 //   viewer-fit.cjs restore <display> <state>
-//   viewer-fit.cjs hold <display> <state> <pid>     restore when <pid> exits
+//   viewer-fit.cjs hold <display> <state> <pid>     restore when <pid> exits; until then,
+//                                                   fit any sign-in window the page opens
 //
 // `fit` prints `fit=<w>x<h>` and `screen=<w>x<h>` when it resized the window,
 // and NOTHING for a client that is not a phone (the desktop viewer is left
@@ -98,13 +99,82 @@ async function restore(display, state) {
 
 function alive(pid) { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } }
 
+// A SIGN-IN WINDOW OPENED DURING A PHONE VIEW (DIVE-10641). "Sign in with
+// Google" (Bright Data, measured on exact-swallow 2026-12-14) opens Google in a
+// SECOND browser window, at the size and place the site asked for. Only the main
+// window was fitted, so on the phone that window was drawn from the screen's
+// corner at its own desktop width: Google's card started mid-screen and ran off
+// the right edge, with the email field out of reach. So while the phone is
+// there, every other browser window (one already up when the view starts, and
+// any opened during it) gets the main window's fitted size at the same corner,
+// and gets its own geometry back when the view ends, if it is still open.
+// Dialogs (a file chooser) are not browser windows by title and are left alone,
+// as are menus and pickers (override-redirect).
+async function browserWindows(x, mainId) {
+  const out = [];
+  for (const w of await x.children(x.root)) {
+    if (w === mainId) continue;
+    const a = await x.attrs(w);
+    if (!a.viewable || a.override) continue;
+    if (!(await x.isBrowserWindow(w))) continue;
+    const name = (await x.prop(w, '_NET_WM_NAME', 'UTF8_STRING')) || (await x.prop(w, 'WM_NAME', 'STRING'));
+    if (!/ [-\u2013\u2014] (Google Chrome|Chromium)/.test(name || '')) continue;
+    out.push(w);
+  }
+  return out;
+}
+
+// One pass: fit every other browser window to the main window's fitted size.
+// `saved` (id -> the geometry it had) keeps the FIRST geometry of each. `size`
+// remembers the fitted size: Chrome opens a sign-in window at the whole screen
+// (measured on the runner), so one already up when the view starts can be the
+// LARGEST window and be the one `fit` sized; when it closes (signed in), the
+// next one still gets the phone's size from here.
+async function fitOthers(display, mainId, saved, size) {
+  const x = await x11.open(display);
+  try {
+    try { const m = await x.geometry(mainId); size.w = m.w; size.h = m.h; } catch (e) { /* closed: keep the last size */ }
+    if (!size.w) return;
+    const want = { x: 0, y: 0, w: size.w, h: size.h };
+    for (const w of await browserWindows(x, mainId)) {
+      let g; try { g = await x.geometry(w); } catch (e) { continue; }
+      if (g.x === want.x && g.y === want.y && g.w === want.w && g.h === want.h) continue;
+      if (!saved.has(w)) saved.set(w, g);
+      await x.configure(w, want);
+    }
+  } finally { x.close(); }
+}
+
+async function unfitOthers(display, saved) {
+  if (!saved.size) return;
+  try {
+    const x = await x11.open(display);
+    try {
+      for (const [w, g] of saved) {
+        try { await x.geometry(w); } catch (e) { continue; }            // closed (signed in): nothing to give back
+        try { await x.configure(w, g); } catch (e) { /* gone between the two */ }
+      }
+    } finally { x.close(); }
+  } catch (e) { /* no display any more */ }
+  saved.clear();
+}
+
 async function hold(display, state, pid) {
   let done = false;
-  const end = async () => { if (done) return; done = true; await restore(display, state); process.exit(0); };
+  const others = new Map(), size = { w: 0, h: 0 };
+  let mainId = 0;
+  try { mainId = JSON.parse(fs.readFileSync(state, 'utf8')).win || 0; } catch (e) { mainId = 0; }
+  const end = async () => {
+    if (done) return; done = true;
+    await unfitOthers(display, others);
+    await restore(display, state);
+    process.exit(0);
+  };
   process.on('SIGTERM', end); process.on('SIGINT', end); process.on('SIGHUP', end);
   for (;;) {
-    if (!fs.existsSync(state)) process.exit(0);   // restored by the viewer's stop
+    if (!fs.existsSync(state)) { await unfitOthers(display, others); process.exit(0); }   // restored by the viewer's stop
     if (!alive(pid)) return end();
+    if (mainId && !done) { try { await fitOthers(display, mainId, others, size); } catch (e) { /* the next tick tries again */ } }
     await new Promise(r => setTimeout(r, 400));
   }
 }
@@ -120,4 +190,4 @@ async function main(argv) {
 
 if (require.main === module) main(process.argv.slice(2)).catch(e => { process.stderr.write(`viewer-fit: ${e.message}\n`); process.exit(1); });
 
-module.exports = { phone, fitSize, PHONE_MAX_W };
+module.exports = { phone, fitSize, PHONE_MAX_W, browserWindows };
