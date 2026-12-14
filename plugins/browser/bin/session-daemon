@@ -546,6 +546,11 @@ async function serveMode(profile, sock, broker, input) {
   // WHAT IS IN FLIGHT, not only THAT something is: a refusal that cannot say
   // who has the browser sends the caller to a `lease --status` that reads free.
   let busy = null;
+  // THE OWNER HAS THIS WINDOW (DIVE-10654), in the automated browser. Input
+  // mode keeps its handoff on the backend (be.handoff); this is the same flag
+  // for a CDP-served browser, so `handoff <site>` hands over the window the
+  // agent was filling, with no re-serve, and the agent's next page op waits.
+  let cdpHand = null;
   const cleanup = () => { try { fs.unlinkSync(sock); } catch (e) { /* already gone */ } };
 
   const server = net.createServer((conn) => {
@@ -645,6 +650,43 @@ async function serveMode(profile, sock, broker, input) {
         try { await inputRequest(ctx, profile, req, send, end, behalf); }
         catch (e) { send({ t: 'err', msg: e && e.message ? e.message : String(e) }); end(E_FAILED); }
         return;
+      }
+
+      // THE SAME, IN THE AUTOMATED BROWSER (DIVE-10654). Answered at once for
+      // the same reason: the run that calls the owner in must not hold them out.
+      if (!input && (req.op === 'hand' || req.op === 'title')) {
+        try {
+          if (req.op === 'hand') {
+            const act = req.act;
+            if (act === 'open') {
+              if (!cdpHand) cdpHand = { since: Date.now(), by: behalf || 'owner',
+                reason: String(req.reason || '').replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 200) };
+            } else if (act === 'close') {
+              cdpHand = null;
+            } else if (act !== 'status') {
+              send({ t: 'err', msg: `hand act must be open, close or status; got '${act}'` }); return end(E_NOTHING_RAN);
+            }
+          }
+          let title = '', url = '';
+          try { const p = await pageOf(ctx); url = p.url(); title = await p.title(); } catch (e) { /* a page mid-load answers next time */ }
+          const o = req.op === 'hand'
+            ? { open: !!cdpHand, since: cdpHand ? new Date(cdpHand.since).toISOString() : null,
+                by: cdpHand ? cdpHand.by : null, reason: cdpHand ? cdpHand.reason : null,
+                viewer: viewerLive(profile), title, url, drive: 'cdp' }
+            : { drive: 'cdp', title, url, handoff: !!cdpHand, viewer: viewerLive(profile) };
+          send({ t: 'out', data: JSON.stringify(o) + '\n' });
+          return end(0);
+        } catch (e) { send({ t: 'err', msg: e && e.message ? e.message : String(e) }); return end(E_FAILED); }
+      }
+
+      // WHILE THE OWNER HAS IT, THE AGENT WAITS (DIVE-10654). Every page op but
+      // the login probe (its own tab, and Done's status needs it) is refused
+      // before it touches the page, and nothing is queued behind the person.
+      if (!input && cdpHand && !['probe', 'front', 'lease'].includes(req.op)) {
+        send({ t: 'err', msg: `the owner has this window: handed over ${Math.round((Date.now() - cdpHand.since) / 1000)}s ago` +
+          `${cdpHand.reason ? ` (${cdpHand.reason})` : ''}. The agent's '${req.op}' did not run and nothing was clicked or typed. ` +
+          `Wait for them: 5dive browser handoff ${path.basename(profile)} --wait` });
+        return end(E_NOTHING_RAN);
       }
 
       // THE SITE'S TAB IN FRONT, AT ONCE (DIVE-7257). A person is being shown

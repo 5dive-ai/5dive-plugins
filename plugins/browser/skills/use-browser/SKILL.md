@@ -151,6 +151,8 @@ The owner wants the job done, not handed back. Clear these yourself, like a pers
 - **A robot check** ("verify you are human", a tick box, "Just a moment…"): tick the box,
   or wait 5-10 s and look again, then retry. No paid solver. Still stuck after a few tries:
   run the `connect-request <site> --challenge --url=<the page>` command the verb prints.
+  Stuck mid-form (fields you already filled): `5dive browser handoff <site> --reason="<what>"`
+  hands the owner the SAME window, form and all, then `5dive browser handoff <site> --wait`.
 - **"Unusual activity" or a new-device page**: take the site's own way through (usually the
   email step above).
 

@@ -1146,6 +1146,11 @@ Then:
   and `viewer` leave it alone). Their Done closes the handoff instead of stopping the browser
   (`_connect_done`), and `handoff --wait` returns. A view that ended 20s after a person was in it
   also counts as done.
+- `handoff <site>` works the same on a site served in the **automated browser** (DIVE-10654): it
+  is a real Chrome on its own display, so the owner gets that window as it is (`viewer --same`:
+  no re-serve, so the open tab and a half-filled form survive), and the daemon refuses the
+  agent's page ops until Done. Only a sign-in re-serves it plain, and that restart opens the
+  page the tab was on, not the start page.
 - A challenge whose page title says so (adapter `probe.challenge_when_title_matches`, else a
   generic list) stops an act between steps with 75. TikTok's slider captcha is an in-page overlay
   and does not change the title; the agent sees it in the screenshot, and the skill tells it to

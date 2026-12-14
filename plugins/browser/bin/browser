@@ -1630,7 +1630,8 @@ _group_in_use() {  # <profile-dir> -> the reason on stdout, rc 0 when busy
 # Somebody using the served browser: the reason, rc 0. Owner side.
 _serve_busy() {  # <profile-dir>
   _group_in_use "$1" && return 0
-  if [[ "$(_kv "$(_serve_pidfile "$1")" drive)" == input ]] && _daemon_live "$1" \
+  # DIVE-10654: the automated browser answers `title` too, with its own handoff.
+  if _daemon_live "$1" \
      && [[ "$(_daemon_call "$1" '{"op":"title"}' 2>/dev/null | jq -r '.handoff // false' 2>/dev/null)" == true ]]; then
     echo "the owner has the window: a handoff is open"; return 0
   fi
@@ -6556,7 +6557,7 @@ _login_window_args() {  # <url> -> chrome args that open it, one per line
 }
 
 cmd_serve() {
-  local site="" stop=0 login=0 start_url="" private=0 switch=0 restart=0 noswitch=0
+  local site="" stop=0 login=0 start_url="" private=0 switch=0 restart=0 noswitch=0 url_given=0
   while (($#)); do
     case "$1" in
       --stop) stop=1 ;;
@@ -6576,6 +6577,7 @@ cmd_serve() {
   # DIVE-5200: a captcha handoff opens the browser on the page the agent was
   # stopped on, not the site's front page. Only a page OF THIS SITE.
   if [[ -n "$start_url" ]]; then
+    url_given=1
     _connect_page_ok "$site" "$start_url" \
       || die "$E_USAGE" "--url must be an http(s) page on $site, got: $start_url"
   else
@@ -6855,6 +6857,19 @@ cmd_serve() {
       local pother pbusy; pother=$(_kv "$(_serve_pidfile "$dir")" site)
       if [[ -n "$pother" && "$pother" != "$site" ]] && pbusy=$(_serve_busy "$dir"); then
         die "$E_UNAVAILABLE" "the browser $site shares with $pother is in use right now ($pbusy). Nothing was switched and nothing is shown. Try again in a minute."
+      fi
+      # DIVE-10654: NEVER UNDER THE OWNER. A handed-over window is theirs until Done.
+      local ptitle; ptitle=$(_daemon_call "$dir" '{"op":"title"}' 2>/dev/null) || ptitle=""
+      [[ "$(jq -r '.handoff // false' <<<"$ptitle" 2>/dev/null)" != true ]] \
+        || die "$E_UNAVAILABLE" "the owner has the $site window right now (a handoff is open), so it was not restarted for a sign-in. Nothing was changed; ask again after their Done."
+      # THE RESTART KEEPS THE TAB (DIVE-10654). Plain Chrome is a new launch, so it
+      # opens on one page: the page the agent's tab was on (read before the stop),
+      # when it is a page of this site and no --url named one, not the start page.
+      # A typed form does not survive a restart; say so, once.
+      local pcur; pcur=$(jq -r '.url // empty' <<<"$ptitle" 2>/dev/null) || pcur=""
+      if (( ! url_given )) && [[ -n "$pcur" && "$pcur" != "$start_url" ]] && _connect_page_ok "$site" "$pcur"; then
+        start_url="$pcur"
+        printf '%s: %s re-opens on the page its tab was on (%s); anything typed into a form there must be typed again.\n' "$PROG" "$site" "${pcur:0:120}" >&2
       fi
       ( _SERVE_SWAP=1 cmd_serve "$site" --stop >/dev/null 2>&1 ) || true
       ! _serve_running "$dir" >/dev/null \
@@ -7212,12 +7227,13 @@ _viewer_unfit() {
 # A ticket is minted, printed ONCE, and never recoverable. The file holds the
 # HASH; if this box is later read by anyone, there is no viewer URL in it.
 cmd_viewer() {
-  local site="" ttl="$VIEWER_TTL_DEFAULT" bind="" watch=0 wseat=""
+  local site="" ttl="$VIEWER_TTL_DEFAULT" bind="" watch=0 wseat="" same=0
   while (($#)); do
     case "$1" in
       --ttl=*)  ttl="${1#*=}" ;;
       --bind=*) bind="${1#*=}" ;;
       --watch)  watch=1 ;;
+      --same)   same=1 ;;   # DIVE-10654: a handoff's view, of the window as it is
       --seat=*) wseat="${1#*=}" ;;
       -h|--help) usage; return 0 ;;
       -*) die "$E_USAGE" "unknown flag: $1" ;;
@@ -7256,7 +7272,10 @@ cmd_viewer() {
   # the agent was driving, which is the whole point of a handoff.
   # DIVE-9318: and a plain window open on ANOTHER site of the group, which no
   # front can move, is re-served on this one (cmd_serve says no while in use).
-  if _daemon_live "$dir" || _serve_other_site "$dir" "$site" >/dev/null; then
+  # DIVE-10654: EXCEPT A HANDOFF (--same). The owner is called onto the window
+  # the agent was working in, mid-form at a captcha; a re-serve is a restart, and
+  # a restart loses the tab, its URL and every typed field. A sign-in keeps it.
+  if (( ! same )) && { _daemon_live "$dir" || _serve_other_site "$dir" "$site" >/dev/null; }; then
     ( cmd_serve "$site" --login >/dev/null ) \
       || die "$E_UNAVAILABLE" "$site could not be re-served as plain Chrome for a person to sign in (above), so no link was issued. The profile is untouched."
     disp=$(_serve_running "$dir") || die "$E_UNAVAILABLE" "no browser is serving $site after re-serving it for a login — start it again: 5dive browser serve $site --login"
@@ -13551,8 +13570,9 @@ _handoff_ssh_steps() {  # <plain|html> <site> <vnc port> <password file> <seat> 
 _connect_handoff_ssh() {  # <caller> <site> <reason>
   local caller="$1" site="$2" reason="$3" owner err rc line vport pwf sent=0 o resp done_code f text kb
   owner=$(_connect_window_owner "$caller" "$site")
+  local -a same=(); _connect_view_same handoff "$site" && same=(--same)   # DIVE-10654: the window as it is
   err=$(mktemp)
-  rc=0; _connect_as_seat "$owner" viewer "$site" --bind=local "--ttl=$HANDOFF_SSH_TTL" >/dev/null 2>"$err" || rc=$?
+  rc=0; _connect_as_seat "$owner" viewer "$site" --bind=local "--ttl=$HANDOFF_SSH_TTL" "${same[@]}" >/dev/null 2>"$err" || rc=$?
   line=$(grep -m1 '^local view: ' "$err"); local why; why=$(tail -1 "$err"); rm -f "$err"
   (( rc == 0 )) || die "$E_UNAVAILABLE" "could not open a view of the $site window: $why"
   vport=$(sed -n 's/.*127\.0\.0\.1:\([0-9]\{1,5\}\) of this box.*/\1/p' <<<"$line")
@@ -13849,7 +13869,7 @@ _connect_request() {  # <caller> <site> <reason> [challenge <url> | handoff | sa
       # owner a takeover for a page the box itself read as having no check, and
       # lodar got "takeover calls" for steps the agent could do alone. The owner
       # is asked only to clear a check the box SAW and could not clear itself.
-      die "$E_UNAVAILABLE" "nothing was sent: the box loaded $url (\"$LOOK_TITLE\") and saw no check on it (no robot-check page, no captcha box), and your owner is asked only to clear a check the box sees. Do the step yourself: wait 60 s, reload the page, try again, up to 3 times. If a step truly needs your owner, name that step: 5dive browser handoff $site --reason=\"<what they must do>\" (a site in input mode), or say it in your reply."
+      die "$E_UNAVAILABLE" "nothing was sent: the box loaded $url (\"$LOOK_TITLE\") and saw no check on it (no robot-check page, no captcha box), and your owner is asked only to clear a check the box sees. Do the step yourself: wait 60 s, reload the page, try again, up to 3 times. If a step truly needs your owner, name that step: 5dive browser handoff $site --reason=\"<what they must do>\" (the window your steps are in, as it is), or say it in your reply."
     fi
   fi
 
@@ -14107,9 +14127,11 @@ _asks_open_ssh() {  # <seat> <site> <code> <kind> <check> <reason> <first line>
   local seat="$1" site="$2" err line vport pwf done f rec; local -a at=()
   _connect_claim "$seat" "$3" request shell
   [[ "$CONNECT_KIND" == challenge ]] && _connect_page_ok "$site" "$CONNECT_URL" && at=("--url=$CONNECT_URL")
-  _connect_serve_person "$site" "${at[@]}"
+  local -a same=()
+  if _connect_view_same "$CONNECT_KIND" "$site"; then same=(--same)   # DIVE-10654
+  else _connect_serve_person "$site" "${at[@]}"; fi
   err=$(mktemp)
-  _connect_as_box viewer "$site" --bind=local "--ttl=$HANDOFF_SSH_TTL" >/dev/null 2>"$err" \
+  _connect_as_box viewer "$site" --bind=local "--ttl=$HANDOFF_SSH_TTL" "${same[@]}" >/dev/null 2>"$err" \
     || { line=$(tail -1 "$err"); rm -f -- "$err"; die "$E_UNAVAILABLE" "could not open a view of the $site window: $line"; }
   line=$(grep -m1 '^local view: ' "$err"); rm -f -- "$err"
   vport=$(sed -n 's/.*127\.0\.0\.1:\([0-9]\{1,5\}\) of this box.*/\1/p' <<<"$line")
@@ -14724,11 +14746,14 @@ _connect_claim() {  # <caller> <code> <op> <sender>  -> sets CONNECT_SITE; print
   CONNECT_URL=$(_connect_field "$claimed" url)
   CONNECT_OWNER=$(_connect_field "$claimed" owner)   # DIVE-6111: an SSH handoff's window seat
   CONNECT_MSGS=$(_connect_field "$claimed" msgs)     # DIVE-7675: the ask's chat messages
+  CONNECT_SAME=$(_connect_field "$claimed" same)     # DIVE-10654: the view was the warm window itself
   # DIVE-7675: a Done used anywhere takes the viewer's way to it along.
   local vb; vb=$(_connect_field "$claimed" vbind)
   [[ "$op" == done && "$vb" =~ ^[0-9a-f]{32}$ ]] && rm -f -- "$(_connect_file "view:$(_connect_field "$claimed" site):$vb")"
   CONNECT_CHECK=1; [[ "$(_connect_field "$claimed" check)" == 0 ]] && CONNECT_CHECK=0   # DIVE-6725
-  [[ "$CONNECT_KIND" == challenge ]] || CONNECT_KIND=login CONNECT_URL=""
+  # DIVE-10654: a handoff stays one, so its tap shows the window as it is and
+  # its Done hands that window back instead of stopping it.
+  [[ "$CONNECT_KIND" == challenge ]] || { [[ "$CONNECT_KIND" == handoff ]] || CONNECT_KIND=login; CONNECT_URL=""; }
   rm -f "$claimed"
 }
 
@@ -14773,12 +14798,31 @@ _connect_serve_person() {  # <site> [--url=<page>]
   (( rc == 0 )) || die "$E_UNAVAILABLE" "the browser for $site did not start: $why"
 }
 
+# A HANDOFF OF AN AUTOMATED BROWSER IS VIEWED AS IT IS (DIVE-10654): no serve
+# for a person (that re-serves it plain, a restart that loses the open tab and
+# the typed form). An input-mode window is plain already: it keeps its path.
+_connect_view_same() {  # <kind> <site>
+  [[ "$1" == handoff ]] && ! _connect_site_is_input "$2"
+}
+# AND A CHECK ON A PAGE OF A WARM AUTOMATED BROWSER (DIVE-10654): the box's <site>
+# browser is up as the automated one, so the owner clears the check in that
+# window, on the agent's own tab (redeem fronts it), with no restart. Read from
+# the box seat's own serve record, as root, like _connect_site_is_input.
+_connect_warm_cdp() {  # <site>
+  local f="$PROFILE_ROOT/$BOX_SEAT/$1/.5dive-serve" p
+  [[ -f "$f" && "$(_kv "$f" drive)" != input && "$(_kv "$f" login)" != 1 ]] || return 1
+  _connect_site_is_input "$1" && return 1
+  p=$(_kv "$f" daemon_pid); [[ "$p" =~ ^[0-9]+$ ]] && kill -0 "$p" 2>/dev/null
+}
+
 # The person's window and a one-time link to it (DIVE-7237: lifted out of
 # _connect_tap so `asks open` can mint a fresh link for an ask whose link ran out
 # unused). Sets CONNECT_LINK_PATH, CONNECT_LINK_EXP (epoch), CONNECT_LINK_HOST.
-_connect_view_link() {  # <site> [--url=<page>]
+_connect_view_link() {  # <site> [--url=<page> | --same]
   local site="$1" err rc out path exp bind token host; shift
-  _connect_serve_person "$site" "$@"
+  local -a same=()
+  if [[ "${1:-}" == --same ]]; then same=(--same)   # DIVE-10654: the window as it is
+  else _connect_serve_person "$site" "$@"; fi
 
   # DIVE-10015: no EXIT trap here. A trap naming this function's local fired
   # after the local was gone (this runs inside a caller's `$( … )`), so under
@@ -14786,7 +14830,7 @@ _connect_view_link() {  # <site> [--url=<page>]
   # The viewer's stderr is read once and the file removed at once.
   bind=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
   err=$(mktemp)
-  rc=0; out=$(_connect_as_box viewer "$site" "--bind=$bind" "--ttl=$CONNECT_VIEW_TTL" 2>"$err") || rc=$?
+  rc=0; out=$(_connect_as_box viewer "$site" "--bind=$bind" "--ttl=$CONNECT_VIEW_TTL" "${same[@]}" 2>"$err") || rc=$?
   local errtxt; errtxt=$(cat "$err" 2>/dev/null); rm -f -- "$err"
   (( rc == 0 )) || die "$E_UNAVAILABLE" "could not open a view of $site: $(tail -1 <<<"$errtxt")"
   path=$(printf '%s\n' "$out" | grep -v '^$' | tail -1)
@@ -14833,10 +14877,12 @@ _connect_tap() {  # <caller> <code> <sender>
   _connect_claim "$caller" "$code" request "$sender"
   site="$CONNECT_SITE"
   _valid_site "$site" || die "$E_PERM" "the request names no usable site"
-  local kind="$CONNECT_KIND"; local -a at=()
+  local kind="$CONNECT_KIND" same=0; local -a at=()
   if [[ "$kind" == challenge ]]; then
     _connect_page_ok "$site" "$CONNECT_URL" || die "$E_PERM" "the request names no usable page"
-    at=("--url=$CONNECT_URL")
+    if _connect_warm_cdp "$site"; then at=(--same) same=1; else at=("--url=$CONNECT_URL"); fi
+  elif _connect_view_same "$kind" "$site"; then
+    at=(--same)
   fi
 
   _connect_view_link "$site" "${at[@]}"
@@ -14847,6 +14893,7 @@ _connect_tap() {  # <caller> <code> <sender>
   ( umask 077; printf 'op=done\nseat=%s\nsite=%s\nexpires_at=%s\nkind=%s\nurl=%s\ncheck=%s\n' \
       "$caller" "$site" "$(( $(date -u +%s) + CONNECT_DONE_TTL ))" "$kind" "$CONNECT_URL" "$CONNECT_CHECK" > "$f"
     [[ "$sender" != shell && "$sender" != app ]] || printf 'via=%s\n' "$sender" >> "$f"
+    (( ! same )) || printf 'same=1\n' >> "$f"
     [[ -z "$CONNECT_MSGS" ]] || printf 'msgs=%s\n' "$CONNECT_MSGS" >> "$f" )
   _connect_view_index "$site" "$CONNECT_LINK_BIND" "$done_code"
   printf 'site=%s\nurl=https://%s%s\nexpires=%s\ndone=%s\nkind=%s\n' \
@@ -14895,6 +14942,28 @@ _connect_done() {  # <caller> <code> <sender>
   _connect_claim "$caller" "$code" done "$sender"
   site="$CONNECT_SITE"
   _valid_site "$site" || die "$E_PERM" "the request names no usable site"
+  if [[ "$CONNECT_KIND" == challenge && "$CONNECT_SAME" == 1 ]]; then
+    # DIVE-10654: THE OWNER CLEARED IT IN THE AGENT'S OWN WINDOW. Nothing to swap
+    # back and nothing to reload: the page they left (the form past its captcha)
+    # is read where it is, from the window's title and address.
+    _connect_as_box viewer-revoke "$site" >/dev/null 2>&1 || true
+    local st="the view is closed and the same browser window is back in the agent's hands, on the page the owner left" seen=unknown hs page="$CONNECT_URL"
+    LOOK_TITLE="" LOOK_PAGE=""
+    if hs=$(_connect_as_box handoff "$site" --status 2>/dev/null) && jq -e 'type == "object"' <<<"$hs" >/dev/null 2>&1; then
+      LOOK_TITLE=$(jq -r '.title // ""' <<<"$hs" | tr -d '\000-\037\177' | cut -c1-120)
+      LOOK_PAGE=$(jq -r '.url // ""' <<<"$hs" | tr -d '\000-\037\177' | cut -c1-300)
+      grep -qiE "$CHALLENGE_TITLE_MARKER" <<<"$LOOK_TITLE" && seen=still || seen=none
+      st+=". It shows ${LOOK_TITLE:+\"$LOOK_TITLE\" at }${LOOK_PAGE:-the same page}; "
+      [[ "$seen" == still ]] && st+="a check is still on it" || st+="no check is detected in its title"
+      _connect_page_ok "$site" "$LOOK_PAGE" && page="$LOOK_PAGE"
+    else
+      st+=". The box could not read the window back, so whether a check is still on it is not known"
+    fi
+    _connect_hand_back "$caller" "$site" "$page"
+    printf 'site=%s\nkind=challenge\nstatus_rc=0\ncheck=%s\ntitle=%s\npage=%s\nstatus=%s\n' \
+      "$site" "$seen" "$LOOK_TITLE" "$LOOK_PAGE" "$st"
+    return 0
+  fi
   if [[ "$CONNECT_KIND" == challenge ]]; then
     # DIVE-5200: a cleared check lives in THIS profile (the clearance cookie), so
     # Done closes the person's view and hands the same profile back to the agent
@@ -14940,7 +15009,7 @@ _connect_done() {  # <caller> <code> <sender>
     printf 'site=%s\nstatus_rc=%s\nstatus=%s\n' "$site" "$rc" "$v"
     return 0
   fi
-  out=$(_connect_check_login "$site"); printf '%s\n' "$out"
+  out=$(_connect_check_login "$site" "$CONNECT_KIND"); printf '%s\n' "$out"
   # DIVE-9520: every seat waiting on this site, unless the box saw a sign-out.
   [[ "$(sed -n 's/^signed_out=//p' <<<"$out" | head -1)" == 1 ]] \
     || _connect_wake_waiters "$site" "$caller" "$(sed -n 's/^status=//p' <<<"$out" | head -1)"
@@ -14948,15 +15017,17 @@ _connect_done() {  # <caller> <code> <sender>
 
 # The person's sign-in, checked the one way a Done checks it (the box seat's
 # browser). Prints site=, status_rc= (0: signed in) and status=.
-_connect_check_login() {  # <site>
-  local site="$1" out rc
+_connect_check_login() {  # <site> [<kind>]
+  local site="$1" kind="${2:-login}" out rc
   # revoke -> stop -> probe, in that order: a served profile cannot be probed
   # honestly, and only this last command may stamp the liveness file.
   _connect_as_box viewer-revoke "$site" >/dev/null 2>&1 || true
   # AN INPUT-MODE WINDOW IS KEPT (DIVE-5287). Stopping it here existed to swap a
   # login view back to the warm session; an input browser IS the session, and
   # the agent resumes on the page the person left. Done hands the window back.
-  if _connect_site_is_input "$site"; then
+  # DIVE-10654: and so is a handed-over automated browser: the agent carries on
+  # in the window the owner just used, so it is handed back, never stopped.
+  if [[ "$kind" == handoff ]] || _connect_site_is_input "$site"; then
     _connect_as_box handoff "$site" --close >/dev/null 2>&1 || true
   else
     _connect_as_box serve "$site" --stop >/dev/null 2>&1 || true
@@ -16338,8 +16409,26 @@ cmd_handoff() {
   [[ -n "$site" ]] || die "$E_USAGE" "which site? e.g. 5dive browser handoff tiktok.com --reason=\"solve the captcha\""
   _valid_site "$site" && ! _is_public "$site" || die "$E_USAGE" "'$site' is not a site a person can take over"
   [[ -z "$wait" || "$wait" =~ ^[0-9]{1,5}$ ]] || die "$E_USAGE" "--wait takes seconds; got: $wait"
-  _site_is_input "$site" || die "$E_UNAVAILABLE" "$site is not in input mode, so there is no live window to hand over. For a login, ask the owner to connect it: 5dive browser connect-request $site"
-  _input_open "$site" "" no
+  # THE SAME WINDOW, WHATEVER DRIVES IT (DIVE-10654, box report 3527). This was
+  # refused for every site not in input mode, and the advice (connect-request)
+  # re-served the automated browser as plain Chrome on the site's start page:
+  # the owner got brightdata.com's front page, and the sign-up the agent had
+  # filled up to its captcha was gone. A served automated browser is a real
+  # Chrome on its own display, so the owner is shown THAT window, as it is, and
+  # the daemon holds the agent's page ops until they are done.
+  local cdp=0
+  if _site_is_input "$site"; then
+    _input_open "$site" "" no
+  else
+    command -v jq >/dev/null 2>&1 || die "$E_UNAVAILABLE" "jq is needed to talk to the $site browser and is not installed for this seat"
+    _DRIVE_FIT=0   # a handoff shows the window as it is; it never switches the group's browser
+    _open_site "$site"
+    _daemon_live "$_SITE_DIR" \
+      || die "$E_UNAVAILABLE" "no $site browser is open right now, so there is no window to hand over (nothing was kept after the last step). Open the page again (5dive browser act $site <the page>), then hand it over. For a check on a page you can name: 5dive browser connect-request $site --challenge --url=<the page>"
+    [[ "$(_daemon_call "$_SITE_DIR" '{"op":"title"}' 2>/dev/null | jq -r '.drive // empty' 2>/dev/null)" != input ]] \
+      || die "$E_UNAVAILABLE" "the browser $site shares with its group is in input mode for another site right now, so the window on screen is not $site's. Nothing was handed over; open $site's page first (5dive browser act $site <the page>)."
+    cdp=1
+  fi
   local dir="$_SITE_DIR" st
   case "$act" in
     status) _daemon_call "$dir" '{"op":"hand","act":"status"}'; return $? ;;
@@ -16363,7 +16452,8 @@ cmd_handoff() {
         if (( rc == 1 )) && ! _connect_has_front && (( ! _SITE_BROKERED )); then
           local verr vline vport pwf
           verr=$(mktemp)
-          if ( cmd_viewer "$site" --bind=local "--ttl=$HANDOFF_SSH_TTL" ) >/dev/null 2>"$verr"; then
+          local -a same=(); (( cdp )) && same=(--same)   # DIVE-10654: the window as it is
+          if ( cmd_viewer "$site" --bind=local "--ttl=$HANDOFF_SSH_TTL" "${same[@]}" ) >/dev/null 2>"$verr"; then
             vline=$(grep -m1 '^local view: ' "$verr")
             vport=$(sed -n 's/.*127\.0\.0\.1:\([0-9]\{1,5\}\) of this box.*/\1/p' <<<"$vline")
             pwf=$(sed -n 's/.*: sudo cat \(\/.*\/\.5dive-viewer\.pw\)$/\1/p' <<<"$vline")
