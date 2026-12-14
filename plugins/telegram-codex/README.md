@@ -101,6 +101,27 @@ owner paired in the Telegram access file, else the last private Telegram chat
 the dispatcher served, else the last dashboard chat. Without the line nothing
 is forwarded, so teammate chatter never reaches the owner.
 
+While 5dive or the AI provider is unreachable (DIVE-10630, box report 3504),
+the dispatcher stays small and does not replay old work afterwards. Each inbox
+file is handled once at a time: the 15-second scan skips a file still in hand,
+and a file that failed is retried on one schedule (1 s, doubling to 60 s). A
+`turn/start`, `turn/steer`, `thread/start`, `thread/compact/start` or
+`config/value/write` with no answer in 120 s fails, which frees the queue, and
+the app-server is restarted the way a stalled turn's is (DIVE-9977). A
+teammate's message (a 5dive task wake) received more than 6 hours ago is
+dropped instead of run, and a teammate's `/clear` of a session that has not run
+a turn yet is skipped; both leave a line in the seat's log. The owner's own
+messages and resets are never dropped.
+
+### A Codex window you open yourself is not the agent's session
+
+The agent runs its own Codex session through this dispatcher. A `codex`
+window you start yourself in a terminal on the server is a separate session:
+it does not see the agent's conversation, and it does not get the agent's own
+AI provider key, which lives in the agent's account profile and is loaded only
+by the agent's start script. To reset the agent's session, send `/clear` in the
+agent's chat, or from the server run `sudo 5dive agent send <name> /clear`.
+
 ## MCP polling fallback
 
 Run `bun run start:mcp-fallback` and wire `server.ts` into Codex only when the
@@ -413,6 +434,7 @@ relay (no `wait_for_message`, no watchdog, no hooks) rather than an MCP server.
 - v0.5.70 — DIVE-10452: /goal (Codex's own goal: set, status, pause, resume, clear), /checkpoint + /resume (go back to a saved session), /update (newest bridge, then restart), a «More» button on permission prompts, and a guard that refuses a long foreground wait loop so the owner's messages are not stuck behind it.
 - v0.5.71 — DIVE-10585: an agent moved to its own AI provider no longer stops when its conversation gets long. Codex keeps a conversation on the provider it started on, so the old one kept using the old OpenAI sign-in; the agent now starts a fresh conversation on its provider (the old one is saved, memory and tasks stay).
 - v0.5.72 — DIVE-10587: the agent's saved state is always valid JSON, so standard tools such as jq can read it. A message cut short in the middle of an emoji used to leave half of it in the file.
+- v0.5.73 — DIVE-10630: a Codex agent no longer piles up memory and CPU while 5dive's servers are unreachable, and old task wakes and resets no longer replay after a restart. The guide now explains that a Codex window you open yourself is not the agent's session.
 - v0.5.54 — DIVE-8896: a 409 from a second getUpdates consumer on the bot token no longer counts as a completed poll. `bot.lastpoll` stays put, the log says another process is polling the token and names the local pollers it sees, and `bot.conflict` records the deaf window until the first good poll clears it. Same `pollguard.ts` as telegram 0.5.146.
 - v0.5.53 — DIVE-8464: channel plugins as adapters. `CODEX_DISPATCHER_PLUGIN_ADAPTERS` (JSON name → absolute entry) starts each named channel beside Telegram and the dashboard, and its name becomes an accepted inbox source; Teams defaults to the sibling `../teams/codex-adapter.ts`. The outbox dir for a source is made on first publish.
 - v0.5.52 — DIVE-8462: a plan refusal of the seat model switches the seat to the first model the account lists that it allows (written to `config.toml`), tells the chat once, and answers the same message on it. Box report: a partner client's Codex hire on a ChatGPT plan without Sol failed every turn.

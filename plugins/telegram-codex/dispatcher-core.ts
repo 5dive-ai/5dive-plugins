@@ -207,6 +207,12 @@ export type DispatcherState = {
   threadId?: string
   seen: string[]
   pending: DispatchMessage[]
+  /**
+   * DIVE-10630: the thread was started by a `new-session` and has run no turn
+   * yet. A teammate's reset of it changes nothing, so it is skipped: ten
+   * queued resets used to close ten sessions in a row.
+   */
+  freshThread?: true
   active?: { turnId: string; routeKey: string; route: DispatchRoute; message: DispatchMessage }
   /**
    * Set by `markCleanShutdown()` on the way out and cleared by the next
@@ -442,6 +448,8 @@ export interface DispatchSink {
    * dispatcher just starts the next message.
    */
   restart?(why: string): void
+  /** DIVE-10630: a line for the seat's log (a stale message dropped, a reset skipped). */
+  log?(line: string): void
 }
 
 export type TranscriptRow = { ts: string; dir: 'in' | 'out'; user: string; text: string }
@@ -584,6 +592,79 @@ function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   })
   return Promise.race([p, timeout]).finally(() => clearTimeout(t))
 }
+
+/**
+ * DIVE-10630 (box report 3504): the app-server calls a queued message makes
+ * while it holds the serial lock. One that never answers held the lock for
+ * days: every later message, tick and inbox drain waited behind it while the
+ * process grew to 2.4 GB. `thread/resume` is left out on purpose: it loads the
+ * whole rollout and is bounded by ROLLOUT_RESUME_CAP_BYTES instead.
+ */
+export const TIMED_RPC_METHODS: readonly string[] = ['turn/start', 'turn/steer', 'thread/start', 'thread/compact/start', 'config/value/write']
+export const RPC_STEP_TIMEOUT_MS = 120_000
+
+/**
+ * The app-server port the dispatcher holds: the listed methods fail after `ms`
+ * with no answer, so the lock frees, and `onTimeout` tells the host the
+ * app-server is wedged (the DIVE-9977 path: restart it, the queue is kept).
+ */
+export function timedRpc(port: RpcPort, o: { onTimeout(why: string): void; ms?: number; methods?: readonly string[] }): RpcPort {
+  const methods = new Set(o.methods ?? TIMED_RPC_METHODS)
+  const ms = o.ms ?? RPC_STEP_TIMEOUT_MS
+  return {
+    request(method, params) {
+      const p = port.request(method, params)
+      if (!methods.has(method)) return p
+      let t: ReturnType<typeof setTimeout> | undefined
+      const timeout = new Promise<never>((_, reject) => {
+        t = setTimeout(() => {
+          const why = `${method} got no answer in ${Math.round(ms / 1000)}s`
+          reject(new Error(why))
+          o.onTimeout(why)
+        }, ms)
+      })
+      return Promise.race([p, timeout]).finally(() => clearTimeout(t))
+    },
+  }
+}
+
+export const INBOX_RETRY_BASE_MS = 1_000
+export const INBOX_RETRY_MAX_MS = 60_000
+
+/**
+ * DIVE-10630 (box report 3504): an inbox file is handled at most once at a
+ * time. The host calls the returned function for every file on each 15 s
+ * drain and on each watch event; a file still being handled (its submit has
+ * not settled, or it waits for a retry) is skipped. A failed file gets ONE
+ * retry chain, 1 s doubling to 60 s. Before this, every drain added another
+ * submit behind a hung one, and another 1 s retry loop per failed file.
+ */
+export function inboxIngester(
+  handle: (name: string) => Promise<void> | void,
+  later: (fn: () => void, ms: number) => void = (fn, ms) => { setTimeout(fn, ms).unref?.() },
+): (name: string) => void {
+  const busy = new Set<string>()
+  const run = (name: string, attempt: number): void => {
+    let p: Promise<void>
+    try { p = Promise.resolve(handle(name)) } catch (err) { p = Promise.reject(err) }
+    p.then(() => { busy.delete(name) }, () => {
+      later(() => run(name, attempt + 1), Math.min(INBOX_RETRY_BASE_MS * 2 ** attempt, INBOX_RETRY_MAX_MS))
+    })
+  }
+  return name => {
+    if (busy.has(name)) return
+    busy.add(name)
+    run(name, 0)
+  }
+}
+
+/**
+ * DIVE-10630: a teammate message (a 5dive task wake) queued longer than this
+ * is dropped rather than run. The task engine sends a fresh one while the work
+ * is still open; one from days ago only replays work that has moved on. An
+ * owner's own message is never dropped.
+ */
+export const STALE_AGENT_MS = 6 * 60 * 60_000
 
 /**
  * `thread/resume` loads the whole rollout: on 2026-10-09 a 1.06 GB one grew the
@@ -1138,12 +1219,16 @@ export class ChannelDispatcher {
     return this.limits ? structuredClone(this.limits) : undefined
   }
 
-  async submit(message: DispatchMessage): Promise<'started' | 'steered' | 'queued' | 'duplicate' | 'ran' | 'held'> {
+  async submit(message: DispatchMessage): Promise<'started' | 'steered' | 'queued' | 'duplicate' | 'ran' | 'held' | 'dropped'> {
     if (message.control && IMMEDIATE_CONTROLS.includes(message.control)) return this.runImmediate(message)
     return this.enqueueSerial(async () => {
       if (this.state.seen.includes(message.id) || this.state.pending.some(m => m.id === message.id)
         || this.state.active?.message.id === message.id
         || this.state.limitHold?.messages.some(m => m.id === message.id)) return 'duplicate'
+      if (this.dropStale(message)) {
+        this.persist()
+        return 'dropped'
+      }
 
       // DIVE-9629: the plan is out until the reset. A chat message joins the
       // hold instead of starting a turn that is refused the same way.
@@ -1566,6 +1651,7 @@ export class ChannelDispatcher {
       return
     }
     if (op === 'resume-session') {
+      this.state.freshThread = undefined
       await this.resumeSession(message)
       return
     }
@@ -1573,6 +1659,11 @@ export class ChannelDispatcher {
       // Immediate verbs never reach the turn queue (submit runs them at once);
       // one found here is a stray, and is dropped rather than read as a reset.
       this.persist()
+      return
+    }
+    if (route.source === 'agent' && this.state.freshThread && this.state.threadId) {
+      this.persist()
+      this.sink.log?.(`skipped a teammate's reset ${message.id}: the session is already fresh`)
       return
     }
     const previous = this.state.threadId
@@ -1595,6 +1686,7 @@ export class ChannelDispatcher {
     this.state.context = undefined
     this.state.handoff = previous ? handoffLine(previous, this.state.recent ?? []) : undefined
     this.state.recent = []
+    this.state.freshThread = true
     this.persist()
     const was = usage ? ` The previous one carried ~${fmtTokens(usage.inContext)} tokens over ${usage.calls} model call${usage.calls === 1 ? '' : 's'}.` : ''
     const saved = previous ? ` It is saved as ${previous.slice(0, 8)}; your next message starts the new one with a short note of what you last asked.` : ''
@@ -2185,6 +2277,7 @@ export class ChannelDispatcher {
     const turnId = result?.turn?.id
     if (typeof turnId !== 'string' || !turnId) throw new Error('turn/start returned no turn id')
     this.state.active = { turnId, routeKey: routeKey(message.route), route: message.route, message }
+    this.state.freshThread = undefined
     this.watchTurn()
     // A Telegram turn gets the sticky ack: the first progress event opens it
     // (the adapter waits a few seconds before showing it, so a quick answer
@@ -2294,6 +2387,10 @@ export class ChannelDispatcher {
     // keep draining until something actually holds the thread.
     while (!this.state.active && !this.state.compacting && this.state.pending.length > 0) {
       const next = this.state.pending.shift()!
+      if (this.dropStale(next)) {
+        this.persist()
+        continue
+      }
       this.persist()
       try {
         await this.startMessage(next)
@@ -2416,6 +2513,21 @@ export class ChannelDispatcher {
   private requireThread(): string {
     if (!this.state.threadId) throw new Error('dispatcher thread is not initialized')
     return this.state.threadId
+  }
+
+  /**
+   * DIVE-10630: a teammate's turn (not a control, not a rewrite) received more
+   * than STALE_AGENT_MS ago is marked seen and not run. True when dropped; the
+   * caller persists.
+   */
+  private dropStale(message: DispatchMessage): boolean {
+    if (message.route.source !== 'agent' || message.control || message.cut) return false
+    const at = Date.parse(message.received_at ?? '')
+    const age = this.clock.now() - at
+    if (!Number.isFinite(at) || age < STALE_AGENT_MS) return false
+    this.markSeen(message.id)
+    this.sink.log?.(`dropped a teammate message ${message.id} received ${Math.floor(age / 3_600_000)} h ago: too old to run`)
+    return true
   }
 
   private persist(): void {

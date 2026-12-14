@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Fixed — telegram-codex 0.5.73: a Codex dispatcher stays bounded while a step hangs, and drops stale replays (DIVE-10630)
+
+- Box report 3504: a Codex seat's dispatcher reached 2.4 GB RSS and 64% CPU over ~80 h of 5dive control-plane failures, then after a restart replayed 2-day-old task wakes and closed ten sessions in 699 ms. `ingest` re-submitted every inbox file on each 15 s drain with no in-flight set, behind a serial lock that one unanswered app-server call held forever, and each failed file grew one more 1 s retry loop per drain.
+- `inboxIngester` (dispatcher-core.ts): a file still in hand is skipped; a failed one gets a single retry chain, 1 s doubling to 60 s. `timedRpc`: `turn/start`, `turn/steer`, `thread/start`, `thread/compact/start` and `config/value/write` fail after 120 s with no answer and restart the app-server (the DIVE-9977 path), so the lock frees. Queue: a teammate turn received over 6 h ago is dropped (logged), and a teammate `/clear` of a session that has run no turn yet is skipped. Owner messages are never dropped.
+- README (box report 3505): a `codex` window opened by hand is a separate session and does not get the seat's own provider key; reset the agent with `/clear` in its chat or `sudo 5dive agent send <name> /clear`.
+- `test/dive10630-codex-dispatcher-growth.test.ts`: 10 arms; six mutations (no in-flight skip, a retry chain per drain, no fresh-reset skip, no stale drop in the queue, no stale drop at submit, no timeout) each turn an arm red.
+
 ### Fixed — browser 1.112.0 mirror: a seat's AGENTS.md carries a 1.5 KB browser block, not the 33.8 KB manual (DIVE-10586)
 
 - `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10586-fresh-thread (1.112.0), on top of 1.111.0 (DIVE-10570). The `5dive:browser` block every Codex, pi, opencode or grok seat gets in its AGENTS.md was the whole manual, about 8.7k tokens on every fresh thread (box reports 3432, 3433). It is now 1.5 KB: the rules that must stay loaded and a pointer to the `use-browser` skill or `5dive browser doc`. The manual moved to `plugins/browser/MANUAL.md`, which `5dive browser doc` prints, with DIVE-10570's signature text; the block keeps only its safety line (every signature asks the owner first).
