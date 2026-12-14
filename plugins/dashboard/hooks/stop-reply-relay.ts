@@ -4,7 +4,10 @@
 // the dashboard had no hook, so the person on the web chat waited forever.
 //
 //   always                                   → tell the server the turn ended
-//                                              (the chat stops showing "working")
+//                                              (the chat stops showing "working"),
+//                                              except DIVE-10638: while the unanswered
+//                                              web-chat message's work runs on in the
+//                                              background (holdTurnEnd)
 //   no web-chat message this turn            → nothing (a Telegram, a2a or
 //                                              autonomous turn is not ours)
 //   the dashboard reply tool ran after it    → nothing (loose text is narration)
@@ -24,6 +27,7 @@ import { emitBlock } from './lib/output'
 import {
   answeredAfter,
   assistantTextsAfter,
+  holdTurnEnd,
   signalTurnEnded,
   turnDashboardInbound,
   usedToolAfter,
@@ -34,17 +38,29 @@ import type { HookPayload, TranscriptEntry } from './lib/types'
 // DIVE-7434: this hook's own deadline, under hooks.json's 10s. Claude Code's
 // timeout did not reap a hook the kernel was throttling (one lived 2:56 h),
 // so the hook ends itself; bounded transcript reads keep the loop free to fire.
-setTimeout(() => process.exit(0), 9_000).unref()
+// DIVE-10638: a hook that runs out of time still ends the turn, unless it already decided to hold it.
+let endDecided = false
+const endTurn = () => {
+  if (endDecided) return
+  endDecided = true
+  signalTurnEnded()
+}
+setTimeout(() => {
+  endTurn()
+  process.exit(0)
+}, 9_000).unref()
 
 const log = (s: string) => console.error(`[dashboard-stop] ${s}`)
 
 const payload = await readPayload<HookPayload>()
 
-// First, before any early exit: every Stop ends the turn (Telegram's DIVE-5419 rule).
-signalTurnEnded()
-
+// Every Stop ends the turn (Telegram's DIVE-5419 rule), unless DIVE-10638's hold applies, which needs the
+// transcript: with none, it ends at once.
 const transcriptPath = payload.transcript_path
-if (!transcriptPath || !existsSync(transcriptPath)) process.exit(0)
+if (!transcriptPath || !existsSync(transcriptPath)) {
+  endTurn()
+  process.exit(0)
+}
 
 // Claude appends the turn's last message after Stop can fire; read until the
 // tail stops growing (Telegram's readStableEntries, same bounds; the file
@@ -62,6 +78,10 @@ async function readStable(path: string): Promise<TranscriptEntry[]> {
 }
 
 const entries = await readStable(transcriptPath)
+if (holdTurnEnd(entries)) {
+  endDecided = true
+  log('work for the web chat runs on in the background; the chat keeps showing it')
+} else endTurn()
 const inbound = turnDashboardInbound(entries)
 if (!inbound) process.exit(0)
 if (answeredAfter(entries, inbound.index)) process.exit(0)
