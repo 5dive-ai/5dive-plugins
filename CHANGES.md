@@ -6,6 +6,10 @@
 - `stop-reply-relay.ts` now holds the end (`holdTurnEnd`, hooks/lib/dashboard-chat.ts) while the newest web-chat message is unanswered and the turn, since its newest prompt (the message or a job's wake), started something with `run_in_background`. The server keeps the status up (its 60 s heartbeat; its 30-minute silence ceiling still ends it). The turn that answers, one that starts nothing more, or one whose text is relayed as the answer ends it as before; no transcript, or the hook's own deadline, ends it at once.
 - `test/dive10638-background-turn.test.ts`: 12 arms through the real hook (the QA repro turn by turn, string and text-block wakes, answered first, relayed text, a Telegram turn, a plain turn, no transcript) plus the pure half. Mutation: the hold off, the two repro arms red.
 
+### Added — browser 1.113.0 mirror: an agent joins a Teams, Webex, Meet or Zoom call by link and hands back notes (DIVE-10136)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser main 3be5b99 (#212, 1.113.0), with `tests/browser_mirror.sh sync`. New: `5dive browser meeting join|status|leave|ls`, `bin/meeting-runner` (guest join in a fresh profile, camera off and muted, AI-named; audio transcribed on the box with local whisper) and the `attend-meeting` skill (owner links only, follow-ups held until the owner says go). Teams and Webex passed on real meetings (DIVE-10626); Zoom refuses browser guests as bots and is reported as "not let in".
+
 ### Fixed — telegram-codex 0.5.73: a Codex dispatcher stays bounded while a step hangs, and drops stale replays (DIVE-10630)
 
 - Box report 3504: a Codex seat's dispatcher reached 2.4 GB RSS and 64% CPU over ~80 h of 5dive control-plane failures, then after a restart replayed 2-day-old task wakes and closed ten sessions in 699 ms. `ingest` re-submitted every inbox file on each 15 s drain with no in-flight set, behind a serial lock that one unanswered app-server call held forever, and each failed file grew one more 1 s retry loop per drain.

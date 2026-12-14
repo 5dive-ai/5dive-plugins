@@ -464,6 +464,10 @@ usage() {
                                       # a key the site only lets you COPY: click its Copy
                                       # button, then this saves the clipboard as <NAME>
                                       # (never shown) and clears it
+  5dive browser meeting join <link> [--name=..] [--at=..]
+                                      # sit in the owner's Zoom/Teams/Meet/Webex call as a
+                                      # guest (camera off, muted), transcribe it on this box;
+                                      # status | leave | ls. See: 5dive browser meeting --help
 
   5dive browser config                      # the box's default drive mode for logged-in sites
   sudo 5dive browser config drive=input|cdp|auto
@@ -2273,6 +2277,24 @@ _stack_install_x() {
   return 0
 }
 
+# DIVE-10136: `meeting join` hears a call through a private PulseAudio sink and
+# records it with parec. Best effort and outside the four steps: a box without
+# them still browses; only `meeting join` refuses, and names this setup.
+# xdotool closes the browser's own "Open xdg-open?" box that Webex raises on the
+# call's private screen (DIVE-10138 D7); without it a join still runs.
+_stack_install_sound() {
+  local pk=()
+  _have pulseaudio || pk+=(pulseaudio)
+  _have parec      || pk+=(pulseaudio-utils)
+  _have xdotool    || pk+=(xdotool)
+  (( ${#pk[@]} )) || return 0
+  _stack_say "installing ${pk[*]} for meeting notes (apt)..."
+  _stack_apt_update; _stack_apt install "${pk[@]}" || true
+  { _have pulseaudio && _have parec && _have xdotool; } && _stack_say "installed ${pk[*]}" \
+    || _stack_warn "could not install ${pk[*]}: the agent cannot sit in meetings until it is (apt-get install ${pk[*]})"
+  return 0
+}
+
 _stack_install_chrome() {
   local c g_err=""; c=$(_chrome) && { _stack_say "already here: $c"; return 0; }
   # Google ships amd64 only; anywhere else the fallback is the only candidate.
@@ -2366,6 +2388,7 @@ _stack_converge() {
   _stack_install_node || true
   _stack_step 4 "playwright-core $(_stack_pin) (the browser library)"
   _stack_install_pin || true
+  _stack_install_sound
   printf '\n'
   missing=$(_stack_missing)
   _STACK_STILL_MISSING=$(paste -sd, <<<"$missing" | sed 's/,/, /g')
@@ -16149,6 +16172,150 @@ cmd_clipboard() {
   printf 'saved the %s window'"'"'s clipboard as %s (%s characters, not shown), and cleared the clipboard.\n' "$site" "$name" "$n"
 }
 
+# ---------------------------------------------------------------- meeting
+# DIVE-10136. The agent joins the owner's Zoom, Teams, Meet or Webex call AS A
+# GUEST by its link, listens, and hands back notes. One detached runner per
+# meeting (bin/meeting-runner) in a 0700 directory of the seat's own; this verb
+# only starts it, reads its state.json, and drops a `leave` file to end it.
+# The browser profile is made fresh inside that directory and removed at the
+# end: it never holds a login, and no other profile is ever opened for a call.
+_meeting_root() { echo "${FIVEDIVE_MEETING_ROOT:-$HOME/.5dive-meetings}"; }
+_meeting_active() {  # prints ids of meetings whose runner is alive
+  local d pid
+  for d in "$(_meeting_root)"/*/; do
+    # The runner writes its pid file first thing; a meeting made in the last 30 s
+    # with no pid yet is still starting, so a second join in that second is refused
+    # too. state.json says when it is done.
+    pid=""; [[ -f "$d/pid" ]] && pid=$(<"$d/pid")
+    if [[ -z "$pid" ]] && (( $(date +%s) - $(stat -c %Y "$d" 2>/dev/null || echo 0) < 30 )); then basename "$d"; continue; fi
+    [[ -f "$d/state.json" ]] && node -e 'try{process.exit(require(process.argv[1]).finished?0:1)}catch(e){process.exit(1)}' "$d/state.json" 2>/dev/null && continue
+    [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null && basename "$d"
+  done
+  return 0
+}
+_meeting_pick() {  # <id or empty> -> the id, or die
+  local id="${1:-}" root; root=$(_meeting_root)
+  if [[ -z "$id" ]]; then
+    id=$(_meeting_active | tail -1)
+    [[ -n "$id" ]] || id=$(ls -1t "$root" 2>/dev/null | head -1)
+  fi
+  [[ "$id" =~ ^[a-z0-9-]+$ && -d "$root/$id" ]] || die "$E_USAGE" "no meeting ${id:+$id }here. 5dive browser meeting ls"
+  printf '%s\n' "$id"
+}
+cmd_meeting() {
+  local sub="${1:-}"; shift || true
+  local lib="$_SELF_DIR/../lib/meeting.cjs" runner="${FIVEDIVE_MEETING_RUNNER:-$_SELF_DIR/meeting-runner}"
+  case "$sub" in
+    join)
+      local url="" name="" at="" email="" lang="" a
+      for a in "$@"; do
+        case "$a" in
+          --name=*) name="${a#--name=}" ;;
+          --at=*) at="${a#--at=}" ;;
+          --email=*) email="${a#--email=}" ;;
+          --lang=*) lang="${a#--lang=}" ;;
+          -*) die "$E_USAGE" "meeting join: unknown flag $a" ;;
+          *) [[ -z "$url" ]] || die "$E_USAGE" "meeting join takes ONE link: one meeting per ask"; url="$a" ;;
+        esac
+      done
+      [[ -n "$url" ]] || die "$E_USAGE" "usage: 5dive browser meeting join <link> [--name=\"Ana - AI notes for Marko\"] [--at=<time>]"
+      local checked why
+      if ! checked=$(node -e 'const M=require(process.argv[1]);const r=M.classify(process.argv[2]);if(r.error){process.stdout.write(r.error);process.exit(2)}process.stdout.write(r.platform+"\n"+M.displayName(process.argv[3]))' "$lib" "$url" "$name"); then
+        die "$E_USAGE" "meeting join: ${checked:-that link could not be read}"
+      fi
+      local platform="${checked%%$'\n'*}"; name="${checked#*$'\n'}"
+      local at_s=0
+      if [[ -n "$at" ]]; then
+        at_s=$(date -d "$at" +%s 2>/dev/null) || die "$E_USAGE" "meeting join: --at=$at is not a time I can read (use e.g. 2026-12-07T15:00+01:00)"
+        (( at_s > $(date +%s) - 300 )) || die "$E_USAGE" "meeting join: --at=$at is in the past"
+        (( at_s < $(date +%s) + 7*86400 )) || die "$E_USAGE" "meeting join: --at=$at is more than a week away"
+      fi
+      local busy; busy=$(_meeting_active)
+      [[ -z "$busy" ]] || die "$E_USAGE" "already in a meeting ($busy). One at a time: 5dive browser meeting leave $busy"
+      [[ -z "$email" || "$email" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[a-z]{2,}$ ]] || die "$E_USAGE" "meeting join: --email=$email is not an email address"
+      local browser_bin="${FIVEDIVE_BROWSER_CHROME:-}"
+      [[ -n "$browser_bin" ]] || browser_bin=$(_chrome) || die "$E_UNAVAILABLE" "no browser on this box. $SETUP_CMD"
+      # PLAYWRIGHT TAKES A PATH, NOT A NAME (DIVE-4538): _chrome answers a bare
+      # word, and every join failed on it (DIVE-10138 D1). The runner resolves it too.
+      # `type -P`, not `command -v`: a name that is also a builtin or a function
+      # (the harness's fake is `true`) must still resolve to a file on PATH.
+      [[ "$browser_bin" == */* ]] || browser_bin=$(type -P -- "$browser_bin") \
+        || die "$E_UNAVAILABLE" "no browser on this box. $SETUP_CMD"
+      if [[ -z "${FIVEDIVE_MEETING_RUNNER:-}" ]]; then
+        _have Xvfb || die "$E_UNAVAILABLE" "this box has no virtual screen for the call. $SETUP_CMD"
+        { _have pulseaudio && _have parec; } || die "$E_UNAVAILABLE" "this box has no sound server to hear the call with. $SETUP_CMD"
+      fi
+      local root id dir; root=$(_meeting_root)
+      ( umask 077; mkdir -p "$root" ) || die "$E_UNAVAILABLE" "cannot make $root"
+      chmod 700 "$root"
+      id="$(date -u +%Y%m%d-%H%M%S)-$platform"
+      dir="$root/$id"; ( umask 077; mkdir "$dir" ) || die "$E_UNAVAILABLE" "cannot make $dir"
+      local who; who=$(id -un); who="${who#agent-}"
+      # The link goes in a 0600 file, not on the command line: a passcode in argv is
+      # readable by every seat on the box through ps.
+      ( umask 077; printf '%s\n' "$url" > "$dir/link" )
+      ( umask 077; cd "$dir" && FIVEDIVE_BROWSER_CHROME="$browser_bin" "$runner" --detach --dir="$dir" \
+          --name="$name" --at="$at_s" ${email:+--email="$email"} ${lang:+--lang="$lang"} \
+          --notify="${FIVEDIVE_MEETING_NOTIFY-$who}" </dev/null >>"$dir/runner.log" 2>&1 ) \
+        || die "$E_UNAVAILABLE" "the meeting could not start: $(tail -3 "$dir/runner.log" 2>/dev/null)"
+      local when="now"; (( at_s )) && when="at $(date -d "@$at_s" '+%Y-%m-%d %H:%M %Z')"
+      printf 'meeting %s: joining the %s call %s as "%s" (camera off, muted).\n' "$id" "$platform" "$when" "$name"
+      printf 'You are woken when it ends. Check: 5dive browser meeting status %s   Leave: 5dive browser meeting leave %s\n' "$id" "$id"
+      ;;
+    status)
+      local id json=0 a ids=()
+      [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
+      for a in "$@"; do case "$a" in --json) json=1 ;; *) ids+=("$a") ;; esac; done
+      id=$(_meeting_pick "${ids[0]:-}") || exit $?
+      local f; f="$(_meeting_root)/$id/state.json"
+      if [[ ! -f "$f" ]]; then
+        if (( json )); then jq -cn --arg id "$id" '{id:$id, phase:"starting"}'; else printf '%s: starting\n' "$id"; fi
+        return 0
+      fi
+      if (( json )); then cat "$f"; echo; return 0; fi
+      node -e '
+        const s=require(process.argv[1]); const m=s.metrics||{};
+        const live = s.finished ? "" : (()=>{try{process.kill(s.pid,0);return ""}catch(e){return " (its runner is gone)"}})();
+        const say={waiting:"waiting to start",starting:"starting the browser",joining:"joining",lobby:"in the lobby, waiting to be let in","in-meeting":"in the meeting, listening",transcribing:"writing the transcript","not-admitted":"not let in",ended:"done",failed:"failed",cancelled:"called off"};
+        console.log(`${s.id}: ${say[s.phase]||s.phase}${s.reason?": "+s.reason:""}${live}`);
+        console.log(`  ${s.platform} ${s.link} as "${s.name}"`);
+        if (s.start_at) console.log(`  start at ${s.start_at}`);
+        if (s.joined_at) console.log(`  joined ${s.joined_at}${s.ended_at?", left "+s.ended_at:""}`);
+        if (s.finished) console.log(`  transcript: ${s.transcript_words?s.transcript+" ("+s.transcript_words+" words)":"none (nothing was heard)"}`);
+        if (m.samples) console.log(`  box: CPU avg ${m.box_cpu_pct_avg}% peak ${m.box_cpu_pct_peak}% of ${m.cpus} cores; RAM peak ${m.box_mem_used_mb_peak}/${m.box_mem_total_mb} MB; this call ${m.tree_rss_mb_peak} MB peak`);
+      ' "$f"
+      ;;
+    leave)
+      local id; id=$(_meeting_pick "${1:-}") || exit $?
+      printf 'owner\n' > "$(_meeting_root)/$id/leave"
+      printf 'meeting %s: leaving. The transcript is written next; you are woken when it is ready.\n' "$id"
+      ;;
+    ls)
+      local d
+      for d in $(ls -1t "$(_meeting_root)" 2>/dev/null); do
+        [[ -f "$(_meeting_root)/$d/state.json" ]] || continue
+        node -e 'const s=require(process.argv[1]);console.log(`${s.id}  ${s.phase}  ${s.platform}  ${s.link}`)' "$(_meeting_root)/$d/state.json"
+      done
+      ;;
+    ""|-h|--help|help)
+      cat <<'USAGE'
+5dive browser meeting: sit in the owner's call and take notes (Zoom, Teams, Meet, Webex)
+  5dive browser meeting join <link> [--name="Ana - AI notes for Marko"] [--at=<time>] [--lang=en] [--email=<addr>]
+      joins as a guest in a fresh browser with no logins; camera off, muted; waits up to
+      10 min in the lobby. The name always says AI, and keeps only letters, numbers,
+      spaces and - ' . _ @ (Teams refuses the rest). --at waits for that time (with zone).
+      Zoom turns away browser guests it takes for bots: that comes back as "not let in".
+      --email only for Webex, which asks a guest for one.
+  5dive browser meeting status [<id>] [--json]   where it is, and what the call cost the box
+  5dive browser meeting leave [<id>]             leave now; the transcript is written after
+  5dive browser meeting ls                       every meeting on this seat
+Only links the owner gave you, one meeting per ask. Never join a call uninvited.
+USAGE
+      ;;
+    *) die "$E_USAGE" "meeting: join|status|leave|ls (5dive browser meeting --help)" ;;
+  esac
+}
+
 cmd_handoff() {
   local site="" reason="" act=open wait="" ask=1
   while (($#)); do
@@ -16411,6 +16578,7 @@ case "${1:-}" in
   asks) shift; cmd_asks "$@" ;;
   handoff) shift; cmd_handoff "$@" ;;
   clipboard) shift; cmd_clipboard "$@" ;;
+  meeting) shift; cmd_meeting "$@" ;;
   # Not in usage: the privileged half, reached only as `sudo -n … browser _connect`.
   _connect) shift; cmd_connect_priv "$@" ;;
   # Not in usage: a brokered seat's on-demand serve, reached only as
