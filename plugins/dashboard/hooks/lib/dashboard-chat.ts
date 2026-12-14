@@ -178,6 +178,48 @@ export function usedToolAfter(entries: TranscriptEntry[], index: number): boolea
   return false
 }
 
+/** The last entry that hands the session something new: a typed or channel message, or a background job's
+ *  completion notice (string content, or text blocks). Tool results are not one: they continue a turn. */
+export function lastPromptIndex(entries: TranscriptEntry[]): number {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i]
+    if (e.type !== 'user') continue
+    const c = e.message?.content
+    if (typeof c === 'string') return i
+    if (Array.isArray(c) && (c as Array<{ type?: string }>).some(b => b?.type === 'text')) return i
+  }
+  return 0
+}
+
+/** Did the agent start a command or a sub-agent in the background after entry `index` (run_in_background)? */
+export function launchedBackgroundAfter(entries: TranscriptEntry[], index: number): boolean {
+  for (let i = index + 1; i < entries.length; i++) {
+    const e = entries[i]
+    if (e.type !== 'assistant' || !Array.isArray(e.message?.content)) continue
+    for (const b of e.message.content as Array<{ type?: string; input?: unknown }>) {
+      if (b?.type !== 'tool_use' || !b.input || typeof b.input !== 'object') continue
+      if ((b.input as { run_in_background?: unknown }).run_in_background === true) return true
+    }
+  }
+  return false
+}
+
+/**
+ * DIVE-10638 (QA: «run sleep 90 three times» — the working line vanished at 4 s and the chat looked
+ * finished for 4.5 min): a long command now runs in the background, so the turn STOPS seconds after
+ * it starts, and the job wakes the agent again when it is done. That Stop is not the end of the work.
+ * Hold the end while the newest web-chat message is unanswered and this turn (since its newest prompt:
+ * the message itself, or a job's wake) put something in the background. The turn that finally answers,
+ * or one that starts nothing more, ends it as before; a turn whose text is relayed as the answer ends it.
+ */
+export function holdTurnEnd(entries: TranscriptEntry[]): boolean {
+  const last = lastDashboardInbound(entries)
+  if (!last || answeredAfter(entries, last.index)) return false
+  const turnInbound = turnDashboardInbound(entries)
+  if (turnInbound && assistantTextsAfter(entries, turnInbound.index).length > 0) return false
+  return launchedBackgroundAfter(entries, Math.max(last.index, lastPromptIndex(entries)))
+}
+
 export type ChatQuestion = { id: string; options: Array<{ label: string; description?: string }> }
 
 /** A question waiting for its answer in the web chat (questions/<id>.req.json). */
