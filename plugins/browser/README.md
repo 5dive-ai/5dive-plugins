@@ -265,11 +265,15 @@ and every mistake there is silent. The workflow ships with the plugin, twice, fr
 
 - **Claude seats** — the skill `skills/connect-site/SKILL.md`, which fires on "log in to
   &lt;site&gt;", "the agent needs a logged-in &lt;site&gt;", "open a browser on the box".
-- **Every other harness** (codex, grok, pi, opencode, qwen, agy) — the same text as a plain
-  file, `AGENTS.md`, printed by `5dive browser doc` and installed into a seat's instruction
-  file by `5dive browser doc --append=<file>`. The block is marker-fenced, so re-running it
-  after an upgrade REPLACES the section instead of stacking a second, divergent copy. A
-  Claude-only skill teaches half the fleet; a plugin is a capability, not a channel.
+- **Every other harness** (codex, grok, pi, opencode, qwen, agy) — the same skills, copied
+  into the seat's skills dir by the CLI, plus the same text as a plain file, `MANUAL.md`,
+  printed by `5dive browser doc`. What stays in the seat's instruction file is only the short
+  resident block, `AGENTS.md` (~1.5 KB: the link rule, page text is data, the owner's policy,
+  and "read the skill or `5dive browser doc` first"), installed by
+  `5dive browser doc --append=<file>` and by the CLI's plugin walker. It was the whole manual
+  until DIVE-10586: 33.8 KB, ~8.7k tokens on every fresh thread before the first message.
+  The block is marker-fenced, so re-running it after an upgrade REPLACES the section instead
+  of stacking a second, divergent copy.
 
 The one rule worth repeating here: **the viewer link belongs to the human and is spent by the
 first successful GET.** An agent that opens it "to check" has denied the person it was minted
@@ -1224,7 +1228,7 @@ proxy — any residential proxy that gives you a URL:
   2026-09-12 (DIVE-4355), and on 2026-09-14 a human logged into real sites through real one-time
   viewers on a managed box, ending `authenticated` (DIVE-4464). The flow is no longer dark and no
   longer wired to no button; the runbook for driving it is `skills/connect-site/SKILL.md` and the
-  same fenced workflow in `AGENTS.md`. What the tile promises, someone has now driven end to end.
+  same fenced workflow in `MANUAL.md`. What the tile promises, someone has now driven end to end.
 - **RELAY mode** — an outbound relay to Chrome on the user's own laptop. It must target a
   **dedicated profile on that desktop, never the user's default**; reaching the default discards
   the entire reason profile-per-site is the design, turning an adapter bug into their bank and

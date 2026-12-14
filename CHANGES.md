@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed — browser 1.112.0 mirror: a seat's AGENTS.md carries a 1.5 KB browser block, not the 33.8 KB manual (DIVE-10586)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10586-fresh-thread (1.112.0), on top of 1.111.0 (DIVE-10570). The `5dive:browser` block every Codex, pi, opencode or grok seat gets in its AGENTS.md was the whole manual, about 8.7k tokens on every fresh thread (box reports 3432, 3433). It is now 1.5 KB: the rules that must stay loaded and a pointer to the `use-browser` skill or `5dive browser doc`. The manual moved to `plugins/browser/MANUAL.md`, which `5dive browser doc` prints, with DIVE-10570's signature text; the block keeps only its safety line (every signature asks the owner first).
+
 ### Fixed — telegram-codex 0.5.72: a Codex agent's saved state is always valid JSON (DIVE-10587)
 
 - Box report 3434: `~/.codex/channels/dispatcher/state.json` held a lone UTF-16 surrogate escape, and jq refused the file ("Invalid \uXXXX\uXXXX surrogate pair escape"). The bridge clipped text (transcript lines, progress and note statuses, snippets, error text, `lastTurnError.detail`, a lost-thread reason) by UTF-16 units, so a cut inside an emoji left half of it; `JSON.stringify` writes that as `\udXXX`.
