@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed — browser 1.116.0 mirror: after the owner logs in through an agent's Connect and taps Done, that agent uses the login (DIVE-10669)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10669-own-copy-done (1.116.0), on top of the 1.115.0 mirror. Box report 3552: an agent with its own old signed-out copy of a site kept reading "expired" after the owner logged in to the box login through its Connect, because its own copy hid that login. Done now removes the asking agent's own copy when it is seen signed out, so the agent uses the new login at once; a copy that may still be signed in is kept and the agent is told `5dive browser forget <site>`. `ls` and the "is logged out" refusal say the same.
+
 ### Fixed — browser 1.115.0 mirror: a captcha mid-form is handed to the owner in the same window, form and all (DIVE-10654)
 
 - `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10654-handoff-same-window (1.115.0), on top of the 1.114.0 mirror. Box report 3527: an agent filling Bright Data's sign-up in the automated browser met a captcha; `handoff` refused anything not in input mode, and `connect-request` restarted the browser on the homepage, losing the form. `handoff` now hands over the automated browser's own window (no restart; the agent waits until Done), a check on a warm automated box browser is shown in that window, and a sign-in's plain restart opens the tab's own page instead of the start page.

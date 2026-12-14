@@ -4157,7 +4157,8 @@ cmd_ls() {
     [[ -d "$d" ]] || continue
     site=$(basename "$d")
     _is_public "$site" && continue   # the public profile is not a login (DIVE-4943)
-    printf '  %-20s %s\n' "$site" "$(cat "$(_site_state "$d" .5dive-liveness)" 2>/dev/null || echo 'never probed')"
+    printf '  %-20s %s%s\n' "$site" "$(cat "$(_site_state "$d" .5dive-liveness)" 2>/dev/null || echo 'never probed')" \
+      "$(_own_copy_stale "$(_seat)" "$site" && printf ' — the box has its own login for %s, which this copy hides: 5dive browser forget %s removes only this copy, then you use the box login' "$site" "$site")"
   done
   _ls_box_offers
 }
@@ -4919,7 +4920,7 @@ cmd_run() {
     CHALLENGE*)
       die "$E_COLD" "$site is presenting a security challenge, and a saved routine cannot clear one. Clear it yourself first in the same browser (5dive browser act $site: type the code from the site's mail or the owner's saved .2fa, tick the robot check), then run this again. Ask your owner only if you cannot: 5dive browser connect-request $site --challenge --url=<the page you were on>" ;;
     session\ expired*)
-      die "$E_COLD" "$site is logged out. Failing closed: no retry, no login attempt, no falling through to a generic click. A person clears this — 5dive browser auth $site" ;;
+      die "$E_COLD" "$site is logged out. Failing closed: no retry, no login attempt, no falling through to a generic click. A person clears this — 5dive browser auth $site.$(_own_copy_hint "$site")" ;;
     authenticated*|connected*)
       # DIVE-8263: `connected` is the owner's Done on a page that is not a
       # sign-in form, the same evidence weight as the generic check's signed-in
@@ -8035,7 +8036,7 @@ _page_open_probe() {
       fi
       die "$E_COLD" "$site is presenting a security challenge${ck:+ (a $ck check)}, and your owner asked to be asked first (5dive browser gate). Anything rendered now is the challenge page and not the page you asked for. Ask your owner to clear it, then carry on after their Done: 5dive browser connect-request $site --challenge --url=<the page you asked for>" ;;
     session\ expired*)
-      die "$E_COLD" "$site is logged out. Refusing rather than handing back a screenshot of the sign-in page: that PNG would look exactly like evidence and would be the opposite. A person clears this — 5dive browser auth $site" ;;
+      die "$E_COLD" "$site is logged out. Refusing rather than handing back a screenshot of the sign-in page: that PNG would look exactly like evidence and would be the opposite. A person clears this — 5dive browser auth $site.$(_own_copy_hint "$site")" ;;
     *)
       die "$E_COLD" "cannot confirm the $site session is live ($state), so a render now could be the sign-in page with no way for the reader to tell. Refusing." ;;
   esac
@@ -15009,11 +15010,79 @@ _connect_done() {  # <caller> <code> <sender>
     printf 'site=%s\nstatus_rc=%s\nstatus=%s\n' "$site" "$rc" "$v"
     return 0
   fi
-  out=$(_connect_check_login "$site" "$CONNECT_KIND"); printf '%s\n' "$out"
+  out=$(_connect_check_login "$site" "$CONNECT_KIND")
+  # DIVE-10669: the login the owner just made is the one the asking seat uses.
+  # The waiters below get the box's own verdict, not this seat's note.
+  if [[ "$(sed -n 's/^status_rc=//p' <<<"$out" | head -1)" == 0 ]]; then
+    _connect_retire_own_copy "$caller" "$site" "$out"
+  else
+    printf '%s\n' "$out"
+  fi
   # DIVE-9520: every seat waiting on this site, unless the box saw a sign-out.
   [[ "$(sed -n 's/^signed_out=//p' <<<"$out" | head -1)" == 1 ]] \
     || _connect_wake_waiters "$site" "$caller" "$(sed -n 's/^status=//p' <<<"$out" | head -1)"
 }
+
+# >>> DIVE-10669 an agent's own signed-out copy must not hide the box login
+#
+# Box report 3552 (2026-12-14): the owner logged in to instagram.com through an
+# agent's Connect and tapped Done. The box seat read "authenticated"; the agent
+# still read "expired" and its next page verb exited 75. _resolve_site gives a
+# seat its OWN <site> profile whenever that directory exists, and only falls back
+# to the box login when it does not. The login link opens the box seat's window
+# and Done checks the box seat's browser, so the owner's fresh login landed where
+# the agent never looked, and every new Connect repeated it.
+#
+# THE FIX IS AT DONE (the row's option 2). Once the box seat's browser is
+# confirmed signed in, the asking seat's own copy of the site is removed IF it is
+# signed out, and the seat then uses the box login. Not the other way round (open
+# the window on the seat's own profile): the box login is what every other seat
+# on the box shares, the one "Connect" is for (DIVE-4664: "you use it, you do not
+# log in again"), and an expired copy of a login holds nothing worth keeping.
+#
+# SIGNED OUT MEANS SEEN SIGNED OUT: its liveness stamp says expired, or it was
+# never once seen signed in (no stamp and no signed-in note). A copy that says
+# authenticated, unverifiable, unknown or challenge may still be a live login of
+# the seat's own, so it is kept and the agent is told how to drop it. The removal
+# is the seat's own `forget`, run as the seat: the same refusals (a person in its
+# viewer, a caller under lease) and the same group handling.
+_own_copy_stale() {  # <seat> <site>; rc 0: the seat's own <site> is signed out and the box offers <site>
+  local p l
+  _own_copy_shadows "$1" "$2" || return 1
+  p="$PROFILE_ROOT/$1/$2"
+  l=$(head -1 "$(_site_state "$p" .5dive-liveness)" 2>/dev/null) || l=""
+  if [[ -n "$l" ]]; then [[ "${l#* }" == expired* ]]; return; fi
+  [[ ! -f "$(_signed_in_file "$p")" ]]
+}
+# rc 0: <seat> has its own <site> profile AND the box offers its login for <site>,
+# so the seat's own copy is what it uses and the box login is hidden from it.
+_own_copy_shadows() {  # <seat> <site>
+  [[ "$1" != "$BOX_SEAT" ]] && _valid_site "$2" && ! _is_public "$2" || return 1
+  [[ -d "$PROFILE_ROOT/$1/$2" && -f "$(_rv_offer "$BOX_SEAT" "$2")" ]]
+}
+# The words an agent reads when its own copy hides the box login.
+_own_copy_hint() {  # <site>
+  _own_copy_shadows "$(_seat)" "$1" || return 0
+  printf ' This seat has its own old copy of %s, and it hides the box login for %s. To use the box login: 5dive browser forget %s (it removes only this seat'"'"'s copy).' "$1" "$1" "$1"
+}
+# Done's half: <out> is _connect_check_login's, already signed in. Prints it
+# back, its status= line saying what happened to the seat's own copy.
+_connect_retire_own_copy() {  # <caller> <site> <out>
+  local seat="$1" site="$2" out="$3" note e
+  if ! _own_copy_shadows "$seat" "$site"; then printf '%s\n' "$out"; return 0; fi
+  if _own_copy_stale "$seat" "$site"; then
+    e=$(_connect_as_seat "$seat" forget "$site" 2>&1 >/dev/null)
+    if [[ ! -e "$PROFILE_ROOT/$seat/$site" && ! -L "$PROFILE_ROOT/$seat/$site" ]]; then
+      note="; this agent's own old signed-out copy of $site was removed, so it now uses this login"
+    else
+      note="; but this agent's own old copy of $site still hides this login and could not be removed ($(tail -1 <<<"$e" | tr -d '\\' | cut -c1-200)). The agent runs: 5dive browser forget $site"
+    fi
+  else
+    note="; but this agent has its own copy of $site that may still be signed in, so it keeps using that one. To use this login instead, the agent runs: 5dive browser forget $site"
+  fi
+  awk -v n="$note" '/^status=/ && !d { print $0 n; d=1; next } { print }' <<<"$out"
+}
+# <<< DIVE-10669
 
 # The person's sign-in, checked the one way a Done checks it (the box seat's
 # browser). Prints site=, status_rc= (0: signed in) and status=.
