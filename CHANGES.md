@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed — browser 1.113.1 mirror: the agent signs in with the login your Vault holds, instead of being told to and then refused (DIVE-10660)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser#219 (branch dive-10660-saved-signin, f847d74, tree df7f1bf). Box report 3542: `connect-request google.com` told the agent to sign in with the Vault's login, then `snapshot` and `act` refused it as logged out. While the Vault holds a login for the site, a snapshot of its sign-in page and an act typing that login's saved fields now go through; Google's email and password pages allow only Vault values, and a refused login points to `--saved-failed`. Everything else still refuses.
+
 ### Fixed — dashboard 0.5.54: the app chat keeps "working" while a long command runs in the background (DIVE-10638)
 
 - QA 12-14 (DIVE-10635): «run sleep 90 three times, then reply late» showed the working line for 4 s, then nothing for 4.5 minutes until the reply, so the chat looked finished. A long command runs in the background: the turn stops seconds after it starts and the job wakes the agent when it is done. The Stop hook stamped that first stop as the end of the work, and the chat dropped the line.

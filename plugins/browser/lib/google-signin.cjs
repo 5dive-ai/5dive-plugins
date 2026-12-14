@@ -25,6 +25,10 @@
 //   stop   a password field; a code or robot check the owner gated; adding an account (Google's email box, or a chooser with no
 //          signed-in account on it); Google refusing the browser; and any
 //          accounts.google.com page this file does not recognise (fail closed).
+//   allow  ALSO, since DIVE-10660: the email and password pages, while the owner's
+//          Vault holds a login for the site and the verb signs in with it (gate
+//          "saved-login", added by bin/browser). Only a Vault value is typed there
+//          (stepStop), and Google refusing that login stops (kind saved-refused).
 //
 // Used twice, and the two must never disagree: by bin/browser on the page a
 // verb hands back (`node google-signin.cjs <html-file> <url>`), and by both
@@ -247,6 +251,21 @@ function classify(url, html, gates) {
   const { host, path, u } = hostPath(url);
   const text = visibleText(html);
   const r = (verdict, kind, why) => ({ verdict, kind, why });
+  // THE VAULT'S LOGIN, TYPED BY THE AGENT (DIVE-10660). bin/browser passes
+  // "saved-login" only while the owner's Vault holds a login for the site and the
+  // verb is that sign-in (a snapshot of the sign-in page, an act typing a saved
+  // field). Then the email and password pages are the agent's: stepStop lets only
+  // a Vault value be typed on them. Google saying no to that login is a stop that
+  // sends the agent to its owner (--saved-failed), never a retry.
+  const signinStep = (kind, why) => {
+    if (!gated('saved-login')) return r('stop', kind, why);
+    if (/couldn.t find your google account|wrong password|your password was changed/.test(text)) {
+      return r('stop', 'saved-refused', "Google refused the login saved in your owner's Vault. Do not try again; ask your owner: 5dive browser connect-request <site> --saved-failed");
+    }
+    return r('allow', 'saved-login', kind === 'password'
+      ? "Google is asking for the password, and your owner's Vault holds this login: type it only from the Vault (\"saved\":\"<name>.password\")"
+      : "Google is asking for the account, and your owner's Vault holds this login: type it only from the Vault (\"saved\":\"<name>.login\")");
+  };
 
   // ROBOT CHECKS FIRST: a challenge page often still carries the form under it.
   if (!host.startsWith('accounts.') || /\/challenge\/(recaptcha|captcha)\b/i.test(path)
@@ -259,7 +278,7 @@ function classify(url, html, gates) {
     return r('stop', 'rejected', 'Google refused to sign in from this browser');
   }
   if (/\/challenge\/pwd\b/i.test(path) || visibleInputs(html, (a) => (a.type || '').toLowerCase() === 'password').length) {
-    return r('stop', 'password', 'Google is asking for a password. The agent never types one');
+    return signinStep('password', 'Google is asking for a password. The agent never types one');
   }
   if (/\/challenge\//i.test(path) || /2-step verification|verification code|enter the code|check your phone|get a verification/.test(text)) {
     if (gated('code')) return r('stop', 'code', 'Google is asking for a verification code or a 2-step prompt, and the owner asked to be asked first (gate code)');
@@ -274,8 +293,11 @@ function classify(url, html, gates) {
   if (err) {
     return r('stop', 'error', `Google answered with an error page (${err[1]}), not a sign-in step: the Google link was opened without what the site's button put in it. Start again from the site's own Google button`);
   }
-  if (/\/(v3\/)?signin\/(v2\/)?identifier\b|\/addsession\b|\/signup\b|\/lifecycle\//i.test(path)) {
+  if (/\/signup\b|\/lifecycle\//i.test(path)) {
     return r('stop', 'add-account', 'Google is asking for an email address, which means adding an account here. A person does that once');
+  }
+  if (/\/(v3\/)?signin\/(v2\/)?identifier\b|\/addsession\b/i.test(path)) {
+    return signinStep('add-account', 'Google is asking for an email address, which means adding an account here. A person does that once');
   }
   if (/\/signin\/oauth\/(v2\/)?(warning|danger)\b/i.test(path) || /hasn't verified this app|google hasn't verified/.test(text)) {
     return r('ask', 'unverified', "Google warns the app is not verified. Ask the owner; it is their call");
@@ -289,12 +311,12 @@ function classify(url, html, gates) {
   if (/accountchooser|oauthchooseaccount|selectaccount/i.test(path) || /choose an account/.test(text)) {
     const a = chooserAccounts(html, text);
     if (a.live) return r('allow', 'chooser', `Google's account chooser with ${a.live} saved account(s) signed in`);
-    return r('stop', 'add-account', a.count
+    return signinStep('add-account', a.count
       ? 'every account on Google\'s chooser is signed out, so picking one leads to a password'
       : 'Google\'s chooser has no saved account to pick, only "Use another account"');
   }
   if (visibleInputs(html, (a) => (a.type || '').toLowerCase() === 'email' || /^identifier/i.test(a.id || a.name || '')).length) {
-    return r('stop', 'add-account', 'Google is asking for an email address, which means adding an account here. A person does that once');
+    return signinStep('add-account', 'Google is asking for an email address, which means adding an account here. A person does that once');
   }
   if (/\bcontinue as\b/.test(text) || (/\bsign in to\b/.test(text) && /\bwith google\b/.test(text))
       || /\/signin\/oauth\/(id|legacy)\b/i.test(path)) {
@@ -338,6 +360,11 @@ async function stepStop(page, s, gates) {
   let html = '';
   try { html = await page.content(); } catch (e) { html = ''; }
   const v = classify(url, html, gates);
+  // DIVE-10660: on a page let through for the Vault's login, a typed value must
+  // be one act took from the Vault (it carries the login's host, "" if unbound).
+  if (v && v.verdict === 'allow' && v.kind === 'saved-login' && (s.op === 'fill' || s.op === 'type') && typeof s.host !== 'string') {
+    return { verdict: 'stop', kind: 'saved-only', why: "on Google's sign-in the agent types only the login saved in the owner's Vault (\"saved\":\"<name>.login\" / \"<name>.password\"), never a value of its own", url };
+  }
   return v && v.verdict !== 'allow' ? { ...v, url } : null;
 }
 
