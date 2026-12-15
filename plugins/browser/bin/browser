@@ -291,6 +291,17 @@ usage() {
                                       # puts the owner's saved signature on a
                                       # signing page (DocuSign, Dropbox Sign…);
                                       # it ASKS the owner first (kind sign).
+                                      # "saved":"<name>.doc" uploads a document
+                                      # the owner saved (company papers, an ID);
+                                      # it ASKS the owner first, every time.
+  5dive browser doc-read <name> --why="<what you need from it>" [--approved=<id>]
+                                      # read a document the owner saved in their
+                                      # Vault (company papers, an ID, a contract):
+                                      # a PDF's text, or a photo to look at. ASKS
+                                      # the owner first (exit 73), every time; on
+                                      # their yes re-run with --approved=<id>. To
+                                      # hand the file to a site instead, use an
+                                      # upload step with "saved":"<name>.doc".
   5dive browser sign-pdf <in.pdf> --with=<name> --out=<signed.pdf> [--page=<n>|last]
        [--at=<x>,<y>] [--width=<pt>] [--to="<other party>"] [--title="<document>"] [--approved=<id>]
                                       # the owner's saved signature, name and date
@@ -9582,7 +9593,7 @@ _owner_ask() {  # <site> <hash> <steps-json> <stderr-file> <page> <screenshot> <
     _ASK_TYPED="$(_ask_typed "$steps" "$why" "$_ASK_LABEL" "$title" "$page")" || _ASK_TYPED=null
     [[ -n "$_ASK_TYPED" ]] || _ASK_TYPED=null
   fi
-  local verb; case "$_ASK_CLS" in pay) verb="pay or place an order" ;; publish) verb="post or publish" ;; send) verb="send a message" ;; delete) verb="delete something" ;; sign) verb="sign a document with the owner's signature" ;; *) verb="do something only the owner can allow" ;; esac
+  local verb; case "$_ASK_CLS" in pay) verb="pay or place an order" ;; publish) verb="post or publish" ;; send) verb="send a message" ;; delete) verb="delete something" ;; sign) verb="sign a document with the owner's signature" ;; document) verb="use one of the owner's saved documents" ;; *) verb="do something only the owner can allow" ;; esac
   _ASK_ID=""; _ASK_REUSED=""; local ad=""
   if ad="$(_approval_dir)" && mkdir -p "$ad" && chmod 700 "$ad"; then
     _ASK_REUSED="$(_ask_pending_same "$ad" "$site" "$hash" "$_ASK_STEP" "$page" "$_ASK_CLS" "$_ASK_PAYLOAD" "$_ASK_TYPED")"
@@ -9887,8 +9898,11 @@ SAVED_NAME_RE='^[a-z][a-z0-9-]{0,39}$'
 # DIVE-10570: a signature's fields, "my-signature.image" (the picture, only ever in
 # an upload step, and every such step asks the owner: kind sign), ".signer" (the
 # name under it) and ".title". Like a card, a signature is bound to no site.
-SAVED_REF_RE='^[a-z][a-z0-9-]{0,39}(\.(login|password|2fa|number|exp|cvc|holder|image|signer|title))?$'
-SAVED_CARD_REF_RE='\.(number|exp|cvc|holder|image|signer|title)$'
+# DIVE-10699: a document's file, "passport.doc" (a PDF or a photo the owner
+# saved), only ever in an upload step, and every such step asks the owner: kind
+# document, which no policy and no preset lets through. Bound to no site.
+SAVED_REF_RE='^[a-z][a-z0-9-]{0,39}(\.(login|password|2fa|number|exp|cvc|holder|image|signer|title|doc))?$'
+SAVED_CARD_REF_RE='\.(number|exp|cvc|holder|image|signer|title|doc)$'
 # Root's way into the Vault: the CLI's `secret _reveal`, which decrypts the item
 # and writes down who used it where. A box whose CLI predates it is read directly.
 SAVED_CLI=/usr/local/bin/5dive
@@ -9909,9 +9923,9 @@ _act_saved_check() {  # <steps>
   local bad
   bad=$(jq -r --arg re "$SAVED_REF_RE" '[.[] | select(has("saved"))
       | select((.saved | type != "string") or (.saved | test($re) | not) or has("value")
-               or (if (.saved | endswith(".image")) then (.op != "upload" or has("path")) else (.op != "fill" and .op != "type") end))]
+               or (if (.saved | endswith(".image") or endswith(".doc")) then (.op != "upload" or has("path") or has("file")) else (.op != "fill" and .op != "type") end))]
       | first // empty | tojson' <<<"$steps")
-  [[ -z "$bad" ]] || die "$E_USAGE" "a saved login goes in a fill or type step, by name and with no value of its own: {\"op\":\"fill\",\"selector\":\"…\",\"saved\":\"github.password\"} (fields: <name>.login, <name>.password, <name>.2fa; a card's <name>.number, .exp, .cvc, .holder; a signature's <name>.signer, .title; a bare <name> for a one-value item). A signature's picture goes only in an upload step with no path: {\"op\":\"upload\",\"selector\":\"…\",\"saved\":\"<name>.image\"}, and it asks the owner first. Got: $(jq -c 'del(.value)' <<<"$bad")"
+  [[ -z "$bad" ]] || die "$E_USAGE" "a saved login goes in a fill or type step, by name and with no value of its own: {\"op\":\"fill\",\"selector\":\"…\",\"saved\":\"github.password\"} (fields: <name>.login, <name>.password, <name>.2fa; a card's <name>.number, .exp, .cvc, .holder; a signature's <name>.signer, .title; a bare <name> for a one-value item). A signature's picture goes only in an upload step with no path: {\"op\":\"upload\",\"selector\":\"…\",\"saved\":\"<name>.image\"}, and a saved document likewise ({\"op\":\"upload\",\"selector\":\"…\",\"saved\":\"<name>.doc\"}); each asks the owner first. Got: $(jq -c 'del(.value)' <<<"$bad")"
 }
 
 # An item's store key, and a ref's: linkedin-password -> LINKEDIN_PASSWORD,
@@ -9989,11 +10003,24 @@ _saved_reveal() {  # <seat> <start-host> <ref>...
 # A `.2fa` ref is the authenticator seed in the store; root turns it into the
 # current 6-digit code here (lib/totp.cjs, the seed on node's stdin) and only the
 # code goes on to the seat.
-_act_saved_values() {  # <steps> <start-host> <seat>
-  local item key bound start="$2" seat="$3" conn="${CONNECTORS_DIR:-/etc/5dive/connectors}" raw hostmap="{}"
+_act_saved_values() {  # <steps> <start-host> <seat> [<docs: 1 = the owner said yes>]
+  local item key bound start="$2" seat="$3" conn="${CONNECTORS_DIR:-/etc/5dive/connectors}" raw hostmap="{}" docs_ok="${4:-0}"
   local hosts="$conn/saved.hosts"
-  local -a refs items cards
+  local -a refs items cards docs=()
   mapfile -t refs < <(jq -r '[.[] | .saved // empty] | unique[]' <<<"$1")
+  # DIVE-10699: a document is read from the Vault only for a run the owner said
+  # yes to. Before that the step gets an empty stand-in: its upload asks the owner
+  # (kind document, never allowed) before it could run, so nothing is uploaded.
+  if (( ! docs_ok )); then
+    mapfile -t docs < <(printf '%s\n' "${refs[@]}" | grep -E '\.doc$' || true)
+    mapfile -t refs < <(printf '%s\n' "${refs[@]}" | grep -vE '\.doc$' || true)
+    [[ ${#refs[@]} -eq 1 && -z "${refs[0]}" ]] && refs=()
+    [[ ${#docs[@]} -eq 1 && -z "${docs[0]}" ]] && docs=()
+    if (( ${#refs[@]} == 0 )); then
+      printf '%s\n' "${docs[@]}" | jq -Rsc 'split("\n") | map(select(. != "")) | map({(.): {value: "data:application/octet-stream;base64,", host: ""}}) | add // {}'
+      return 0
+    fi
+  fi
   mapfile -t cards < <(printf '%s\n' "${refs[@]}" | grep -E "$SAVED_CARD_REF_RE" | sed 's/\..*$//' | sort -u)
   mapfile -t items < <(printf '%s\n' "${refs[@]}" | sed 's/\..*$//' | sort -u | grep -vxF -f <(printf '%s\n' "${cards[@]}") || true)
   for item in "${items[@]}"; do
@@ -10016,7 +10043,8 @@ _act_saved_values() {  # <steps> <start-host> <seat>
     hostmap="$(jq -c --arg i "$item" --arg h "$bound" '.[$i] = $h' <<<"$hostmap")"
   done
   # The values arrive on stdin, the hosts (not secrets) and the lib path on argv.
-  printf '%s' "$raw" | node -e '
+  local pre; pre="$(printf '%s\n' "${docs[@]}" | jq -Rsc 'split("\n") | map(select(. != "")) | map({(.): {value: "data:application/octet-stream;base64,", host: ""}}) | add // {}')"
+  { printf '%s' "$raw" | node -e '
 const fs = require("fs");
 const totp = require(process.argv[1]);
 const hosts = JSON.parse(process.argv[2]), minLeft = Number(process.argv[3]);
@@ -10037,7 +10065,7 @@ const raw = JSON.parse(fs.readFileSync(0, "utf8"));
   }
   process.stdout.write(JSON.stringify(out));
 })();' "$_SELF_DIR/../lib/totp.cjs" "$hostmap" "$SAVED_TOTP_MIN_LEFT_S" \
-    || die "$E_UNAVAILABLE" "the saved values could not be prepared; nothing was typed"
+    || die "$E_UNAVAILABLE" "the saved values could not be prepared; nothing was typed"; } | jq -c --argjson pre "$pre" '$pre + .'
 }
 
 # A host and the site a value is for: the same host, or one under it.
@@ -10068,7 +10096,14 @@ _act_saved_escalate() {  # <act argv...>
     fi
     local start; start="$(_act_start_host "$url" "$steps")" \
       || die "$E_USAGE" "an act that types a saved login names the page it starts on (act <url> …), so the box knows which site the login is for"
-    json="$(_act_saved_values "$steps" "$start" "$seat")" || exit $?
+    # DIVE-10699: a saved document leaves root only for a run the owner said yes
+    # to, checked HERE (a seat can pass any --approved to its own sudo).
+    local docs_ok=0
+    if [[ -n "${approved:-}" ]] && jq -e 'any(.[]; (.saved // "") | endswith(".doc"))' <<<"$steps" >/dev/null 2>&1 \
+       && _act_grant_ok "$approved" "$(_act_hash "$site" "$steps")"; then
+      docs_ok=1
+    fi
+    json="$(_act_saved_values "$steps" "$start" "$seat" "$docs_ok")" || exit $?
     if [[ $EUID -eq 0 ]]; then
       FIVEDIVE_BROWSER_SAVED_FD=3 env -u FIVEDIVE_BROWSER_SEAT runuser -u "$seat" -- "$0" act "$@" 3< <(printf '%s' "$json")
     else
@@ -10099,7 +10134,7 @@ _act_saved_read() {  # <steps>
 _act_saved_scrub() {  # <stage>  (values JSON on stdin)
   node -e '
 const fs = require("fs"), path = require("path");
-const vals = Object.values(JSON.parse(fs.readFileSync(0, "utf8"))).map((o) => (o && o.value) || "").filter((v) => v.length > 0);
+const vals = Object.values(JSON.parse(fs.readFileSync(0, "utf8"))).map((o) => (o && o.value) || "").filter((v) => v.length > 0 && v.length < 65536 && !v.startsWith("data:"));
 const forms = new Set();
 const html = (v) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/\x27/g, "&#39;");
 for (const v of vals) { forms.add(v); forms.add(JSON.stringify(v).slice(1, -1)); forms.add(html(v)); forms.add(encodeURIComponent(v)); }
@@ -10127,7 +10162,7 @@ _act_upload_stage() {  # <steps-file> <stage>
         '.[$i].file = {name:$n, mimeType:$m, b64:$b}' "$f" > "$f.new" && mv -f "$f.new" "$f" ) || return 1
     rm -f -- "$st/up.b64"
   done
-  _audit_row "$_SITE_DIR" "act-upload" "$(jq -c '[.[] | select(.op=="upload") | (.path // (if .sign then "the owner'"'"'s saved signature" else null end))]' "$f" | cut -c1-300)" 2>/dev/null || true
+  _audit_row "$_SITE_DIR" "act-upload" "$(jq -c '[.[] | select(.op=="upload") | (.path // (if .document then "the owner'"'"'s saved document " + .document elif .sign then "the owner'"'"'s saved signature" else null end))]' "$f" | cut -c1-300)" 2>/dev/null || true
   return 0
 }
 
@@ -10323,9 +10358,19 @@ cmd_act() {
   # process's command line, and a saved value must never be. 0600, in the
   # seat's own 0700 stage, gone with it.
   local steps_file="$stage/steps.json"
+  # DIVE-10699: a saved document arrives as a data: URL, named after its Vault
+  # name; `document` on the step makes it ask the owner (kind document). Before
+  # the owner's yes root sends only an empty stand-in, so the file itself never
+  # leaves root for an ask (_act_saved_values).
   ( umask 077; if [[ -n "$saved_json" ]]; then
       jq -c --slurpfile v <(printf '%s' "$saved_json") \
-        'map(if has("saved") and .op == "upload" then
+        'map(if has("saved") and .op == "upload" and (.saved | endswith(".doc")) then
+               $v[0][.saved].value as $u | ($u | index(",")) as $c
+               | ($u[5:$c] | rtrimstr(";base64")) as $m
+               | (.file = {name: ((.saved | rtrimstr(".doc")) + "." + ({"application/pdf":"pdf","image/jpeg":"jpg","image/png":"png","image/heic":"heic"}[$m] // "bin")),
+                           mimeType: $m, b64: $u[($c + 1):]})
+               | (.document = (.saved | rtrimstr(".doc"))) | del(.sign) | del(.saved)
+             elif has("saved") and .op == "upload" then
                (.file = {name: "signature.png", mimeType: "image/png", b64: $v[0][.saved].value}) | (.sign = true) | del(.saved)
              elif has("saved") then (.value = $v[0][.saved].value) | (.host = ($v[0][.saved].host // "")) | del(.saved) else . end)' <<<"$steps"
     else printf '%s' "$steps"; fi > "$steps_file" ) || die "$E_UNAVAILABLE" "cannot stage the act's steps"
@@ -11955,6 +12000,135 @@ _sign_pdf_ask() {  # <stage> <in> <name> <party> <title> <hash> <spec> <placemen
       '{verdict:"needs_owner", approval:$id, class:"sign", payload:$pl, page:$page}
        + (if $shot != "" then {screenshot:$shot} else {} end) + (if $again != "" then {asked_before:true} else {} end)'
   fi
+}
+
+# ---- doc-read: read a document the owner saved (DIVE-10699) ----------------
+# lodar 2026-12-15: «can we also add documents to vault? like company papers / ids
+# / contracts?». A document is a Vault item (`5dive secret link --save=<name>
+# --document`, phone -> box only, encrypted at rest). Two uses, asked apart so the
+# owner knows which: an upload step ("saved":"<name>.doc", the file handed to a
+# site as it is, no AI read) and this verb, which puts what it says in front of
+# the AI. Both ask EVERY time (kind document): no policy, no preset lets it
+# through, because a page or a message can talk an agent into wanting one.
+#
+#   5dive browser doc-read <name> --why="<what you need from it>" [--approved=<id>]
+#
+# 1. THE SEAT asks: the document's name and the reason, through the browser's own
+#    ask (Approve button, seat-cannot-approve, 30 minutes). Exit 73.
+# 2. ON THE YES the agent re-runs it with --approved=<id>; the yes is bound to the
+#    name and the reason.
+# 3. ROOT reads it from the Vault (`secret _reveal <name>.doc`, which checks the
+#    file's sha256 and logs the use), checks the grant itself, and hands the file
+#    to the seat in a 0700 directory of the seat's own. A PDF's text is printed and
+#    the copy deleted at once; a photo is left there for the agent to look at and
+#    deleted by a timer after DOC_READ_KEEP_S. One yes, one read.
+DOC_READ_SITE="this server"
+DOC_READ_KEEP_S="${FIVEDIVE_BROWSER_DOC_READ_KEEP_S:-900}"
+cmd_doc_read() {
+  local name="" why="" approved="" json=0 a
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1
+  local usage_line="usage: 5dive browser doc-read <name> --why=\"<what you need from it>\" [--approved=<id>]"
+  for a in "$@"; do
+    case "$a" in
+      --why=*) why="${a#*=}" ;;
+      --approved=*) approved="${a#*=}" ;;
+      --json) json=1 ;;
+      -h|--help) printf '%s\n\n  Reads a document the owner saved in their Vault (sudo 5dive secret saved ls\n  lists them as "(document)"): a PDF'"'"'s text, or a photo to look at. Every read\n  asks the owner first (exit 73), naming the document and your reason; on their\n  yes, re-run with --approved=<id>. To give the file to a site instead, use an act\n  upload step with "saved":"<name>.doc" (that asks too).\n' "$usage_line"; return 0 ;;
+      -*) die "$E_USAGE" "unknown flag $a — $usage_line" ;;
+      *) [[ -z "$name" ]] && name="$a" || die "$E_USAGE" "one document at a time: unexpected '$a'" ;;
+    esac
+  done
+  [[ "$name" =~ $SAVED_NAME_RE ]] || die "$E_USAGE" "name the saved document (lowercase, as sudo 5dive secret saved ls lists it) — $usage_line"
+  why="$(_sign_pdf_text "$why" 200)"
+  [[ -n "$why" ]] || die "$E_USAGE" "say why you need it, in a few words the owner will read: --why=\"the company number for the bank form\""
+  command -v jq >/dev/null 2>&1 || die "$E_UNAVAILABLE" "jq is required"
+  local seat
+  if [[ $EUID -eq 0 ]]; then
+    seat="${SUDO_USER:-}"
+    [[ -n "$seat" && "$seat" != root ]] || die "$E_USAGE" "doc-read reads for an agent: run it as that agent, not as root"
+  else
+    seat="$(id -un)"
+  fi
+  local spec hash; spec=$(jq -nc --arg n "$name" --arg w "$why" '{read:$n, why:$w}')
+  hash="$(_act_hash "$DOC_READ_SITE" "[$spec]")"
+  if [[ -n "$approved" ]]; then
+    local grc=0; _act_grant_ok "$approved" "$hash" || grc=$?
+    case "$grc" in
+      0) ;;
+      2) die "$E_NEEDS_OWNER" "approval $approved was given for another document or reason. Ask again (run it without --approved)." ;;
+      3) die "$E_NEEDS_OWNER" "approval $approved has expired (a yes lasts $((APPROVAL_TTL/60)) minutes). Ask again: run it without --approved." ;;
+      *) die "$E_NEEDS_OWNER" "approval $approved has not been given. The owner answers with the Approve button they were sent." ;;
+    esac
+  elif [[ $EUID -eq 0 ]]; then
+    die "$E_NEEDS_OWNER" "no approval for this document. Run doc-read as the agent (without sudo): it asks the owner, then re-run it with --approved=<id>."
+  else
+    local st; st="$(umask 077; mktemp -d "${TMPDIR:-/tmp}/5dive-doc.XXXXXXXX")" || die "$E_UNAVAILABLE" "no temp space"
+    printf '5dive-needs-owner: %s\n' "$(jq -nc --arg n "$name" --arg w "$why" \
+      '{cls:"document", label:("read the saved document " + $n), step:1, payload:{document:$n, text:("read it: " + $w)}}')" > "$st/exec.err"
+    _owner_ask "$DOC_READ_SITE" "$hash" "[$spec]" "$st/exec.err" "" "" null "doc-read" "--approved" "$name"
+    rm -rf -- "$st"
+    if (( json )); then
+      jq -nc --arg id "$_ASK_ID" --argjson pl "$_ASK_PAYLOAD" --arg again "$_ASK_REUSED" \
+        '{verdict:"needs_owner", approval:$id, class:"document", payload:$pl} + (if $again != "" then {asked_before:true} else {} end)'
+    fi
+    exit "$E_NEEDS_OWNER"
+  fi
+  # ROOT'S HALF: the seat goes through its own sudo, as sign-pdf does.
+  if [[ $EUID -ne 0 ]] && (( ! SAVED_ROOT_SEAM )); then
+    local -a argv=("$name" "--why=$why" "--approved=$approved"); (( json )) && argv+=("--json")
+    if [[ "${SAVED_SUDO[0]}" == sudo ]]; then
+      sudo -n -l "${SAVED_SUDO[@]:2}" doc-read >/dev/null 2>&1 \
+        || die "$E_PERM" "this agent cannot read the owner's documents: that takes root, and this seat has no sudo for it. Ask the owner to make it an admin agent."
+    fi
+    exec "${SAVED_SUDO[@]}" doc-read "${argv[@]}"
+  fi
+  local raw; raw="$(_saved_reveal "$seat" vault "$name.doc")" || exit $?
+  # The seat's own 0700 directory, made and written AS THE SEAT: root opens no path for it.
+  local dir mime ext
+  mime=$(jq -r --arg r "$name.doc" '.[$r] // "" | capture("^data:(?<m>[a-z]+/[a-z0-9.+-]+);base64,") .m' <<<"$raw" 2>/dev/null) || mime=""
+  case "$mime" in application/pdf) ext=pdf ;; image/jpeg) ext=jpg ;; image/png) ext=png ;; image/heic) ext=heic ;; *) raw=""; die "$E_UNAVAILABLE" "the Vault answered $name with something that is not a saved document; nothing was read" ;; esac
+  _as_seat() { if [[ $EUID -eq 0 ]]; then runuser -u "$seat" -- "$@"; else "$@"; fi; }
+  dir="$(_as_seat sh -c 'umask 077; mktemp -d "${TMPDIR:-/tmp}/5dive-doc-read.XXXXXXXX"')" && [[ -d "$dir" ]] \
+    || { raw=""; die "$E_UNAVAILABLE" "no temp space for $seat"; }
+  jq -r --arg r "$name.doc" '.[$r] | sub("^data:[^,]*,"; "")' <<<"$raw" | base64 -d 2>/dev/null \
+    | _as_seat sh -c 'umask 077; cat > "$1"' _ "$dir/$name.$ext" || { raw=""; _as_seat rm -rf -- "$dir"; die "$E_UNAVAILABLE" "the document could not be handed to $seat"; }
+  raw=""
+  # ONE YES, ONE READ.
+  local ad; ad="$(_approval_dir)" || ad=""
+  [[ -n "$ad" ]] && rm -f -- "${ad:?}/${approved:?}.granted" "${ad:?}/${approved:?}.json" 2>/dev/null
+  if [[ "$ext" == pdf ]]; then
+    local text="" rc=0
+    if _have pdftotext; then text="$(_as_seat pdftotext -layout -q "$dir/$name.pdf" - 2>/dev/null)" || rc=$?; else rc=127; fi
+    if (( rc == 0 )) && [[ -n "${text//[[:space:]]/}" ]]; then
+      _as_seat rm -rf -- "$dir"
+      if (( json )); then jq -nc --arg n "$name" --arg t "$text" '{verdict:"read", document:$n, kind:"pdf", text:$t}'
+      else printf '%s — the text of the owner'"'"'s saved document (their yes, now spent):\n\n%s\n' "$name" "$text"; fi
+      return 0
+    fi
+    # A scan has no text layer (or this box has no pdftotext): its pages as pictures.
+    if _have pdftoppm; then _as_seat pdftoppm -png -r 110 -l 5 "$dir/$name.pdf" "$dir/page" >/dev/null 2>&1 || true; fi
+    _as_seat rm -f -- "$dir/$name.pdf"
+  fi
+  _doc_read_reap "$dir"
+  local files; files="$(_as_seat find "$dir" -maxdepth 1 -type f -printf '%p\n' | sort)"
+  [[ -n "$files" ]] || { _as_seat rm -rf -- "$dir"; die "$E_UNAVAILABLE" "$name is a PDF with no text, and this box cannot turn its pages into pictures (no pdftoppm, from poppler-utils)"; }
+  if (( json )); then
+    jq -nc --arg n "$name" --arg f "$files" --argjson k "$DOC_READ_KEEP_S" '{verdict:"read", document:$n, kind:"image", files:($f | split("\n") | map(select(. != ""))), deleted_after_s:$k}'
+  else
+    printf '%s — the owner'"'"'s saved document, as picture(s) to look at (their yes, now spent):\n%s\nThese copies are deleted in %s minutes; delete them yourself when done (rm -rf %s). Never copy them elsewhere.\n' \
+      "$name" "$files" "$((DOC_READ_KEEP_S / 60))" "$dir"
+  fi
+}
+# The copy goes after DOC_READ_KEEP_S: a transient timer when systemd can run one,
+# else a detached sleep. Either is best-effort; the agent is also told to delete it.
+_doc_read_reap() {  # <dir>
+  local d="$1"
+  [[ "$d" == "${TMPDIR:-/tmp}"/5dive-doc-read.* ]] || return 0
+  if [[ $EUID -eq 0 ]] && command -v systemd-run >/dev/null 2>&1 \
+     && systemd-run --quiet --collect --on-active="${DOC_READ_KEEP_S}s" /bin/rm -rf -- "$d" >/dev/null 2>&1; then
+    return 0
+  fi
+  ( setsid sh -c 'sleep "$1"; rm -rf -- "$2"' _ "$DOC_READ_KEEP_S" "$d" </dev/null >/dev/null 2>&1 & ) || true
 }
 
 cmd_approve() {
@@ -15498,7 +15672,12 @@ if [[ $EUID -eq 0 && -n "${SUDO_USER:-}" && "${SUDO_USER}" != root ]]; then
     # `login-link` (DIVE-6219) installs box-wide services and writes /etc.
     # `claude enable|disable` (DIVE-6345) is the same policy file as adblock.
     # `asks` (DIVE-7078) reads root's request codes for the owner at a login shell.
-    asks|setup|adblock|config|approve|approvals|adapters|_connect|_serve-offered|_join-offered|claude-box|act-saved|totp|login-link|-h|--help|help|"") ;;
+    # DIVE-10699: `sign-pdf` and `doc-read` read the Vault as root on an approved
+    # run, then act as the seat themselves (runuser). Dropped here, the seat's
+    # approved run re-ran itself through sudo and was dropped again, so an
+    # approved signature never reached root on a real box (the harness's root
+    # seam never takes this road).
+    asks|setup|adblock|config|approve|approvals|adapters|_connect|_serve-offered|_join-offered|claude-box|act-saved|totp|login-link|sign-pdf|doc-read|-h|--help|help|"") ;;
     *)
       # DIVE-4813: usually the caller, and for a brokered `serve` the owner.
       _drop="$(_root_drop_target "${SUDO_USER}" "$@")"
@@ -16785,6 +16964,7 @@ case "${1:-}" in
   tools|tool) shift; cmd_tools "$@" ;;
   approve) shift; cmd_approve "$@" ;;
   sign-pdf) shift; cmd_sign_pdf "$@" ;;
+  doc-read) shift; cmd_doc_read "$@" ;;
   approvals) shift; cmd_approvals "$@" ;;
   gate|gates) shift; cmd_gate "$@" ;;
   # Not in usage: the session daemon re-enters here as the profile's owner.

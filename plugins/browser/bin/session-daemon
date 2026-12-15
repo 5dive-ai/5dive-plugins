@@ -1462,6 +1462,11 @@ async function planRequest(ctx, req, send, end) {
       if ((s.op === 'fill' || s.op === 'type') && typeof s.host === 'string' && s.host) out.host = s.host;
       // DIVE-7237: an act's upload carries the file's bytes, read by the calling seat.
       if (s.op === 'upload' && s.file && typeof s.file === 'object' && typeof s.file.b64 === 'string') out.file = s.file;
+      // DIVE-10699: the marks bin/browser puts on an upload of the owner's saved
+      // signature (sign) or document (document) ride on, so the owner's check
+      // (lib/aria.cjs stepRisk) sees them: dropped here, neither upload ever asked.
+      if (s.op === 'upload' && s.sign === true) out.sign = true;
+      if (s.op === 'upload' && typeof s.document === 'string' && s.document) out.document = s.document;
       for (const field of spec) {
         if (typeof s[field] !== 'string' || !s[field]) {
           const e = new Error(`step ${i + 1} (${s.op}) is missing '${field}'`); e.nothingRan = true; throw e;

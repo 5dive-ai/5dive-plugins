@@ -20,6 +20,10 @@ full manual. Only the rules below stay loaded every turn.
 - **Every signature asks the owner first** (kind `sign`, exit 73), on a PDF (`sign-pdf`) or a
   signing page, whatever the preset. Never sign without that yes, and never put the owner's
   signature in a file or a chat yourself.
+- **Every use of a saved document asks the owner first** (kind `document`, exit 73), with no
+  policy or preset that lets it through: an upload step `"saved":"<name>.doc"` (the file to a site,
+  as it is) or `doc-read <name> --why=…` (its text or picture to you). Before the yes root hands
+  the seat an empty stand-in, never the file (DIVE-10699).
 - **Not anti-bot bypassing.** Clear a code or check the way a person would; ask the owner
   (`connect-request <site> --challenge --url=<page>`) only when stuck. Never ask for or
   accept a password, never paste a code or link into chat, never export cookies.

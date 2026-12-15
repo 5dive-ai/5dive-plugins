@@ -1176,6 +1176,14 @@ function cleanPayload(p) {
 }
 
 async function stepRisk(page, step, sel) {
+  // DIVE-10699: an upload of a document the owner saved (bin/browser sets
+  // `document` on it, from the root hop, whatever the agent wrote) asks EVERY
+  // time: kind document is in no policy and no preset, so it is never allowed.
+  if (step && step.op === 'upload' && typeof step.document === 'string' && step.document) {
+    let payload = {};
+    try { payload = await page.evaluate(_payloadIn, { sel: null, op: 'upload', cls: 'document', payloadOf: true }); } catch (e) { payload = {}; }
+    return { cls: 'document', label: `upload your saved document ${cleanText(step.document)}`, payload: { ...cleanPayload(payload), document: cleanText(step.document) } };
+  }
   // DIVE-10570: an upload of the owner's saved signature (bin/browser sets `sign`
   // on it, from the root hop, whatever the agent wrote) IS signing, whatever the
   // control is called: it asks unless the owner set sign=allow.
