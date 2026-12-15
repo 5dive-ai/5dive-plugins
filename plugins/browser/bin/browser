@@ -15654,6 +15654,12 @@ cmd_login_ask() {
 # profile's owner itself to write the seed. Every other `totp` verb is the seat's.
 # DIVE-5389: `_serve-offered` re-derives the caller from SUDO_UID and drops to the
 # OWNER itself, so the drop here would hand it to the wrong seat.
+# DIVE-10699: `sign-pdf` and `doc-read` read the Vault as root on an approved
+# run, then act as the seat themselves (runuser). Dropped here, the seat's
+# approved run re-ran itself through sudo and was dropped again, so an approved
+# signature never reached root on a real box (the harness's root seam never
+# takes this road). Kept above the guard so the case line stays within the
+# browser harness's 20-line window (T2c7/T2c8).
 if [[ $EUID -eq 0 && -n "${SUDO_USER:-}" && "${SUDO_USER}" != root ]]; then
   _v1="${1:-}"; [[ "$_v1" == adapters && "${2:-}" == drift ]] && _v1=adapters-drift
   [[ "$_v1" == totp && "${2:-}" != import ]] && _v1=totp-seat
@@ -15672,11 +15678,6 @@ if [[ $EUID -eq 0 && -n "${SUDO_USER:-}" && "${SUDO_USER}" != root ]]; then
     # `login-link` (DIVE-6219) installs box-wide services and writes /etc.
     # `claude enable|disable` (DIVE-6345) is the same policy file as adblock.
     # `asks` (DIVE-7078) reads root's request codes for the owner at a login shell.
-    # DIVE-10699: `sign-pdf` and `doc-read` read the Vault as root on an approved
-    # run, then act as the seat themselves (runuser). Dropped here, the seat's
-    # approved run re-ran itself through sudo and was dropped again, so an
-    # approved signature never reached root on a real box (the harness's root
-    # seam never takes this road).
     asks|setup|adblock|config|approve|approvals|adapters|_connect|_serve-offered|_join-offered|claude-box|act-saved|totp|login-link|sign-pdf|doc-read|-h|--help|help|"") ;;
     *)
       # DIVE-4813: usually the caller, and for a brokered `serve` the owner.
