@@ -12087,31 +12087,35 @@ cmd_doc_read() {
   local dir mime ext
   mime=$(jq -r --arg r "$name.doc" '.[$r] // "" | capture("^data:(?<m>[a-z]+/[a-z0-9.+-]+);base64,") .m' <<<"$raw" 2>/dev/null) || mime=""
   case "$mime" in application/pdf) ext=pdf ;; image/jpeg) ext=jpg ;; image/png) ext=png ;; image/heic) ext=heic ;; *) raw=""; die "$E_UNAVAILABLE" "the Vault answered $name with something that is not a saved document; nothing was read" ;; esac
-  _as_seat() { if [[ $EUID -eq 0 ]]; then runuser -u "$seat" -- "$@"; else "$@"; fi; }
-  dir="$(_as_seat sh -c 'umask 077; mktemp -d "${TMPDIR:-/tmp}/5dive-doc-read.XXXXXXXX"')" && [[ -d "$dir" ]] \
+  # NOT under $TMPDIR: that is this call's own per-launch dir (DIVE-5190), deleted
+  # when the call exits, so a photo put there was gone before the agent could look;
+  # as root it is also root's 0700 dir, which the seat cannot write into.
+  local base; base="$(_doc_read_base)"
+  _doc_as_seat() { if [[ $EUID -eq 0 ]]; then runuser -u "$seat" -- "$@"; else "$@"; fi; }
+  dir="$(_doc_as_seat sh -c 'umask 077; mktemp -d "$1/5dive-doc-read.XXXXXXXX"' _ "$base")" && [[ -d "$dir" ]] \
     || { raw=""; die "$E_UNAVAILABLE" "no temp space for $seat"; }
   jq -r --arg r "$name.doc" '.[$r] | sub("^data:[^,]*,"; "")' <<<"$raw" | base64 -d 2>/dev/null \
-    | _as_seat sh -c 'umask 077; cat > "$1"' _ "$dir/$name.$ext" || { raw=""; _as_seat rm -rf -- "$dir"; die "$E_UNAVAILABLE" "the document could not be handed to $seat"; }
+    | _doc_as_seat sh -c 'umask 077; cat > "$1"' _ "$dir/$name.$ext" || { raw=""; _doc_as_seat rm -rf -- "$dir"; die "$E_UNAVAILABLE" "the document could not be handed to $seat"; }
   raw=""
   # ONE YES, ONE READ.
   local ad; ad="$(_approval_dir)" || ad=""
   [[ -n "$ad" ]] && rm -f -- "${ad:?}/${approved:?}.granted" "${ad:?}/${approved:?}.json" 2>/dev/null
   if [[ "$ext" == pdf ]]; then
     local text="" rc=0
-    if _have pdftotext; then text="$(_as_seat pdftotext -layout -q "$dir/$name.pdf" - 2>/dev/null)" || rc=$?; else rc=127; fi
+    if _have pdftotext; then text="$(_doc_as_seat pdftotext -layout -q "$dir/$name.pdf" - 2>/dev/null)" || rc=$?; else rc=127; fi
     if (( rc == 0 )) && [[ -n "${text//[[:space:]]/}" ]]; then
-      _as_seat rm -rf -- "$dir"
+      _doc_as_seat rm -rf -- "$dir"
       if (( json )); then jq -nc --arg n "$name" --arg t "$text" '{verdict:"read", document:$n, kind:"pdf", text:$t}'
       else printf '%s — the text of the owner'"'"'s saved document (their yes, now spent):\n\n%s\n' "$name" "$text"; fi
       return 0
     fi
     # A scan has no text layer (or this box has no pdftotext): its pages as pictures.
-    if _have pdftoppm; then _as_seat pdftoppm -png -r 110 -l 5 "$dir/$name.pdf" "$dir/page" >/dev/null 2>&1 || true; fi
-    _as_seat rm -f -- "$dir/$name.pdf"
+    if _have pdftoppm; then _doc_as_seat pdftoppm -png -r 110 -l 5 "$dir/$name.pdf" "$dir/page" >/dev/null 2>&1 || true; fi
+    _doc_as_seat rm -f -- "$dir/$name.pdf"
   fi
-  _doc_read_reap "$dir"
-  local files; files="$(_as_seat find "$dir" -maxdepth 1 -type f -printf '%p\n' | sort)"
-  [[ -n "$files" ]] || { _as_seat rm -rf -- "$dir"; die "$E_UNAVAILABLE" "$name is a PDF with no text, and this box cannot turn its pages into pictures (no pdftoppm, from poppler-utils)"; }
+  _doc_read_reap "$dir" "$base"
+  local files; files="$(_doc_as_seat find "$dir" -maxdepth 1 -type f -printf '%p\n' | sort)"
+  [[ -n "$files" ]] || { _doc_as_seat rm -rf -- "$dir"; die "$E_UNAVAILABLE" "$name is a PDF with no text, and this box cannot turn its pages into pictures (no pdftoppm, from poppler-utils)"; }
   if (( json )); then
     jq -nc --arg n "$name" --arg f "$files" --argjson k "$DOC_READ_KEEP_S" '{verdict:"read", document:$n, kind:"image", files:($f | split("\n") | map(select(. != ""))), deleted_after_s:$k}'
   else
@@ -12119,11 +12123,18 @@ cmd_doc_read() {
       "$name" "$files" "$((DOC_READ_KEEP_S / 60))" "$dir"
   fi
 }
+# Where the seat's copy goes: the TMPDIR this process was STARTED with (the
+# seat's own), never the per-launch one _tmp_claim exported, which the EXIT trap
+# removes. Root's inherited TMPDIR is root's, not the seat's: root uses /tmp.
+_doc_read_base() {
+  if [[ $EUID -ne 0 && -n "${_TMP_INHERITED:-}" && -d "$_TMP_INHERITED" ]]; then printf '%s\n' "$_TMP_INHERITED"
+  else printf '/tmp\n'; fi
+}
 # The copy goes after DOC_READ_KEEP_S: a transient timer when systemd can run one,
 # else a detached sleep. Either is best-effort; the agent is also told to delete it.
-_doc_read_reap() {  # <dir>
+_doc_read_reap() {  # <dir> <base>
   local d="$1"
-  [[ "$d" == "${TMPDIR:-/tmp}"/5dive-doc-read.* ]] || return 0
+  [[ -n "${2:-}" && "$d" == "$2"/5dive-doc-read.* ]] || return 0
   if [[ $EUID -eq 0 ]] && command -v systemd-run >/dev/null 2>&1 \
      && systemd-run --quiet --collect --on-active="${DOC_READ_KEEP_S}s" /bin/rm -rf -- "$d" >/dev/null 2>&1; then
     return 0
