@@ -2,7 +2,7 @@
 
 ### Added — browser 1.117.0 mirror: documents in the Vault, used only after the owner's yes (DIVE-10699)
 
-- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10699-vault-docs (1.117.0), on top of the 1.116.0 mirror. lodar 12-15: «can we also add documents to vault? like company papers / ids / contracts?». A document saved on the box goes to a site as an upload step `"saved":"<name>.doc"`, or is read with `doc-read <name> --why=…`; both ask the owner every time (kind `document`, no policy allows it), and before the yes the seat gets only an empty stand-in. Also fixed: both step loops dropped `sign` from an upload, so a saved signature's upload never asked; and an approved `sign-pdf` looped through sudo on a real box. The parity job runs the new doc-read harness.
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10699-vault-docs (1.117.0), on top of the 1.116.0 mirror, and carrying 1.116.1 (DIVE-10708: a box that cannot show a browser sends no Connect button). lodar 12-15: «can we also add documents to vault? like company papers / ids / contracts?». A document saved on the box goes to a site as an upload step `"saved":"<name>.doc"`, or is read with `doc-read <name> --why=…`; both ask the owner every time (kind `document`, no policy allows it), and before the yes the seat gets only an empty stand-in. Also fixed: both step loops dropped `sign` from an upload, so a saved signature's upload never asked; and an approved `sign-pdf` looped through sudo on a real box. The parity job runs the new doc-read harness.
 
 ### Fixed — browser 1.116.0 mirror: after the owner logs in through an agent's Connect and taps Done, that agent uses the login (DIVE-10669)
 
