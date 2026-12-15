@@ -1,8 +1,8 @@
 ## Unreleased
 
-### Fixed — browser 1.116.1 mirror: a page behind a hidden cookie banner is waited for, not read as empty (DIVE-10704)
+### Fixed — browser 1.116.2 mirror: a page behind a hidden cookie banner is waited for, not read as empty (DIVE-10704)
 
-- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser#223 (branch dive-10704-hidden-banner-empty, a78a29a), on top of the 1.116.0 mirror. Box report 3593: a read that started the browser came back with no words and exit 0, because the page's only content was a cookie banner that was still hidden, and its hidden links counted as the page. Blank is now judged by what a person would see (hidden elements do not count, and the served browser asks the live page), so a page still drawing is waited for and one that stays blank is NOT READY (exit 76).
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser#223 (branch dive-10704-hidden-banner-empty, 91a11a9), on top of the 1.116.0 mirror. It also carries browser 1.116.1 (DIVE-10708, 5dive-browser#224): a box that cannot show a browser viewer refuses `connect-request` with exit 69 instead of sending the owner a Connect button that fails. Box report 3593: a read that started the browser came back with no words and exit 0, because the page's only content was a cookie banner that was still hidden, and its hidden links counted as the page. Blank is now judged by what a person would see (hidden elements do not count, and the served browser asks the live page), so a page still drawing is waited for and one that stays blank is NOT READY (exit 76).
 
 ### Fixed — browser 1.116.0 mirror: after the owner logs in through an agent's Connect and taps Done, that agent uses the login (DIVE-10669)
 

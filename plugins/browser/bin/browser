@@ -12979,6 +12979,8 @@ CONNECT_PROFILE_D=/etc/profile.d/5dive-browser-asks.sh
 CONNECT_SHELL_OK=0           # set only in-process by `asks`, never from the environment
 CONNECT_SHELL_SEAM=0         # `asks open|done` unprivileged, on the harness's own files
 CONNECT_VIEW_TTL=$VIEWER_TTL_DEFAULT
+# DIVE-10708: what the owner's tap needs on THIS box to show them a browser.
+CONNECT_VIEWER_NEEDS="Xvfb x11vnc websockify"
 CONNECT_REASON_MAX=200
 CONNECT_URL_MAX=1000
 CONNECT_CONNECTORS_DIR=/etc/5dive/connectors
@@ -13022,6 +13024,10 @@ if [[ $EUID -ne 0 ]]; then
   CONNECT_HTTPS_CADDYFILE="${FIVEDIVE_SECRET_HTTPS_CADDYFILE:-$CONNECT_HTTPS_CADDYFILE}"
   [[ -n "${FIVEDIVE_BROWSER_APP_FG:-}" ]] && CONNECT_APP_FG=1
   [[ -n "${FIVEDIVE_BROWSER_CONNECT_DIR:-}" ]] && CONNECT_SHELL_SEAM=1
+  # DIVE-10708: a harness that fakes the relay's browser fakes its viewer too, so
+  # the runner's own packages are not what a tap would use; it names its own list.
+  [[ -n "${FIVEDIVE_BROWSER_CONNECT_SELF:-}" ]] && CONNECT_VIEWER_NEEDS=""
+  CONNECT_VIEWER_NEEDS="${FIVEDIVE_BROWSER_VIEWER_NEEDS-$CONNECT_VIEWER_NEEDS}"
   CONNECT_PROFILE_D="${FIVEDIVE_BROWSER_PROFILE_D:-$CONNECT_PROFILE_D}"
   [[ "${FIVEDIVE_BROWSER_CONNECT_LOOK_S:-}" =~ ^[0-9]+$ ]] \
     && CONNECT_LOOK_TIMEOUT="$FIVEDIVE_BROWSER_CONNECT_LOOK_S" CONNECT_DONE_LOOK_TIMEOUT="$FIVEDIVE_BROWSER_CONNECT_LOOK_S"
@@ -13915,6 +13921,17 @@ _connect_request() {  # <caller> <site> <reason> [challenge <url> | handoff | sa
       || die "$E_UNAVAILABLE" "this seat's Telegram bridge ($CONNECT_TG_TYPE) cannot relay a Connect tap yet. Ask the owner to use Connected sites in the 5dive dashboard."
     [[ -n "$CONNECT_TG_OWNERS" ]] \
       || die "$E_UNAVAILABLE" "seat '$caller' has no paired owner on Telegram yet, so there is nobody to ask."
+  fi
+
+  # DIVE-10708: a box that cannot show a browser must not send the button. main
+  # asked from poke-two (no x11vnc, no websockify): connect-request said "asked
+  # the owner", and lodar's tap was the first thing to fail. Refuse here, before a
+  # code is minted, and say where the ask can come from instead.
+  if (( ! shell )); then
+    local need gap=()
+    for need in $CONNECT_VIEWER_NEEDS; do _have "$need" || gap+=("$need"); done
+    (( ${#gap[@]} == 0 )) \
+      || die "$E_UNAVAILABLE" "nothing was sent: this box cannot show your owner a browser (missing $(printf '%s, ' "${gap[@]}" | sed 's/, $//')), so their tap would only open an error. Ask from the box whose browser holds the work, or install the browser once: sudo 5dive browser setup."
   fi
 
   # DIVE-6725: look at the page before anyone is asked. An error page is not
