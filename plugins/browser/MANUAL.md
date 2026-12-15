@@ -387,7 +387,12 @@ first** (kind `sign`, exit 73 with the page's screenshot), and so does a click o
 this box: `5dive browser sign-pdf <in.pdf> --with=<name> --out=<signed.pdf> [--page=<n>|last]
 [--at=<x>,<y>] --to="<other party>" --title="<document>"` asks the same way, with a picture of the
 page and a box where the signature goes; never sign without that yes, and never put the
-signature in a file or a chat yourself. The value is typed
+signature in a file or a chat yourself. A **document** the owner saved (company papers, an ID, a
+contract; `(document)` in `sudo 5dive secret saved ls`) goes to a site as an upload step
+`{"op":"upload","selector":"ref=…","saved":"<name>.doc"}`, and `5dive browser doc-read <name>
+--why="<what you need>"` gives you its text (a PDF) or a picture to look at (a photo, deleted after
+15 minutes). Both ask the owner **every** time (kind `document`, no policy lets it through); on
+their yes re-run with `--approved=<id>`. The value is typed
 
 into the page and never shown to you: not in the output, the page text or a picture. On a
 site in input mode (no DOM), click the field first, then `{"op":"type","saved":"github.password"}`

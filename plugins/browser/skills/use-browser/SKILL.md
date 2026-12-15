@@ -181,6 +181,11 @@ back on (`5dive browser gate` lists them), the verb stops (75) and says so: ask 
   (add `--page`/`--at=<x>,<y>` for the signature line); a signing page is an upload step with
   `"saved":"<name>.image"`. Both ask the owner first (exit 73); on their yes re-run with `--approved=<id>`.
   None saved: `sudo 5dive secret link --save=signature --signature` makes the owner's one-time page.
+- A document a form asks for (company certificate, an ID, a contract): if `sudo 5dive secret saved ls`
+  shows one ("(document)"), upload it with `{"op":"upload","selector":"ref=…","saved":"<name>.doc"}`,
+  or read what it says with `5dive browser doc-read <name> --why="<what you need from it>"`. Both ask
+  the owner first, every time (exit 73); on their yes re-run with `--approved=<id>`. Never keep or
+  pass on a copy. None saved: the owner adds it in the app (Vault › Add a document).
 
 - Two accounts on one site (`github.com_work`, `github.com_personal`): ask the owner which one,
   never guess, then name it: `5dive browser act github.com_work <url> …`.
