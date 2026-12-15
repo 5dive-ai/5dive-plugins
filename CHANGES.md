@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed — browser 1.116.1 mirror: a page behind a hidden cookie banner is waited for, not read as empty (DIVE-10704)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser#223 (branch dive-10704-hidden-banner-empty, a78a29a), on top of the 1.116.0 mirror. Box report 3593: a read that started the browser came back with no words and exit 0, because the page's only content was a cookie banner that was still hidden, and its hidden links counted as the page. Blank is now judged by what a person would see (hidden elements do not count, and the served browser asks the live page), so a page still drawing is waited for and one that stays blank is NOT READY (exit 76).
+
 ### Fixed — browser 1.116.0 mirror: after the owner logs in through an agent's Connect and taps Done, that agent uses the login (DIVE-10669)
 
 - `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10669-own-copy-done (1.116.0), on top of the 1.115.1 mirror. Box report 3552: an agent with its own old signed-out copy of a site kept reading "expired" after the owner logged in to the box login through its Connect, because its own copy hid that login. Done now removes the asking agent's own copy when it is seen signed out, so the agent uses the new login at once; a copy that may still be signed in is kept and the agent is told `5dive browser forget <site>`. `ls` and the "is logged out" refusal say the same.

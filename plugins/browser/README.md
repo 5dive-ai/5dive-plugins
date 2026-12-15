@@ -797,8 +797,10 @@ because its one re-read came before the toast.
   (DIVE-10483). A page still blank after the settle (no text, nothing to act on) is looked at
   again every `FIVEDIVE_BROWSER_READ_EMPTY_POLL_STEP_MS` (500) for up to
   `FIVEDIVE_BROWSER_READ_EMPTY_POLL_MS` (10000) before it counts as empty, so an app a browser
-  that just started is still drawing is waited for. A read that fails leaves no empty artifacts
-  directory behind.
+  that just started is still drawing is waited for. Blank means blank to a person: what CSS
+  hides (a cookie banner waiting for its script, a modal template) does not count, and the
+  served browser asks the live page what it shows (DIVE-10704). A read that fails leaves no
+  empty artifacts directory behind.
 - **`--expect` is re-read for a window.** After the last step, `act` reads the page again until
   `--expect` matches or `--expect-wait` ms pass (default 5000, `FIVEDIVE_BROWSER_EXPECT_WAIT_MS`),
   against the text a person sees, toasts and `aria-live` regions included, plus the title and the
