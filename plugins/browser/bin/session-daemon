@@ -69,6 +69,7 @@ const frontTab = require(path.join(__dirname, '..', 'lib', 'front-tab.cjs'));
 const scratchTabs = new WeakSet();
 const scratch = (p) => { try { if (p && typeof p === 'object') scratchTabs.add(p); } catch (e) { /* not a page */ } return p; };
 const cleanExit = require(path.join(__dirname, '..', 'lib', 'clean-exit.cjs'));
+const emptyPage = require(path.join(__dirname, '..', 'lib', 'empty-page.cjs'));   // DIVE-10704
 const sessionKeep = require(path.join(__dirname, '..', 'lib', 'session-keep.cjs'));
 // DIVE-8696: the version this daemon was started from, read once while its
 // install is still there, so a daemon outliving it can say which one it was.
@@ -277,17 +278,9 @@ const READ_EMPTY_POLL_STEP_MS = Math.max(50, Number(process.env.FIVEDIVE_BROWSER
 // agent gets one plain line.
 const plainError = (m) => String(m || '').replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').split('\n')[0].trim();
 const isTimeout = (e) => !!e && (e.name === 'TimeoutError' || /Timeout \d+ms exceeded/.test(String(e.message)));
-// bin/browser's _EMPTY_TEXT_JS and _empty_capture's tag count, on the html string.
-function emptyDocument(html) {
-  let s = String(html || '');
-  if (/<(a|button|input|select|textarea)[\s>]/i.test(s.replace(/<head[\s>][\s\S]*?<\/head\s*>/gi, ' '))) return false;
-  s = s.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<head[\s>][\s\S]*?<\/head\s*>/gi, ' ');
-  for (const tag of ['script', 'style', 'svg', 'noscript', 'template', 'title']) {
-    s = s.replace(new RegExp('<' + tag + '\\b[\\s\\S]*?</' + tag + '\\s*>', 'gi'), ' ');
-  }
-  s = s.replace(/<[^>]*>/g, ' ').replace(/&(nbsp|amp|lt|gt|quot|apos|#160|#xa0);/gi, ' ');
-  return !/[\p{L}\p{N}]/u.test(s);
-}
+// bin/browser's _empty_capture, on the html string: lib/empty-page.cjs, so the two
+// never disagree. Hidden elements do not count (DIVE-10704).
+const emptyDocument = (html) => emptyPage.emptyHtml(html);
 const within = (ms, p, what) => {
   let timer;
   return Promise.race([p, new Promise((_, no) => { timer = setTimeout(() => no(new Error(what)), ms); })])
@@ -1159,14 +1152,38 @@ async function downloadRequest(ctx, req, send, end) {
 // stay a backstop, not the exit. Both ways a read gets its page come through here:
 // iteration 1 looked again only in a tab of its own, and the read that hit report
 // 3016's case was handed the tab `serve` had just opened at that url (DIVE-10483).
-async function drawn(page, html, t0) {
+//
+// EMPTY IS WHAT A PERSON WOULD SEE (DIVE-10704). Box report 3593: the html string
+// held a cookie banner hidden by CSS (its links and a sentence) beside an empty
+// app root, so the string test called the page drawn, nothing looked again, and
+// the CLI exited 0 with word_count 0. Each look now asks the LIVE page first
+// (lib/empty-page.cjs seenInPage: no visible text, no visible control), and the
+// page is empty when that look OR the string test says so: the look can only add
+// an empty verdict, never take one away (a page drawn in a shadow root the html
+// does not hold stays NOT READY, as before). The look comes BEFORE the html is
+// taken, so a page that draws in between is never "drawn" with an empty html.
+// The verdict goes back on the page entry (`empty`) for bin/browser's
+// _ready_verdict, which cannot see CSS from a string.
+const EMPTY_LOOK_MS = 2000;
+async function lookEmpty(page) {
+  try {
+    const v = await within(EMPTY_LOOK_MS, page.evaluate(emptyPage.seenInPage, { drawnOf: true }), 'the look did not answer');
+    return typeof v === 'boolean' ? v : null;
+  } catch (e) { return null; }
+}
+async function drawn(page, t0) {
   const until = t0 + READ_PAGE_MS - 3000;
+  let look = await lookEmpty(page);
+  let html = await page.content();
+  let empty = look === true || emptyDocument(html);
   for (let n = Math.floor(READ_EMPTY_POLL_MS / READ_EMPTY_POLL_STEP_MS);
-    n > 0 && emptyDocument(html) && Date.now() + READ_EMPTY_POLL_STEP_MS <= until; n--) {
+    n > 0 && empty && Date.now() + READ_EMPTY_POLL_STEP_MS <= until; n--) {
     await page.waitForTimeout(READ_EMPTY_POLL_STEP_MS);
+    look = await lookEmpty(page);
     html = await page.content();
+    empty = look === true || emptyDocument(html);
   }
-  return html;
+  return { html, ...(look === null ? {} : { empty }) };
 }
 
 async function readRequest(ctx, req, send, end) {
@@ -1189,7 +1206,7 @@ async function readRequest(ctx, req, send, end) {
           // The tab already on the url is often the one `serve` just opened there
           // (box report 3016: the read that started the browser asked for the very
           // page it was opened at), so it is looked at again while empty, too.
-          return { url, ok: true, html: await drawn(shown, await shown.content(), t0), shown: true };
+          return { url, ok: true, ...(await drawn(shown, t0)), shown: true };
         }
         page = scratch(popup.mine(await ctx.newPage()));
         page.setDefaultTimeout(Number(process.env.FIVEDIVE_BROWSER_STEP_TIMEOUT || STEP_TIMEOUT));
@@ -1206,8 +1223,8 @@ async function readRequest(ctx, req, send, end) {
         }
         const inter = await aria.waitInterstitial(page, { timeoutMs: Math.min(READ_PAGE_MS / 2, 20000) });
         await aria.settleQuiet(page, settle, watch);
-        const html = await drawn(page, await page.content(), t0);
-        return { url, ok: true, html, ...(inter ? { interstitial: inter } : {}) };
+        const got = await drawn(page, t0);
+        return { url, ok: true, ...got, ...(inter ? { interstitial: inter } : {}) };
       })(), `the page did not finish loading within ${Math.round(READ_PAGE_MS / 1000)} s; nothing of it was read`);
     } catch (e) {
       return { url, ok: false, error: plainError(e.message) };
