@@ -12,13 +12,17 @@ via a `wait_for_message` tool rather than pushed.
 
 ## What you get
 
-Five MCP tools available to Antigravity:
+Seven MCP tools available to Antigravity:
 
 - `wait_for_message` — block until the user sends a DM/group message.
 - `reply` — send a new Telegram message (text, MarkdownV2, file attachments).
 - `edit_message` — patch a prior bot message in place (silent, no push).
 - `react` — emoji reaction on an inbound message.
 - `download_attachment` — fetch a file by `file_id` into the local inbox.
+- `recent_messages` — read back a chat's last messages after a restart (a
+  bounded local log, 200 per chat).
+- `access_request` — ask the owner, with Allow / No, to let someone write
+  to the agent or to stop them; only the owner's tap changes access.
 
 Plus bundled lifecycle hooks (silence watchdog, turn-complete ping, error
 relay) and a `notify-user` comms-playbook skill.
@@ -195,11 +199,11 @@ server:
 | `notify-stop.ts` | `Stop` | Stamps `turn-ended` (closes the working message), then a plain "finished but sent no answer" notice only when the turn left the latest message unanswered | `AGY_NOTIFY_DISABLED`, `AGY_NOTIFY_TEXT` |
 | `status-label.ts` | `PreToolUse` | Writes the step label (`status-label.json`) the working message shows; agy tool names are read as Claude's (`agy-tools.ts`), no argument is read | — |
 
-### /model picker (0.5.44, DIVE-10800)
+### /model picker (0.5.46, DIVE-10800)
 
 A bare `/model` answers with three buttons, lightest first: Hydrogen · light, Neon · strong, Carbon · top. A tap writes `gemini-4-<tier>` through `5dive agent config <name> set model=` and agy restarts (~2s). The buttons are checked against `agy models` for this sign-in: a tier it does not list shows as "🔒 … · needs a higher Google plan" and cannot be picked. `/model <id>` still takes any id that list carries.
 
-### Working message (0.5.44, DIVE-10800)
+### Working message (0.5.46, DIVE-10800)
 
 A turn that runs past 8 s gets ONE silent message, "⏳ Working on it · Running a command · 40s", edited every 10 s with the newest step and the elapsed time, and closed as "✅ Done in 1m 05s" when the turn ends (the Stop hook, agy waiting for the next message, or a newer message). Same as the Codex bridge (`progress.ts` is a byte copy of telegram-codex's). A turn that answers inside 8 s shows no extra message.
 | `notification-relay.ts` | `Notification` | Relays error-flavored notifications (rate limit, API error, crash) with a `⚠️ agy:` prefix | `AGY_NOTIFY_RELAY_ALL`, `AGY_NOTIFY_RELAY_DISABLED` |

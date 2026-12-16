@@ -76,7 +76,7 @@ These don't translate to agy's runtime, mentioned for completeness:
 
 ## Shipped
 
-- v0.5.44 (DIVE-10800) — one silent "⏳ Working on it · <step> · 40s" message
+- v0.5.46 (DIVE-10800) — one silent "⏳ Working on it · <step> · 40s" message
   per turn, edited in place and closed as "✅ Done in …" (`livestatus.ts` over a
   byte copy of telegram-codex's `progress.ts`); its step from a new PreToolUse
   `hooks/status-label.ts`, its end from a `turn-ended` stamp the Stop hook

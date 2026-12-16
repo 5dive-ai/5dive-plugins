@@ -63,6 +63,9 @@ const COPY_FILES = [
   'livestatus.ts', // DIVE-10800: the per-turn working message (over progress.ts)
   'progress.ts', // DIVE-10800: byte copy of telegram-codex/progress.ts — copied byte-exact
   'model-tiers.ts', // DIVE-10800: the /model tier picker's pure half — no tokens
+  'msglog.ts', // DIVE-10806: byte copy of telegram-codex/msglog.ts (recent_messages) — copied byte-exact
+  'accessreq.ts', // DIVE-10806: byte copy of telegram-codex/accessreq.ts (access_request's pure half) — copied byte-exact
+  'access-taps.ts', // DIVE-10806: access_request's I/O half — copied byte-exact
   'pair.ts',
   'package.json',
   'AGENTS.md',
@@ -213,6 +216,9 @@ function generate(slug: string, outDir: string): void {
     if (file === 'tna.ts' || file === 'banner.ts' || file === 'lifecycle.ts' || file === 'viewer-link.ts' || file === 'slot-handoff.ts') return text
     // DIVE-10800: copies of other plugins' files, kept byte-identical to them.
     if (file === 'progress.ts' || file === 'hooks/agy-tools.ts' || file === 'hooks/lib/status-label.ts') return text
+    // DIVE-10806: copies of telegram-codex's files, kept byte-identical to them,
+    // and their runtime-neutral I/O half.
+    if (file === 'msglog.ts' || file === 'accessreq.ts' || file === 'access-taps.ts') return text
     // Mechanical token subs + bare-cliBin sweep FIRST, so the text now reads as
     // the target runtime everywhere the knobs reach. Structural blocks run AFTER,
     // so their find-strings match the already-tokenized text and their replace

@@ -107,18 +107,14 @@ const GOLDEN_CODEX_COMMANDS = [
 ]
 const withoutExtras = (plugin: string, cmds: string[]) =>
   cmds.filter(c => !(FORK_EXTRA_COMMANDS[plugin] ?? []).includes(c))
-// DIVE-5504: codex ports the baseline's recent_messages (DIVE-1028), the
-// follow-up the note on GOLDEN_BASELINE_MCP_TOOLS names. grok/agy still lack it.
-// DIVE-9627: codex also ports access_request (DIVE-6930), the owner's Allow / No.
-const FORK_EXTRA_TOOLS: Record<string, string[]> = {
-  'telegram-codex': ['recent_messages', 'access_request'],
-}
+// DIVE-5504: codex ported the baseline's recent_messages (DIVE-1028).
+// DIVE-9627: codex also ported access_request (DIVE-6930), the owner's Allow / No.
+// DIVE-10806: grok (and agy, generated from it) port both, so they are in the
+// golden fork set below and no fork carries an extra tool.
+const FORK_EXTRA_TOOLS: Record<string, string[]> = {}
 const withoutExtraTools = (plugin: string, tools: string[]) =>
   tools.filter(t => !(FORK_EXTRA_TOOLS[plugin] ?? []).includes(t))
-const GOLDEN_FORK_MCP_TOOLS = ['wait_for_message', 'reply', 'edit_message', 'react', 'download_attachment']
-// DIVE-1028: recent_messages (rolling message-log recovery) is a baseline-only
-// addition — the wait_for_message forks have a different inbound path and are a
-// tracked follow-up port.
+const GOLDEN_FORK_MCP_TOOLS = ['wait_for_message', 'reply', 'edit_message', 'react', 'download_attachment', 'recent_messages', 'access_request']
 const GOLDEN_BASELINE_MCP_TOOLS = ['reply', 'react', 'download_attachment', 'edit_message', 'recent_messages', 'access_request', 'set_group']
 const GOLDEN_ACCESS_FIELDS = ['allowFrom', 'groups', 'pending', 'dmPolicy']
 // Baseline menu (non-hidden registry commands, in order) — drift here signals the forks
@@ -240,15 +236,14 @@ describe('fork vs Claude baseline delta', () => {
     expect(baselineMenuCommands()).toEqual(GOLDEN_BASELINE_MENU)
   })
 
-  test('baseline MCP tools = fork tools minus wait_for_message, plus baseline-only recent_messages (DIVE-1028), access_request (DIVE-6930) and set_group (DIVE-10354)', () => {
+  test('baseline MCP tools = fork tools minus wait_for_message, plus baseline-only set_group (DIVE-10354)', () => {
     expect(sorted(mcpTools(baseSrc))).toEqual(sorted(GOLDEN_BASELINE_MCP_TOOLS))
-    // Forks add wait_for_message; baseline adds recent_messages (DIVE-1028, the
-    // rolling message-log recovery tool) and access_request (DIVE-6930, the
-    // owner's tap lets someone write) and set_group (DIVE-10354, the owner's ask
-    // changes a group's photo/name/description; it rides the baseline's
-    // sender_role ledger, which the forks lack). The deltas are intentional and
-    // pinned here so any OTHER drift still fails the guard.
-    expect(sorted([...GOLDEN_FORK_MCP_TOOLS.filter(t => t !== 'wait_for_message'), 'recent_messages', 'access_request', 'set_group']))
+    // Forks add wait_for_message; baseline adds set_group (DIVE-10354, the
+    // owner's ask changes a group's photo/name/description; it rides the
+    // baseline's sender_role ledger, which the forks lack). recent_messages and
+    // access_request were baseline-only until every fork ported them (DIVE-10806).
+    // The deltas are intentional and pinned here so any OTHER drift still fails the guard.
+    expect(sorted([...GOLDEN_FORK_MCP_TOOLS.filter(t => t !== 'wait_for_message'), 'set_group']))
       .toEqual(sorted(GOLDEN_BASELINE_MCP_TOOLS))
   })
 
