@@ -14,19 +14,32 @@
 // same session. FULL_OWNER_ONLY_COMMANDS is the full profile's list; every
 // registry command is classified (owner-only or open), and every handler
 // that restarts, types into the pane or switches model/account is owner-only.
+//
+// Iteration 3 (quinn): /inbox's buttons and the gclear:/gclearall taps let a
+// guest answer the owner's gates, and other taps act on the queue (tdone:...),
+// the session's permission prompts (perm:) and its questions (q:). Every
+// prefix the callback router handles is now decided, the guard sits at the
+// router top, and typed "approve all" / the /inbox digest ask isOwner too.
 
 import { describe, test, expect } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   ownerOnlyRefusal,
-  ownerOnlyTapCommand,
+  ownerOnlyTap,
+  ownerOnlyTapRefusal,
+  questionTapRefusal,
+  ownerMayAct,
+  OWNER_ONLY_TAPS,
+  OWNER_ONLY_TAP_PREFIXES,
   OWNER_ONLY_COMMANDS,
   FULL_OWNER_ONLY_COMMANDS,
   OWNER_ONLY_TEXT,
 } from '../plugins/telegram/ownercmd'
 import { LITE_COMMANDS } from '../plugins/telegram/hooks/lib/lite'
 import { COMMAND_REGISTRY } from '../plugins/telegram/commands'
+import { GANS_RE, GRESEND_RE, TWAKE_RE } from '../plugins/telegram/taskcard'
+import { TNA_RE } from '../plugins/telegram/tna'
 
 const SERVER = readFileSync(join(import.meta.dir, '..', 'plugins', 'telegram', 'server.ts'), 'utf8')
 
@@ -71,25 +84,25 @@ describe('owner-only commands: owner + guest on one bot', () => {
     for (const c of OWNER_ONLY_COMMANDS) expect(LITE_COMMANDS as readonly string[]).toContain(c)
   })
 
-  test('the Clear now, Remember & clear and Restart buttons map to owner-only commands', () => {
-    expect(ownerOnlyTapCommand('ho:clear')).toBe('clear')
-    expect(ownerOnlyTapCommand('ho:now')).toBe('clear')
-    expect(ownerOnlyTapCommand('ho:restart')).toBe('restart')
-    expect(ownerOnlyTapCommand('ho:skip')).toBeUndefined()
-    expect(ownerOnlyTapCommand('constructor')).toBeUndefined()
-    expect(ownerOnlyRefusal(withRecord, GUEST, ownerOnlyTapCommand('ho:restart')!, 'en')).toBe(OWNER_ONLY_TEXT.en)
-    expect(ownerOnlyRefusal(withRecord, OWNER, ownerOnlyTapCommand('ho:now')!, 'en')).toBeNull()
+  test('the Clear now, Remember & clear and Restart buttons are owner-only', () => {
+    expect(ownerOnlyTap('ho:clear')).toBe('clear')
+    expect(ownerOnlyTap('ho:now')).toBe('clear')
+    expect(ownerOnlyTap('ho:restart')).toBe('restart')
+    expect(ownerOnlyTap('ho:skip')).toBeUndefined()
+    expect(ownerOnlyTap('constructor')).toBeUndefined()
+    expect(ownerOnlyTapRefusal(withRecord, GUEST, 'ho:restart', 'en')).toBe(OWNER_ONLY_TEXT.en)
+    expect(ownerOnlyTapRefusal(withRecord, OWNER, 'ho:now', 'en')).toBeNull()
   })
 })
 
 // Full profile: what each registry command does to the session decides it.
-const FULL_OPEN = ['start', 'help', 'status', 'context', 'usage', 'tasks', 'inbox', 'heartbeat', 'org']
+const FULL_OPEN = ['start', 'help', 'status', 'context', 'usage', 'tasks', 'heartbeat', 'org']
 
 describe('full profile: owner + guest on one bot', () => {
   const full = (access: typeof withRecord | typeof noRecord | typeof solo, who: string | undefined, cmd: string, lang: 'en' | 'ru' = 'en') =>
     ownerOnlyRefusal(access, who, cmd, lang, FULL_OWNER_ONLY_COMMANDS)
 
-  for (const cmd of ['update', 'resume', 'login', 'checkpoint', 'goal', 'model', 'effort', 'account', 'agents', 'team', 'task', 'digest', 'alerts', 'stop', 'clear', 'restart']) {
+  for (const cmd of ['update', 'resume', 'login', 'checkpoint', 'goal', 'model', 'effort', 'account', 'agents', 'team', 'task', 'digest', 'alerts', 'inbox', 'stop', 'clear', 'restart']) {
     test(`guest /${cmd} is refused; the owner's runs`, () => {
       expect(full(withRecord, GUEST, cmd)).toBe(OWNER_ONLY_TEXT.en)
       expect(full(withRecord, GUEST, cmd, 'ru')).toBe(OWNER_ONLY_TEXT.ru)
@@ -113,18 +126,91 @@ describe('full profile: owner + guest on one bot', () => {
     for (const c of FULL_OWNER_ONLY_COMMANDS) expect(COMMAND_REGISTRY.map(d => d.name)).toContain(c)
   })
 
-  test('picker taps are asked as their commands', () => {
-    expect(ownerOnlyTapCommand('model:opus')).toBe('model')
-    expect(ownerOnlyTapCommand('effort:high')).toBe('effort')
-    expect(ownerOnlyTapCommand('account:work')).toBe('account')
-    expect(ownerOnlyTapCommand('rot:toggle')).toBe('account')
-    expect(ownerOnlyTapCommand('lsw:work')).toBe('account')
-    expect(ownerOnlyTapCommand('la:x')).toBe('alerts')
-    expect(ownerOnlyTapCommand('nudge:on')).toBeUndefined()
-    expect(full(withRecord, GUEST, ownerOnlyTapCommand('model:opus')!)).toBe(OWNER_ONLY_TEXT.en)
-    expect(full(withRecord, OWNER, ownerOnlyTapCommand('lsw:work')!)).toBeNull()
+  test('picker taps act as their commands', () => {
+    expect(ownerOnlyTap('model:opus')).toBe('model')
+    expect(ownerOnlyTap('effort:high')).toBe('effort')
+    expect(ownerOnlyTap('account:work')).toBe('account')
+    expect(ownerOnlyTap('rot:toggle')).toBe('account')
+    expect(ownerOnlyTap('lsw:work')).toBe('account')
+    expect(ownerOnlyTap('la:x')).toBe('alerts')
+    expect(ownerOnlyTap('nudge:on')).toBeUndefined()
   })
 
+  })
+
+// Taps: what each callback_data does decides it (ownercmd.ts lists why).
+const OWNER_TAP_SAMPLES = [
+  'ho:clear', 'ho:now', 'ho:restart', 'model:opus', 'effort:high', 'account:work', 'account:noop',
+  'rot:toggle', 'lsw:work', 'la:x', 'login:arm:ab12', 'login:cancel:ab12', 'perm:allow:abcde', 'perm:deny:abcde',
+  'tna:12:approved', 'gans:12:0:abc123', 'gclear:12', 'gclearall', 'gresend:12',
+  'esc:12', 'donow:12', 'tdone:12', 'tcancel:12', 'tcancelc:12', 'tkeep:12', 'twake:12',
+]
+// Open: answered in their own chat (q:), reach the agent as the tapper's
+// message (yn:, opt:, an agent's own button), checked by their own handler
+// (acc:, knock, guard, bap:/bdn:), nonce-bound (veto:, cvote:, bconn:), or inert.
+const OPEN_TAP_SAMPLES = [
+  'q:1734-1:0', 'yn:yes', 'opt:1', 'nudge:on', 'cl:log', 'veto:abcdefgh:0123456789abcdef',
+  'cvote:seat:a:0123456789abcdef0123456789abcdef', 'bconn:' + '0'.repeat(48), 'ho:skip', 'pick_plan_b',
+]
+
+describe('taps: owner + guest on one bot', () => {
+  for (const data of OWNER_TAP_SAMPLES) {
+    test(`guest tap ${data} is refused; the owner's runs`, () => {
+      expect(ownerOnlyTapRefusal(withRecord, GUEST, data, 'en')).toBe(OWNER_ONLY_TEXT.en)
+      expect(ownerOnlyTapRefusal(withRecord, GUEST, data, 'ru')).toBe(OWNER_ONLY_TEXT.ru)
+      expect(ownerOnlyTapRefusal(noRecord, GUEST, data, 'en')).toBe(OWNER_ONLY_TEXT.en)
+      expect(ownerOnlyTapRefusal(withRecord, OWNER, data, 'en')).toBeNull()
+      expect(ownerOnlyTapRefusal(noRecord, OWNER, data, 'en')).toBeNull()
+      expect(ownerOnlyTapRefusal(solo, OWNER, data, 'en')).toBeNull()
+    })
+  }
+
+  test('the open taps stay open to a guest', () => {
+    for (const data of OPEN_TAP_SAMPLES) expect(`${data}:${ownerOnlyTapRefusal(withRecord, GUEST, data, 'en')}`).toBe(`${data}:null`)
+  })
+
+  test('the imported gate and row patterns are covered by an owner-only prefix', () => {
+    for (const re of [GANS_RE, GRESEND_RE, TWAKE_RE, TNA_RE]) {
+      const prefix = /^\^([a-z]+:)/.exec(re.source)![1]!
+      expect(Object.keys(OWNER_ONLY_TAP_PREFIXES)).toContain(prefix)
+    }
+  })
+
+  test('every prefix the callback router matches is decided', () => {
+    const cb = SERVER.indexOf("bot.on('callback_query:data', async ctx => {")
+    const end = SERVER.indexOf('\n})\n', cb)
+    const router = SERVER.slice(cb, end)
+    const seen = new Set<string>()
+    for (const m of router.matchAll(/\/\^([a-z]+):/g)) seen.add(m[1]! + ':')
+    for (const m of router.matchAll(/data\??\.startsWith\('([a-z]+:)'\)/g)) seen.add(m[1]!)
+    for (const m of router.matchAll(/data === '([a-z:]+)'/g)) seen.add(m[1]!)
+    expect(seen.has('gclear:')).toBe(true) // not vacuous
+    const OPEN = ['q:', 'yn:', 'ho:skip', 'nudge:on', 'nudge:off', 'ho:', 'la:']
+    for (const k of seen) {
+      const owner = Object.hasOwn(OWNER_ONLY_TAPS, k) || Object.keys(OWNER_ONLY_TAP_PREFIXES).some(p => k.startsWith(p))
+      const open = OPEN.includes(k)
+      expect(`${k}:${owner || open}`).toBe(`${k}:true`)
+    }
+  })
+
+  test('q: is answered from the chat it was asked in; another chat only by an owner', () => {
+    expect(questionTapRefusal(withRecord, GUEST, GUEST, GUEST, 'en')).toBeNull()
+    expect(questionTapRefusal(withRecord, GUEST, OWNER, GUEST, 'en')).toBe(OWNER_ONLY_TEXT.en)
+    expect(questionTapRefusal(withRecord, GUEST, undefined, GUEST, 'ru')).toBe(OWNER_ONLY_TEXT.ru)
+    expect(questionTapRefusal(withRecord, OWNER, GUEST, OWNER, 'en')).toBeNull()
+    expect(questionTapRefusal(noRecord, OWNER, undefined, undefined, 'en')).toBeNull()
+  })
+
+  test('typed "approve all" and the /inbox digest are the owner\'s', () => {
+    expect(ownerMayAct(withRecord, GUEST)).toBe(false)
+    expect(ownerMayAct(noRecord, GUEST)).toBe(false)
+    expect(ownerMayAct(withRecord, undefined)).toBe(false)
+    expect(ownerMayAct(withRecord, OWNER)).toBe(true)
+    expect(ownerMayAct(solo, OWNER)).toBe(true)
+  })
+})
+
+describe('full profile: what the handlers do', () => {
   // quinn's VERIFY grep, as an arm: cut server.ts's commandHandlers into its
   // entries; any entry that restarts the agent, types into its pane or switches
   // its model/account (or is an alias of one that does) must be owner-only.
@@ -174,9 +260,21 @@ describe('server.ts asks before it acts', () => {
     before(guard, 'await handler(ctx, gate)', loop)
   })
 
-  test('taps: the refusal precedes the ho:, picker, limit-switch and alerts handlers', () => {
-    const cb = SERVER.indexOf("bot.on('callback_query:data'")
-    const guard = 'const hoRefusal = hoCmd ? ownerOnlyRefusal(access, senderId, hoCmd, liteLang(ctx.from.language_code), FULL_OWNER_ONLY_COMMANDS) : null'
+  test('taps: the refusal follows the allowFrom check and precedes every tap handler', () => {
+    const cb = SERVER.indexOf("bot.on('callback_query:data', async ctx => {")
+    const guard = 'const tapRefusal = ownerOnlyTapRefusal(access, senderId, data, liteLang(ctx.from.language_code))'
+    before("if (!access.allowFrom.includes(senderId)) {", guard, cb)
+    expect(SERVER.slice(SERVER.indexOf(guard, cb)).slice(0, 300)).toContain('if (tapRefusal) {\n    await ctx.answerCallbackQuery({ text: tapRefusal }).catch(() => {})\n    return\n  }')
+    before(guard, 'const accessTap = parseAccessTap(data)', cb)
+    before(guard, 'const qM = /^q:([0-9-]+):(\\d+)$/.exec(data)', cb)
+    before(guard, 'const tnaM = TNA_RE.exec(data)', cb)
+    before(guard, 'const gansM = GANS_RE.exec(data)', cb)
+    before(guard, 'const gcM = /^gclear:(\\d+)$/.exec(data)', cb)
+    before(guard, "if (data === 'gclearall') {", cb)
+    before(guard, 'const tdM = /^tdone:(\\d+)$/.exec(data)', cb)
+    before(guard, 'const escM = /^esc:(\\d+)$/.exec(data)', cb)
+    before(guard, 'const loginM = /^login:(arm|cancel):([0-9a-fA-F]+)$/.exec(data)', cb)
+    before(guard, 'const m = /^perm:(allow|deny|more):([a-km-z]{5})$/.exec(data)', cb)
     before(guard, "if (data === 'ho:clear' && !liteHo) {", cb)
     before(guard, "if (data === 'ho:now') {", cb)
     before(guard, "if (data === 'ho:restart') {", cb)
@@ -184,5 +282,23 @@ describe('server.ts asks before it acts', () => {
     before(guard, 'const modelM = /^model:([a-z0-9-]+)$/.exec(data)', cb)
     before(guard, 'const limitSwitch = parseSwitchCallback(data)', cb)
     before(guard, "if (data?.startsWith('rot:')) {", cb)
+  })
+
+  test('q: asks questionTapRefusal before it writes the answer', () => {
+    const q = SERVER.indexOf('const qM = /^q:([0-9-]+):(\\d+)$/.exec(data)')
+    before('const qRefusal = questionTapRefusal(access, senderId, askedChatId, tapped ? String(tapped.chat.id) : undefined', 'writeFileSync(tmp, JSON.stringify({ idx: r.idx', q)
+  })
+
+  test('typed "approve all" and the /inbox digest ask the owner before the CLI clears or sends', () => {
+    const clear = SERVER.indexOf('async function handleGateClearReply(')
+    before('if (!ownerMayAct(loadAccess(), senderId)) return null', "'task', 'clear-recs'", clear)
+    const inbox = SERVER.indexOf('async function handleInboxRequest(')
+    before('if (!ownerMayAct(loadAccess(), senderId)) return null', "'task', 'inbox', '--send'", inbox)
+  })
+
+  test('a guest /inbox never reaches buildActionableInbox: handlers run only behind the registry guard', () => {
+    expect(SERVER.split('commandHandlers[').length - 1).toBe(1)
+    expect(SERVER.indexOf('commandHandlers.inbox')).toBe(-1)
+    expect(FULL_OWNER_ONLY_COMMANDS).toContain('inbox')
   })
 })
