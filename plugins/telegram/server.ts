@@ -93,6 +93,7 @@ import { parseConnectTap, connectStdin, parseConnectLink, parseConnectVerdict, r
 import { relayOwnerAskTap } from './owner-ask.ts'
 import { relayKnockTap } from './knocktap.ts'
 import { relayGuardTap } from './guardtap.ts'
+import { ownerOnlyRefusal, ownerOnlyTapCommand } from './ownercmd.ts'
 import { parseAccessTap, resolveTarget, planTap, applyAdd, applyRemove, ownerIds, isOwner, guestIds, personLabel, agentNote, readStore, writeStore, pruneStore, findOpen, openCount, newRequestId, newPickId, ACCESS_STRINGS, REQUEST_TTL_MS, MAX_OPEN_REQUESTS, MAX_GUEST_BUTTONS, type AccessTap, type AccessRequest, type Person } from './accessreq.ts'
 import { tapContent, tapMeta, tapLogEntry } from './buttontap.ts'
 import { makeRouteProbe, makeSessionInjector, formatInjection } from './channelroute.ts'
@@ -5665,6 +5666,13 @@ async function liteCommand(ctx: Context, cmd: LiteCommand, lang: Lang, text: str
     await ctx.reply(liteUsageText(lang, await readAllowance()))
     return
   }
+  // DIVE-10812: /stop, /clear and /restart act on the session everyone in the
+  // chat shares, so a guest gets one plain line and nothing runs.
+  const refusal = ownerOnlyRefusal(loadAccess(), ctx.from ? String(ctx.from.id) : undefined, cmd, lang)
+  if (refusal) {
+    await ctx.reply(refusal)
+    return
+  }
   // DIVE-5306: /stop, /clear, /restart do what the full profile's handlers do
   // (C-c or /clear into the seat's own pane, `_self_restart`), all of which a
   // standard seat may run. The client is told the outcome in plain words; a
@@ -5754,6 +5762,12 @@ for (const def of COMMAND_REGISTRY) {
     if ((def.scope === 'paired' || def.scope === 'paired-5dive')
         && !gate.access.allowFrom.includes(gate.senderId)) {
       await ctx.reply(`Not paired — /${def.name} requires a paired session.`)
+      return
+    }
+    // DIVE-10812: a paired guest is not the owner; /stop, /clear, /restart are the owner's.
+    const ownerRefusal = ownerOnlyRefusal(gate.access, gate.senderId, def.name, liteLang(ctx.from?.language_code))
+    if (ownerRefusal) {
+      await ctx.reply(ownerRefusal)
       return
     }
     if (def.scope === 'paired-5dive') {
@@ -6850,6 +6864,14 @@ bot.on('callback_query:data', async ctx => {
   // reads the lite strings. A client has no ho:clear: DIVE-5173 took away
   // wiping the conversation from the chat, so the lite keyboard never offers
   // it and a stale or forged tap falls through to ho:skip below.
+  // DIVE-10812: Clear now, Remember & clear and Restart act on the shared
+  // session like /clear and /restart: a guest's tap is refused, nothing runs.
+  const hoCmd = ownerOnlyTapCommand(data)
+  const hoRefusal = hoCmd ? ownerOnlyRefusal(access, senderId, hoCmd, liteLang(ctx.from.language_code)) : null
+  if (hoRefusal) {
+    await ctx.answerCallbackQuery({ text: hoRefusal }).catch(() => {})
+    return
+  }
   const liteHo = LITE && data.startsWith('ho:') ? LITE_STRINGS[liteLang(ctx.from.language_code)] : null
   if (data === 'ho:clear' && !liteHo) {
     const dispatched = proxyToClaudeTUI('/clear')

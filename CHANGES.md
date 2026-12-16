@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Fixed — telegram 0.5.162: a guest can no longer stop, clear or restart the agent (DIVE-10812)
+
+- Report 3736 (lite profile): anyone the bot answers could send /stop (Ctrl-C into the agent's pane), /clear (wipe the conversation) or /restart, because the lite handlers and the full profile's `paired` scope checked allowFrom only, and allowFrom holds the owner's guests too. All three act on the one session everyone in the chat shares.
+- New pure `ownercmd.ts`: /stop, /clear, /restart, and the Clear now, Remember & clear and Restart buttons (`ho:clear`, `ho:now`, `ho:restart`), run only for an owner (`accessreq.ts` `isOwner`: the owners record, else the first paired user, so a one-person bot is unchanged). A guest gets one line, «Only the owner can do that.» / «Это может сделать только владелец.», and nothing runs. /start, /help, /usage, /status stay open. Wired in `server.ts` in `liteCommand`, the `COMMAND_REGISTRY` loop and the callback handler; `commands.ts` (byte-pinned) is untouched.
+- `test/dive10812-guest-owner-commands.test.ts` (14 arms, owner + guest on one bot; 3 red on the pre-fix `server.ts`).
+
 ### Added — telegram-agy 0.5.45, telegram-grok 0.5.45: Antigravity and Grok agents get Telegram's recent_messages and access_request tools (DIVE-10806)
 
 - lodar 12-16 on DIVE-10800: «i mean for plugin capabilities». Two tools the Claude and Codex bridges have were missing. `recent_messages`: the bridge now keeps a bounded per-chat log (200 messages, local, 0600) of what came in and what the agent replied, and returns it after a restart instead of the agent asking the person to repeat. `access_request`: when the owner says "let Masha in" or "remove @masha", the agent asks the owner with Allow / No (or Telegram's pick-a-person button); only an owner's tap changes access, and the agent gets an `[access]` note.
