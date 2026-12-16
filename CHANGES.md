@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Added — telegram 0.5.161, telegram-codex 0.5.74: the owner's Undo, Keep and Turn on buttons for Root's guard steps (DIVE-10767)
+
+- `5dive guard block` sends the owner a card with `gu:<id>:<nonce>` (Undo) and `gk:<id>:<nonce>` (Keep); `5dive guard ask` sends `gon:<rid>:<nonce>` (Turn on). A tap lands in the new `guardtap.ts` and runs `5dive guard undo|keep <id>` or `5dive guard on --request=<rid>`, each with `--proof=<nonce> --by=telegram:<uid> --json`, only when the tapper is in the bot's owners record. A guest's tap, a malformed one and one with the wrong shape are answered and run nothing. On success the card is edited to the outcome ("Undone: 203.0.113.9 can reach the server again." / "Kept." / "Turned on."); on a refusal the CLI's one line is shown.
+- Mirrors the knock tap (`kn:`, DIVE-8036), with one difference: no `sudo`. The CLI crosses to root through its own sudoers line, so the bridge runs the bare `5dive` with an argv array (no shell) and a 45 s timeout. telegram: wired in `server.ts` before the generic bridge; telegram-codex: `owner-taps.ts` (`OWNED_RE`, new `bare5dive` dep) and `taps.ts` (`SYSTEM_TAP_RE`, so the nonce is never handed to the agent). `guardtap.ts` is a byte copy in both; the Codex parity test checks it. Depends on the `5dive guard` CLI change in the same row.
+- `test/dive10767-guard-tap.test.ts`.
+
 ### Added — browser 1.117.0 mirror: documents in the Vault, used only after the owner's yes (DIVE-10699)
 
 - `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10699-vault-docs (1.117.0), on top of the 1.116.0 mirror, and carrying 1.116.1 (DIVE-10708: a box that cannot show a browser sends no Connect button). lodar 12-15: «can we also add documents to vault? like company papers / ids / contracts?». A document saved on the box goes to a site as an upload step `"saved":"<name>.doc"`, or is read with `doc-read <name> --why=…`; both ask the owner every time (kind `document`, no policy allows it), and before the yes the seat gets only an empty stand-in. Also fixed: both step loops dropped `sign` from an upload, so a saved signature's upload never asked; and an approved `sign-pdf` looped through sudo on a real box. The parity job runs the new doc-read harness.

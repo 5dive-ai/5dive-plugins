@@ -19,7 +19,7 @@ import { writeFileSync } from 'node:fs'
 // Every callback prefix 5dive itself puts on a button (this bridge's own, the
 // Claude Code plugin's, and the CLI's digests and requests sent on the same bot).
 export const SYSTEM_TAP_RE =
-  /^(?:tgcodex|perm|tna|opt|yn|ctx|eff|esc|donow|tdone|tcancel|tcancelc|tkeep|gclear|gans|gresend|twake|q|login|model|effort|account|rot|ho|acc|kn|bconn|bdone|bap|bdn|lsw|veto|cvote):/
+  /^(?:tgcodex|perm|tna|opt|yn|ctx|eff|esc|donow|tdone|tcancel|tcancelc|tkeep|gclear|gans|gresend|twake|q|login|model|effort|account|rot|ho|acc|kn|gu|gk|gon|bconn|bdone|bap|bdn|lsw|veto|cvote):/
 // A run this long of hex is a nonce or a one-time code, whatever its prefix.
 const SECRET_SHAPE_RE = /[0-9a-f]{24,}/i
 

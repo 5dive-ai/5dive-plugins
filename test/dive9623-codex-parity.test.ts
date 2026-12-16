@@ -66,7 +66,7 @@ describe('tap: a button the bridge does not own reaches the agent', () => {
   test("5dive's own buttons and anything nonce-shaped are never handed to the agent", () => {
     const nonce32 = 'a'.repeat(32)
     for (const d of [
-      'gans:12:approved:abc123', `tna:5:yes:${nonce32}`, `kn:1:allow:${nonce32}`, `bconn:${'f'.repeat(48)}`,
+      'gans:12:approved:abc123', `tna:5:yes:${nonce32}`, `kn:1:allow:${nonce32}`, `gu:5:${nonce32}`, `gk:5:${nonce32}`, `gon:5:${nonce32}`, `bconn:${'f'.repeat(48)}`,
       'bap:x', 'lsw:main', 'acc:0123456789ab:y', 'perm:allow:abcde', 'tgcodex:allow:r1', 'gresend:3', 'twake:3',
       `veto:abcdefgh:${nonce32}`, `custom:${'0'.repeat(24)}`,
     ]) expect([d, forwardableTap(d)]).toEqual([d, false])
