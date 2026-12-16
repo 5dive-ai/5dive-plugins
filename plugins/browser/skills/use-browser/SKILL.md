@@ -1,6 +1,6 @@
 ---
 name: use-browser
-description: Do something on a website in a real browser on the box — click, type, fill a form, search, check a page, add to a cart, star a repo, draft a reply. Use for "go to <site> and …", "buy/book/fill/submit/check … on <site>", "open <url> and …", or anything a normal fetch cannot do (JavaScript pages, clicks, forms, logged-in pages). Works with NOTHING connected; connecting a site (the connect-site skill) is only for pages where it must be the owner's account.
+description: Do something on a website in a real browser on the box — click, type, fill a form, search, check a page, add to a cart, star a repo, draft a reply. Use for "go to <site> and …", "buy/book/fill/submit/check … on <site>", "open <url> and …", or anything a normal fetch cannot do (JavaScript pages, clicks, forms, logged-in pages), and for the owner's Vault documents ("upload my Vault document <name> to <site>", "read my saved <name>": `doc-read`, an upload step with `"saved":"<name>.doc"`). Works with NOTHING connected; connecting a site (the connect-site skill) is only for pages where it must be the owner's account.
 ---
 
 # use-browser — snapshot, act by ref, verify; the owner says yes to pay
@@ -181,10 +181,12 @@ back on (`5dive browser gate` lists them), the verb stops (75) and says so: ask 
   (add `--page`/`--at=<x>,<y>` for the signature line); a signing page is an upload step with
   `"saved":"<name>.image"`. Both ask the owner first (exit 73); on their yes re-run with `--approved=<id>`.
   None saved: `sudo 5dive secret link --save=signature --signature` makes the owner's one-time page.
-- A document a form asks for (company certificate, an ID, a contract): if `sudo 5dive secret saved ls`
-  shows one ("(document)"), upload it with `{"op":"upload","selector":"ref=…","saved":"<name>.doc"}`,
+- A document a form asks for (company certificate, an ID, a contract), or the owner says "my Vault
+  document <name>": the Vault is not a folder on this box, so never search for the file or ask for it
+  in chat. If `sudo 5dive secret saved ls` shows it ("(document)"), upload it with `{"op":"upload","selector":"ref=…","saved":"<name>.doc"}`,
   or read what it says with `5dive browser doc-read <name> --why="<what you need from it>"`. Both ask
-  the owner first, every time (exit 73); on their yes re-run with `--approved=<id>`. Never keep or
+  the owner first, every time (exit 73); on their yes re-run with `--approved=<id>`. On a page the
+  browser already holds, the upload act needs no URL (`act <site> --steps=…`). Never keep or
   pass on a copy. None saved: the owner adds it in the app (Vault › Add a document).
 
 - Two accounts on one site (`github.com_work`, `github.com_personal`): ask the owner which one,
