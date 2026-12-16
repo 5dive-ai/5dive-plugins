@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Added — telegram-agy 0.5.45, telegram-grok 0.5.45: Antigravity and Grok agents get Telegram's recent_messages and access_request tools (DIVE-10806)
+
+- lodar 12-16 on DIVE-10800: «i mean for plugin capabilities». Two tools the Claude and Codex bridges have were missing. `recent_messages`: the bridge now keeps a bounded per-chat log (200 messages, local, 0600) of what came in and what the agent replied, and returns it after a restart instead of the agent asking the person to repeat. `access_request`: when the owner says "let Masha in" or "remove @masha", the agent asks the owner with Allow / No (or Telegram's pick-a-person button); only an owner's tap changes access, and the agent gets an `[access]` note.
+- Made in the telegram-grok base and generated into telegram-agy (`generate.ts --check` byte-exact). `msglog.ts` and `accessreq.ts` are byte copies of telegram-codex's; `access-taps.ts` is the access slice of codex's `owner-taps.ts`. All three are copied verbatim by the generator. An `acc:` tap is answered before any tap that reaches the agent.
+- Fixed on the way: the grok/agy access.json reader dropped every key it did not model, so the first save after an owner's tap would have erased the `owners` record (and the app's group settings). It now keeps them.
+- `test/dive10806-agy-channel-tools.test.ts` (14 arms); `test/parity.test.ts` moves both tools into the shared fork set.
+
 ### Added — telegram 0.5.161, telegram-codex 0.5.74: the owner's Undo, Keep and Turn on buttons for Root's guard steps (DIVE-10767)
 
 - `5dive guard block` sends the owner a card with `gu:<id>:<nonce>` (Undo) and `gk:<id>:<nonce>` (Keep); `5dive guard ask` sends `gon:<rid>:<nonce>` (Turn on). A tap lands in the new `guardtap.ts` and runs `5dive guard undo|keep <id>` or `5dive guard on --request=<rid>`, each with `--proof=<nonce> --by=telegram:<uid> --json`, only when the tapper is in the bot's owners record. A guest's tap, a malformed one and one with the wrong shape are answered and run nothing. On success the card is edited to the outcome ("Undone: 203.0.113.9 can reach the server again." / "Kept." / "Turned on."); on a refusal the CLI's one line is shown.

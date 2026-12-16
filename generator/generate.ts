@@ -60,6 +60,9 @@ const COPY_FILES = [
   'loginfail.ts', // DIVE-10411: why /login got no sign-in link — no tokens, copied byte-exact
   'loginconfirm.ts', // DIVE-10412: /login's ✅ after the sign-in restart — no tokens, copied byte-exact
   'plan-limit.ts', // DIVE-7565: Grok's used-up-plan words + the opt-in box; switched off in every other runtime by the plan-limit-off block
+  'msglog.ts', // DIVE-10806: byte copy of telegram-codex/msglog.ts (recent_messages) — copied byte-exact
+  'accessreq.ts', // DIVE-10806: byte copy of telegram-codex/accessreq.ts (access_request's pure half) — copied byte-exact
+  'access-taps.ts', // DIVE-10806: access_request's I/O half — copied byte-exact
   'pair.ts',
   'package.json',
   'AGENTS.md',
@@ -205,6 +208,9 @@ function generate(slug: string, outDir: string): void {
     // from, and a swept copy would claim that history happened in a fork it never
     // happened in. A shared module's provenance must survive being copied.
     if (file === 'tna.ts' || file === 'banner.ts' || file === 'lifecycle.ts' || file === 'viewer-link.ts' || file === 'slot-handoff.ts') return text
+    // DIVE-10806: copies of telegram-codex's files, kept byte-identical to them,
+    // and their runtime-neutral I/O half.
+    if (file === 'msglog.ts' || file === 'accessreq.ts' || file === 'access-taps.ts') return text
     // Mechanical token subs + bare-cliBin sweep FIRST, so the text now reads as
     // the target runtime everywhere the knobs reach. Structural blocks run AFTER,
     // so their find-strings match the already-tokenized text and their replace
