@@ -44,6 +44,7 @@ import { createPollGuard, touchLastPoll } from './pollguard.ts'
 import { writePending, previewOf, pendingNotice } from './pending-inbound.ts'
 import { PLAN_ON, planUsedUp, planUsedUpText, claimPlanNotice, clearPlanNotice, optInBoxShowing, optOutSelected } from './plan-limit.ts'
 import { replyTooLong } from './replycap.ts'
+import { LiveStatus, LIVE_TICK_MS } from './livestatus.ts'
 import { loginNoLinkText } from './loginfail.ts' // DIVE-10411
 import { clearLoginConfirm, confirmLoginAfterRestart, writeLoginConfirm } from './loginconfirm.ts' // DIVE-10412
 // DIVE-10412: onStart re-runs after a poll restart; the /login boot check runs once.
@@ -720,6 +721,30 @@ function stopTypingLoop(chat_id: string) {
     typingCeilings.delete(chat_id)
   }
 }
+
+// DIVE-10800: one silent "⏳ Working on it · <step> · 40s" message per turn,
+// edited in place and closed when the turn ends (livestatus.ts): what the
+// Codex bridge shows, where this one only had "typing…".
+const STATUS_LABEL_FILE = join(STATE_DIR, 'status-label.json')
+const TURN_ENDED_FILE = join(STATE_DIR, 'turn-ended')
+const liveStatus = new LiveStatus({
+  send: async (chatId, threadId, text) => (await bot.api.sendMessage(chatId, text, {
+    disable_notification: true, ...(threadId ? { message_thread_id: Number(threadId) } : {}),
+  })).message_id,
+  edit: async (chatId, messageId, text) => { await bot.api.editMessageText(chatId, messageId, text) },
+  now: () => Date.now(),
+  later: (fn, ms) => { setTimeout(fn, ms).unref?.() },
+  readLabel: () => {
+    try {
+      const j = JSON.parse(readFileSync(STATUS_LABEL_FILE, 'utf8')) as { at?: unknown; label?: unknown }
+      return typeof j.label === 'string' && j.label ? { at: Number(j.at) || 0, label: j.label } : null
+    } catch { return null }
+  },
+  readEnded: () => {
+    try { return Number(readFileSync(TURN_ENDED_FILE, 'utf8').trim()) || statSync(TURN_ENDED_FILE).mtimeMs } catch { return 0 }
+  },
+})
+setInterval(() => liveStatus.tick(), LIVE_TICK_MS).unref?.()
 
 // Telegram sendMessage caps at 4096 characters per message. Grok turns
 // regularly exceed that on long explanations or diffs — without chunking,
@@ -2711,6 +2736,8 @@ async function callTool(req: CallToolRequest) {
       case 'wait_for_message': {
         const requested = Number(args.timeout_seconds ?? 50)
         const seconds = Math.max(1, Math.min(50, isFinite(requested) ? requested : 50))
+        // DIVE-10800: the agent is waiting again, so the turn it was on is over.
+        liveStatus.end()
         const msg = await dequeueOrWait(seconds * 1000)
         if (!msg) {
           return { content: [{ type: 'text', text: `<telegram timeout=true seconds=${seconds}/>` }] }
@@ -2728,6 +2755,7 @@ async function callTool(req: CallToolRequest) {
         // Grok now has a message to work on — keep "typing…" visible while it
         // works (see startTypingLoop for when it stops).
         startTypingLoop(msg.chat_id, msg.message_thread_id)
+        liveStatus.start(msg.chat_id, msg.message_thread_id)
         try { writeFileSync(LAST_INBOUND_FILE, String(Date.now())) } catch {}
         if (batch.length === 1) {
           return { content: [{ type: 'text', text: formatInbound(msg) }] }

@@ -76,6 +76,12 @@ These don't translate to agy's runtime, mentioned for completeness:
 
 ## Shipped
 
+- v0.5.44 (DIVE-10800) — one silent "⏳ Working on it · <step> · 40s" message
+  per turn, edited in place and closed as "✅ Done in …" (`livestatus.ts` over a
+  byte copy of telegram-codex's `progress.ts`); its step from a new PreToolUse
+  `hooks/status-label.ts`, its end from a `turn-ended` stamp the Stop hook
+  writes; the no-answer notice in plain words.
+
 - v0.1.0 — initial fork from `telegram-grok` adapted to Antigravity (agy):
   - outbound + blocking inbound (`wait_for_message`, default/max 50s),
     `reply`/`edit_message`/`react`/`download_attachment`, text chunking,

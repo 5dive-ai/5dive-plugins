@@ -686,7 +686,11 @@ const TURN_ENDED_FILE = turnEndedPath()
 // once the Stop hook has stamped a turn on this seat at least once: a seat whose
 // 5dive does not wire the hooks yet would otherwise show "working" after every
 // message until the 30-minute ceiling.
-const CODEX_CHAT_STATUS = process.env.CODEX_DISPATCHER_ADAPTER === 'dashboard'
+// DIVE-10800: an Antigravity seat shows the step the same way. agy runs the
+// same status-label.ts on PreToolUse and codex-turn-end.ts on Stop (wired into
+// its hooks.json by 5dive-agent-start), and the same guard holds: "working"
+// only once a Stop hook has stamped a turn here.
+const CODEX_CHAT_STATUS = process.env.CODEX_DISPATCHER_ADAPTER === 'dashboard' || AGY
 const statusSeen = { label: 0, ended: 0 }
 function pollWorkStatus(): void {
   try {

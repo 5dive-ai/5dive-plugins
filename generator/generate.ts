@@ -60,6 +60,8 @@ const COPY_FILES = [
   'loginfail.ts', // DIVE-10411: why /login got no sign-in link — no tokens, copied byte-exact
   'loginconfirm.ts', // DIVE-10412: /login's ✅ after the sign-in restart — no tokens, copied byte-exact
   'plan-limit.ts', // DIVE-7565: Grok's used-up-plan words + the opt-in box; switched off in every other runtime by the plan-limit-off block
+  'livestatus.ts', // DIVE-10800: the per-turn working message (over progress.ts)
+  'progress.ts', // DIVE-10800: byte copy of telegram-codex/progress.ts — copied byte-exact
   'pair.ts',
   'package.json',
   'AGENTS.md',
@@ -68,6 +70,9 @@ const COPY_FILES = [
   'hooks/silence-watchdog.ts',
   'hooks/inbound-surface.ts',
   'hooks/notification-relay.ts',
+  'hooks/status-label.ts', // DIVE-10800: PreToolUse step label for the working message
+  'hooks/agy-tools.ts', // DIVE-10800: byte copy of dashboard/hooks/agy-tools.ts — copied byte-exact
+  'hooks/lib/status-label.ts', // DIVE-10800: byte copy of telegram/hooks/lib/status-label.ts — copied byte-exact
   'skills/notify-user/SKILL.md',
 ]
 
@@ -205,6 +210,8 @@ function generate(slug: string, outDir: string): void {
     // from, and a swept copy would claim that history happened in a fork it never
     // happened in. A shared module's provenance must survive being copied.
     if (file === 'tna.ts' || file === 'banner.ts' || file === 'lifecycle.ts' || file === 'viewer-link.ts' || file === 'slot-handoff.ts') return text
+    // DIVE-10800: copies of other plugins' files, kept byte-identical to them.
+    if (file === 'progress.ts' || file === 'hooks/agy-tools.ts' || file === 'hooks/lib/status-label.ts') return text
     // Mechanical token subs + bare-cliBin sweep FIRST, so the text now reads as
     // the target runtime everywhere the knobs reach. Structural blocks run AFTER,
     // so their find-strings match the already-tokenized text and their replace

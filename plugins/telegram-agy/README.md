@@ -192,7 +192,12 @@ server:
 | `silence-watchdog.ts` | `PreToolUse` | **Off by default** (v0.1.5+) — the notify-user skill carries the "still alive" signal via progress edits. Opt in with `AGY_SILENCE_WATCHDOG_ENABLED=1`. When enabled, pings `⏳ still working…` after `AGY_SILENCE_WATCHDOG_MS` (default 600s) of silence; backs off 1× / 10× / 15× cap so long silent runs don't ping every 10 min | `AGY_SILENCE_WATCHDOG_ENABLED`, `AGY_SILENCE_WATCHDOG_DISABLED`, `AGY_SILENCE_WATCHDOG_MS` |
 
 `PLUGIN_VERSION` (reported by `/ping`, `/status`, `setMyCommands`) is read from `package.json` at server startup, so PATCH bumps don't require a second edit in `server.ts`.
-| `notify-stop.ts` | `Stop` | "🟢 agy: turn complete" ping; suppressed if a reply was sent in the last 30s | `AGY_NOTIFY_DISABLED`, `AGY_NOTIFY_TEXT`, `AGY_NOTIFY_SUPPRESS_MS` |
+| `notify-stop.ts` | `Stop` | Stamps `turn-ended` (closes the working message), then a plain "finished but sent no answer" notice only when the turn left the latest message unanswered | `AGY_NOTIFY_DISABLED`, `AGY_NOTIFY_TEXT` |
+| `status-label.ts` | `PreToolUse` | Writes the step label (`status-label.json`) the working message shows; agy tool names are read as Claude's (`agy-tools.ts`), no argument is read | — |
+
+### Working message (0.5.44, DIVE-10800)
+
+A turn that runs past 8 s gets ONE silent message, "⏳ Working on it · Running a command · 40s", edited every 10 s with the newest step and the elapsed time, and closed as "✅ Done in 1m 05s" when the turn ends (the Stop hook, agy waiting for the next message, or a newer message). Same as the Codex bridge (`progress.ts` is a byte copy of telegram-codex's). A turn that answers inside 8 s shows no extra message.
 | `notification-relay.ts` | `Notification` | Relays error-flavored notifications (rate limit, API error, crash) with a `⚠️ agy:` prefix | `AGY_NOTIFY_RELAY_ALL`, `AGY_NOTIFY_RELAY_DISABLED` |
 
 ## Differences from the Claude Code and Codex builds

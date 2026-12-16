@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Added — telegram-agy 0.5.44, telegram-grok 0.5.44, dashboard 0.5.55: Antigravity agents show the step they are on, in Telegram and in the app chat (DIVE-10800)
+
+- lodar 12-16: «agy need to be closer to codex and claude code for telegram and 5dive app chat». On Telegram an agy (and Grok) turn only showed "typing…", which Telegram drops when the app is in the background, so a long job looked dead. Now a turn past 8 s gets one silent "⏳ Working on it · <step> · 40s" message, edited every 10 s and closed as "✅ Done in …", the Codex bridge's behaviour (`livestatus.ts` over a byte copy of telegram-codex's `progress.ts`). The step comes from a new PreToolUse `hooks/status-label.ts`; the turn ends on the Stop hook's new `turn-ended` stamp, on the next `wait_for_message`, or on a newer message. Made in the telegram-grok base and generated into telegram-agy (`generate.ts --check` green; the generator lists the new files, three of them byte copies).
+- The web chat: an agy seat now shows "working: <step>" like a Claude or Codex seat. The dashboard's `status-label.ts` reads agy's PreToolUse payload (`toolCall.name`, camelCase) through the new `hooks/agy-tools.ts`, which maps agy's tool names to the Claude ones the label rules know and never reads an argument; `server.ts` turns the status poll on for `--runtime=antigravity` once a Stop hook has stamped a turn. Wired by the 5dive CLI change in the same row.
+- The no-answer Stop notice says what happened in plain words instead of "🟢 agy: turn complete".
+- `test/dive10800-agy-live-status.test.ts` (16 arms).
+
 ### Added — telegram 0.5.161, telegram-codex 0.5.74: the owner's Undo, Keep and Turn on buttons for Root's guard steps (DIVE-10767)
 
 - `5dive guard block` sends the owner a card with `gu:<id>:<nonce>` (Undo) and `gk:<id>:<nonce>` (Keep); `5dive guard ask` sends `gon:<rid>:<nonce>` (Turn on). A tap lands in the new `guardtap.ts` and runs `5dive guard undo|keep <id>` or `5dive guard on --request=<rid>`, each with `--proof=<nonce> --by=telegram:<uid> --json`, only when the tapper is in the bot's owners record. A guest's tap, a malformed one and one with the wrong shape are answered and run nothing. On success the card is edited to the outcome ("Undone: 203.0.113.9 can reach the server again." / "Kept." / "Turned on."); on a refusal the CLI's one line is shown.
