@@ -92,6 +92,7 @@ import { createAckStatus, restoreJournal, type ShownRecord } from './ackstatus.t
 import { parseConnectTap, connectStdin, parseConnectLink, parseConnectVerdict, renderConnectLink, renderConnectVerdict, connectAgentNote, connectFailureText, type ConnectTap } from './browser-connect.ts'
 import { relayOwnerAskTap } from './owner-ask.ts'
 import { relayKnockTap } from './knocktap.ts'
+import { relayGuardTap } from './guardtap.ts'
 import { parseAccessTap, resolveTarget, planTap, applyAdd, applyRemove, ownerIds, isOwner, guestIds, personLabel, agentNote, readStore, writeStore, pruneStore, findOpen, openCount, newRequestId, newPickId, ACCESS_STRINGS, REQUEST_TTL_MS, MAX_OPEN_REQUESTS, MAX_GUEST_BUTTONS, type AccessTap, type AccessRequest, type Person } from './accessreq.ts'
 import { tapContent, tapMeta, tapLogEntry } from './buttontap.ts'
 import { makeRouteProbe, makeSessionInjector, formatInjection } from './channelroute.ts'
@@ -6130,6 +6131,18 @@ async function runKnockAnswer(args: string[]): Promise<string> {
   }
 }
 
+// DIVE-10767: the owner's Undo / Keep / Turn on on Root's guard steps. No sudo:
+// `5dive guard` re-execs itself through its own sudoers line, so the bare binary
+// runs as this seat. execFile with an argv array (no shell) and a timeout; a
+// refusal exits non-zero with its {ok:false} envelope on stdout, so stdout is kept.
+async function runGuardTap(args: string[]): Promise<string> {
+  try {
+    return (await execFileP(FIVEDIVE, args, { timeout: 45_000, maxBuffer: JSON_MAXBUFFER })).stdout
+  } catch (err) {
+    return String((err as { stdout?: unknown })?.stdout ?? '')
+  }
+}
+
 // DIVE-5171: relay a Yes/No or choice-list button tap to the agent. The tap
 // says it is a tap — in the content, in meta (via=button + the answered message
 // id + Telegram's callback id) and in the recent_messages log — because a bare
@@ -6205,6 +6218,19 @@ bot.on('callback_query:data', async ctx => {
     log: line => process.stderr.write(`telegram channel: ${line}\n`),
   })
   if (knocked) return
+
+  // DIVE-10767: Undo / Keep on a block Root made, Turn on on a step he asked
+  // for. Before the generic bridge, which would hand the owner's nonce into the
+  // agent's session. Owners only; the CLI checks the proof per button.
+  const guarded = await relayGuardTap(data, senderId, ctx.callbackQuery.message?.text, {
+    isOwner: uid => isOwner(access, uid),
+    run: runGuardTap,
+    answer: text => ctx.answerCallbackQuery({ text }).then(() => {}, () => {}),
+    edit: text => ctx.editMessageText(text).then(() => true, () => false),
+    dropButtons: () => ctx.editMessageReplyMarkup().then(() => {}, () => {}),
+    log: line => process.stderr.write(`telegram channel: ${line}\n`),
+  })
+  if (guarded) return
 
   // DIVE-4992: an agent's Connect <site> button. Checked here, before the
   // generic agent-keyboard bridge below, which would otherwise hand the code

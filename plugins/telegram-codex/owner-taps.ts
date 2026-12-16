@@ -5,6 +5,7 @@
 // end of its callback router — the button spun and nothing happened:
 //   acc:…            Allow / No on a request to let someone write (DIVE-6930)
 //   kn:…             Allow / Admin / No on a knock (DIVE-8036)
+//   gu:/gk:/gon:…    Undo / Keep a guard block, Turn on a guard step (DIVE-10767)
 //   bconn:/bdone:…   an agent's «Connect <site>» button (DIVE-4992)
 //   bap:/bdn:…       Approve / Decline on a browser ask (DIVE-4982)
 //   veto:/cvote:…    the council veto and ballot taps (DIVE-1546/1566)
@@ -13,7 +14,7 @@
 // and a typed «DIVE-N <answer>» never cleared a gate (DIVE-2818).
 //
 // The pure halves are byte-for-byte copies of the Claude plugin's modules
-// (owner-ask.ts, knocktap.ts, browser-connect.ts, accessreq.ts, council.ts,
+// (owner-ask.ts, knocktap.ts, guardtap.ts, browser-connect.ts, accessreq.ts, council.ts,
 // taskcard.ts, gatereply.ts). This file is the Codex I/O half, kept out of
 // server.ts so each tap is driven by a test: server.ts long-polls Telegram on
 // import and cannot be loaded by one.
@@ -26,6 +27,7 @@
 
 import { relayOwnerAskTap } from './owner-ask.ts'
 import { relayKnockTap } from './knocktap.ts'
+import { relayGuardTap } from './guardtap.ts'
 import {
   parseConnectTap, connectStdin, parseConnectLink, parseConnectVerdict, renderConnectLink,
   renderConnectVerdict, connectAgentNote, connectFailureText,
@@ -81,6 +83,9 @@ export type OwnerTapDeps = {
   run5dive: (args: string[], timeoutMs: number) => Promise<Envelope>
   /** `sudo -n 5dive <args>`, for the root-only verbs. Never rejects. */
   sudo: (args: string[], opts: { timeoutMs: number; stdin?: string }) => Promise<PrivResult>
+  /** `5dive <args>` as this seat's own uid, NO sudo (`5dive guard` crosses to root
+   *  itself). Argv array, no shell, a timeout. Resolves with stdout; never rejects. */
+  bare5dive: (args: string[], timeoutMs: number) => Promise<string>
   /** a note into the agent's next turn, as an inbound from the owner's chat */
   notifyAgent: (chatId: string, from: Who, content: string) => void
   buildTaskDetail: (id: number) => Promise<{ text: string; keyboard?: unknown }>
@@ -113,7 +118,7 @@ function failText(prefix: string, err: unknown): string {
 }
 
 /** Every callback prefix this module owns. Anything else is not ours. */
-const OWNED_RE = /^(acc|kn|bconn|bdone|bap|bdn|veto|cvote|gans|gresend|twake):|^gclearall$/
+const OWNED_RE = /^(acc|kn|gu|gk|gon|bconn|bdone|bap|bdn|veto|cvote|gans|gresend|twake):|^gclearall$/
 
 export function isOwnerTap(data: string): boolean {
   return OWNED_RE.test(data)
@@ -154,6 +159,18 @@ export async function routeOwnerTap(t: TapCtx, d: OwnerTapDeps): Promise<boolean
     log,
   })
   if (knocked) return true
+
+  // DIVE-10767: Undo / Keep / Turn on on Root's guard steps. Owners only; no sudo
+  // here, the CLI crosses to root itself and checks the proof per button.
+  const guarded = await relayGuardTap(data, senderId, t.messageText, {
+    isOwner: uid => isOwner(d.loadAccess(), uid),
+    run: args => d.bare5dive(args, 45_000),
+    answer: text => t.answer(text),
+    edit: text => t.edit(text),
+    dropButtons: () => t.dropButtons(),
+    log,
+  })
+  if (guarded) return true
 
   // DIVE-4992: an agent's Connect <site> button.
   const connectTap = parseConnectTap(data)

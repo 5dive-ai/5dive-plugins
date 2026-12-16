@@ -3192,6 +3192,20 @@ function sudo5diveTap(args: string[], opts: { timeoutMs: number; stdin?: string 
   })
 }
 
+// DIVE-10767: `5dive <args>` as this seat, no sudo (`5dive guard` re-execs itself
+// through its own sudoers line). execFile: argv array, no shell, a timeout; a
+// refusal's {ok:false} envelope on stdout is kept.
+function bare5diveTap(args: string[], timeoutMs: number): Promise<string> {
+  const cp = require('child_process')
+  return new Promise(resolve => {
+    try {
+      cp.execFile('5dive', args, { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (_err: any, stdout: string) => resolve(String(stdout ?? '')))
+    } catch {
+      resolve('')
+    }
+  })
+}
+
 function ownerTapDeps(): OwnerTapDeps {
   return {
     loadAccess: accessLike,
@@ -3199,6 +3213,7 @@ function ownerTapDeps(): OwnerTapDeps {
     accessReqFile: join(STATE_DIR, 'access-requests.json'),
     run5dive,
     sudo: sudo5diveTap,
+    bare5dive: bare5diveTap,
     notifyAgent: (chatId, from, content) => enqueueInbound({
       chat_id: chatId,
       message_id: '0',

@@ -40,6 +40,7 @@ function rig(opts: {
     accessReqFile: join(dir, 'access-requests.json'),
     run5dive: async args => { runCalls.push(args); return opts.run ? opts.run(args) : { ok: true, data: {} } },
     sudo: async (args, o) => { sudoCalls.push({ args, stdin: o.stdin }); return opts.sudo ? opts.sudo(args) : { code: 0, stdout: '', stderr: '' } },
+    bare5dive: async () => '',
     notifyAgent: (_chat, _from, content) => { notes.push(content) },
     buildTaskDetail: async id => ({ text: `card ${id}` }),
     log: () => {},
@@ -352,7 +353,7 @@ describe('DIVE-9627: server.ts reaches the handlers', () => {
   })
 
   test('the copied helpers match the Claude plugin byte for byte', () => {
-    for (const f of ['owner-ask.ts', 'knocktap.ts', 'browser-connect.ts', 'gatereply.ts', 'council.ts', 'taskcard.ts']) {
+    for (const f of ['owner-ask.ts', 'knocktap.ts', 'guardtap.ts', 'browser-connect.ts', 'gatereply.ts', 'council.ts', 'taskcard.ts']) {
       expect(readFileSync(join(CODEX, f), 'utf8')).toBe(readFileSync(join(CODEX, '..', 'telegram', f), 'utf8'))
     }
   })
