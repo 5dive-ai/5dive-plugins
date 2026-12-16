@@ -44,6 +44,8 @@ import { createPollGuard, touchLastPoll } from './pollguard.ts'
 import { writePending, previewOf, pendingNotice } from './pending-inbound.ts'
 import { PLAN_ON, planUsedUp, planUsedUpText, claimPlanNotice, clearPlanNotice, optInBoxShowing, optOutSelected } from './plan-limit.ts'
 import { replyTooLong } from './replycap.ts'
+import { LiveStatus, LIVE_TICK_MS } from './livestatus.ts'
+import { parseModelList, tierOf, modelOffered, idForTier, tierButtons, pickedTier, type ModelTier, type ModelChoice } from './model-tiers.ts' // DIVE-10800
 import { loginNoLinkText } from './loginfail.ts' // DIVE-10411
 import { clearLoginConfirm, confirmLoginAfterRestart, writeLoginConfirm } from './loginconfirm.ts' // DIVE-10412
 // DIVE-10412: onStart re-runs after a poll restart; the /login boot check runs once.
@@ -741,6 +743,30 @@ function stopTypingLoop(chat_id: string) {
   }
 }
 
+// DIVE-10800: one silent "⏳ Working on it · <step> · 40s" message per turn,
+// edited in place and closed when the turn ends (livestatus.ts): what the
+// Codex bridge shows, where this one only had "typing…".
+const STATUS_LABEL_FILE = join(STATE_DIR, 'status-label.json')
+const TURN_ENDED_FILE = join(STATE_DIR, 'turn-ended')
+const liveStatus = new LiveStatus({
+  send: async (chatId, threadId, text) => (await bot.api.sendMessage(chatId, text, {
+    disable_notification: true, ...(threadId ? { message_thread_id: Number(threadId) } : {}),
+  })).message_id,
+  edit: async (chatId, messageId, text) => { await bot.api.editMessageText(chatId, messageId, text) },
+  now: () => Date.now(),
+  later: (fn, ms) => { setTimeout(fn, ms).unref?.() },
+  readLabel: () => {
+    try {
+      const j = JSON.parse(readFileSync(STATUS_LABEL_FILE, 'utf8')) as { at?: unknown; label?: unknown }
+      return typeof j.label === 'string' && j.label ? { at: Number(j.at) || 0, label: j.label } : null
+    } catch { return null }
+  },
+  readEnded: () => {
+    try { return Number(readFileSync(TURN_ENDED_FILE, 'utf8').trim()) || statSync(TURN_ENDED_FILE).mtimeMs } catch { return 0 }
+  },
+})
+setInterval(() => liveStatus.tick(), LIVE_TICK_MS).unref?.()
+
 // Telegram sendMessage caps at 4096 characters per message. Antigravity turns
 // regularly exceed that on long explanations or diffs — without chunking,
 // reply() would fail with 400 Bad Request and the user sees nothing.
@@ -854,9 +880,9 @@ async function read5diveInfo(): Promise<{ cliVersion?: string; authProfile?: str
 }
 
 // /status — mirrors the Claude telegram plugin's layout as closely as the
-// CLI runtime allows. Antigravity has no session-status / usage cache and no
-// model config key (the model is chosen in its in-CLI picker), so `status` is
-// derived from the bridge and `model` is shown as picker-managed.
+// CLI runtime allows. Antigravity has no session-status / usage cache, so
+// `status` is derived from the bridge; `model` is the settings.json key the
+// CLI's `agent config set model=` writes (DIVE-10800).
 // Normalise a `--version` blob to a leading "v<semver>" ("5dive 0.1.23"
 // → "v0.1.23", "1.0.3" → "v1.0.3"); fall back to the raw string.
 function fmtVer(raw: string): string {
@@ -916,7 +942,7 @@ async function statusText(senderName: string): Promise<string> {
   const now = Date.now()
   const lines = [`Paired as ${senderName}.`, '']
   lines.push(`status: ${bridgeStatus()}`)
-  lines.push(`model: (selected in the agy picker)`)
+  lines.push(`model: ${readAgyModel() ?? '(agy default)'}`)
   lines.push(`uptime: ${formatDuration(agentUptimeMs())}`)
   const lastAct = lastActivityMs()
   lines.push(`last activity: ${lastAct ? `${formatDuration(now - lastAct)} ago` : '(none this session)'}`)
@@ -1396,8 +1422,9 @@ async function restartAgent(name: string, ackUpdateId?: number): Promise<void> {
 // Switch by shelling out to the CLI (5dive v0.1.26+): it does the settings.json
 // .model merge-write + the deferred ~1s restart, so we don't touch the file or
 // restart ourselves. Current model comes from `agent info` (live-reads config).
-// Antigravity's valid ids are server-driven; a deprecated/unknown id falls back
-// to the default with a notice in agy's own UI.
+// Antigravity's valid ids are the account's own `agy models` list; an id it
+// lacks is refused before the restart (DIVE-10800). A bare /model is the tier
+// picker below, so the no-argument text here is only a fallback.
 async function handleModelCommand(arg: string): Promise<{ text: string; switchTo?: string }> {
   const name = arg.trim()
   if (!name) {
@@ -1407,11 +1434,16 @@ async function handleModelCommand(arg: string): Promise<{ text: string; switchTo
       `*model* — ${CLI_LABEL}\n\n` +
       `current: \`${cur ?? '(default — picker-managed)'}\`\n\n` +
       `Switch with \`/model <id>\` — sets Antigravity's model and restarts (~2s). ` +
-      `Valid ids are server-driven; a deprecated/unknown id falls back to the default with a notice in agy.`,
+      `Valid ids are the ones \`agy models\` lists for this sign-in.`,
     }
   }
   if (!/^[A-Za-z0-9._:\/-]+$/.test(name)) {
     return { text: `⚠️ \`${name}\` doesn't look like a model id (allowed: letters, digits, . _ : / -).` }
+  }
+  // DIVE-10800: an id the account's own list lacks is refused here, before the
+  // restart, instead of leaving the agent on a model its CLI will not start.
+  if (!modelOffered(name, MODEL_TIERS, await listModels())) {
+    return { text: `⚠️ \`${name}\` isn't offered on this ${CLI_LABEL} sign-in. Send /model to see what is.` }
   }
   try {
     const j = await run5dive(['agent', 'config', agentName(), 'set', `model=${name}`, '--json'])
@@ -1419,7 +1451,84 @@ async function handleModelCommand(arg: string): Promise<{ text: string; switchTo
   } catch (e) {
     return { text: `⚠️ couldn't set model: ${e instanceof Error ? e.message : String(e)}` }
   }
-  return { text: `🔁 model → \`${name}\`\nrestarting ${CLI_LABEL} (~2s) to apply… (if that id isn't available, agy falls back to its default and says so)` }
+  return { text: `🔁 model → \`${name}\`\nrestarting ${CLI_LABEL} (~2s) to apply…` }
+}
+
+// ─── /model tap picker (DIVE-10800) ───────────────────────────────────────────
+// A runtime whose models come as named tiers lists them here, lightest first;
+// a bare `/model` then answers with one button per tier (model-tiers.ts). This
+// runtime is Antigravity: its Gemini 4 tiers, light · strong · top (lodar, DIVE-10800:
+// Hydrogen / Neon / Carbon ≈ Sonnet / Opus / Fable). Each bare id is one agy
+// accepts (agy 1.5.32: `--model gemini-4-carbon` starts on gemini-4-carbon).
+const MODEL_TIERS: ModelTier[] = [
+  { id: 'gemini-4-hydrogen', name: 'Hydrogen', note: 'light' },
+  { id: 'gemini-4-neon', name: 'Neon', note: 'strong' },
+  { id: 'gemini-4-carbon', name: 'Carbon', note: 'top' },
+]
+const MODEL_NEEDS_PLAN = 'needs a higher Google plan'
+
+// The account's own model list: `agy models` prints `<id>\t<label>` per model
+// this sign-in serves. Read at most every 10 minutes; null when it fails, and
+// then the picker marks nothing (it cannot know).
+const AGY_MODELS_BIN = process.env.AGY_BIN ?? '/home/claude/.local/bin/agy'
+const AGY_MODELS_TTL_MS = 10 * 60_000
+let agyModelsCache: { at: number; rows: ModelChoice[] } | null = null
+async function listModels(): Promise<ModelChoice[] | null> {
+  if (agyModelsCache && Date.now() - agyModelsCache.at < AGY_MODELS_TTL_MS) return agyModelsCache.rows
+  const out = await new Promise<string | null>(resolve => {
+    require('child_process').execFile(AGY_MODELS_BIN, ['models'], { timeout: 30_000, cwd: homedir() },
+      (err: any, stdout: string) => resolve(err ? null : String(stdout || '')))
+  })
+  const rows = parseModelList(out)
+  if (!rows.length) return null
+  agyModelsCache = { at: Date.now(), rows }
+  return rows
+}
+
+// The model the CLI's `agent config set model=` wrote (settings.json `.model`).
+function readAgyModel(): string | null {
+  try {
+    const j = JSON.parse(readFileSync(join(homedir(), '.gemini', 'antigravity-cli', 'settings.json'), 'utf8'))
+    return typeof j?.model === 'string' && j.model.trim() ? j.model.trim() : null
+  } catch { return null }
+}
+
+async function modelTierPicker(): Promise<{ text: string; keyboard: InlineKeyboard }> {
+  let cur: string | undefined
+  try { const j = await run5dive(['agent', 'info', agentName(), '--json']); cur = j?.data?.model ?? undefined } catch {}
+  const listed = await listModels()
+  const on = tierOf(cur, MODEL_TIERS)
+  const kb = new InlineKeyboard()
+  for (const b of tierButtons(MODEL_TIERS, listed, cur, MODEL_NEEDS_PLAN)) kb.text(b.label, b.data).row()
+  return {
+    text: `🧠 Model: ${on ? on.name : (cur ?? `${CLI_LABEL} default`)}\n\nTap to switch. ${CLI_LABEL} restarts (~2s) to apply.`,
+    keyboard: kb,
+  }
+}
+
+// A tap on a picker button. Null when the data is not the picker's.
+async function handleModelTap(data: string, ackUpdateId?: number): Promise<{ alert: string } | { ack: string; text: string } | null> {
+  if (!MODEL_TIERS.length || !/^mdl(?:-x)?:/.test(data)) return null
+  const listed = await listModels()
+  const p = pickedTier(data, MODEL_TIERS, listed)
+  if (!p) return { alert: 'That model is no longer offered. Send /model again.' }
+  if (!p.offered) return { alert: `${p.tier.name} isn't on this ${CLI_LABEL} sign-in: it ${MODEL_NEEDS_PLAN}.` }
+  let cur: string | undefined
+  try { const j = await run5dive(['agent', 'info', agentName(), '--json']); cur = j?.data?.model ?? undefined } catch {}
+  const id = idForTier(p.tier, cur, MODEL_TIERS, listed)
+  if (id === cur) return { alert: `Already on ${p.tier.name}.` }
+  // Ack this tap's update before the CLI's restart tears the poller down, so
+  // Telegram does not redeliver it on the next boot (DIVE-13, as restartAgent).
+  if (ackUpdateId != null) {
+    try { await bot.api.getUpdates({ offset: ackUpdateId + 1, limit: 1, timeout: 0 }) } catch {}
+  }
+  try {
+    const j = await run5dive(['agent', 'config', agentName(), 'set', `model=${id}`, '--json'])
+    if (!j.ok) return { alert: `Couldn't switch: ${j.error?.message ?? 'failed to set model'}` }
+  } catch (e) {
+    return { alert: `Couldn't switch: ${e instanceof Error ? e.message : String(e)}` }
+  }
+  return { ack: `🧠 Model → ${p.tier.name}`, text: `🔁 Model → ${p.tier.name}. Restarting ${CLI_LABEL} (~2s) to apply.` }
 }
 
 // ── /login (DIVE-380): self-serve coding-CLI auth (self-poll types) ──────────
@@ -1551,6 +1660,15 @@ async function handleSlashCommand(ctx: Context, text: string): Promise<boolean> 
         return true
       }
       case 'model': {
+        // DIVE-10800: a bare /model on a runtime with tiers is the tap picker.
+        if (!cmdArg && MODEL_TIERS.length) {
+          const p = await modelTierPicker()
+          await bot.api.sendMessage(chat_id, p.text, {
+            reply_markup: p.keyboard,
+            ...(reply_to ? { reply_parameters: { message_id: reply_to } } : {}),
+          })
+          return true
+        }
         const r = await handleModelCommand(cmdArg)
         await md(r.text)
         if (r.switchTo) await restartAgent(agentName(), updateId)
@@ -2215,6 +2333,21 @@ bot.on('callback_query:data', async ctx => {
     dropButtons: () => ctx.editMessageReplyMarkup().then(() => {}, () => {}),
   }, accessDeps())) return
 
+  // DIVE-10800: a tap on the /model tier picker. The CLI writes the model and
+  // restarts the agent, so the keyboard goes first and the note says so.
+  const modelTap = await handleModelTap(data, ctx.update.update_id)
+  if (modelTap) {
+    if ('alert' in modelTap) {
+      await ctx.answerCallbackQuery({ text: modelTap.alert.slice(0, 190), show_alert: true }).catch(() => {})
+      return
+    }
+    await ctx.editMessageReplyMarkup().catch(() => {})
+    await ctx.answerCallbackQuery({ text: modelTap.ack }).catch(() => {})
+    const msg = ctx.callbackQuery.message
+    await bot.api.sendMessage(String(msg?.chat.id ?? senderId), modelTap.text).catch(() => {})
+    return
+  }
+
   // DIVE-332/335: tap on an auto-rendered Yes/No question button (the reply
   // tool appends `yn:yes`/`yn:no` when a reply ends in a single yes/no
   // question). Inject the plain 'yes'/'no' as a synthetic inbound — the exact
@@ -2793,6 +2926,8 @@ async function callTool(req: CallToolRequest) {
       case 'wait_for_message': {
         const requested = Number(args.timeout_seconds ?? 50)
         const seconds = Math.max(1, Math.min(50, isFinite(requested) ? requested : 50))
+        // DIVE-10800: the agent is waiting again, so the turn it was on is over.
+        liveStatus.end()
         const msg = await dequeueOrWait(seconds * 1000)
         if (!msg) {
           return { content: [{ type: 'text', text: `<telegram timeout=true seconds=${seconds}/>` }] }
@@ -2810,6 +2945,7 @@ async function callTool(req: CallToolRequest) {
         // Antigravity now has a message to work on — keep "typing…" visible while it
         // works (see startTypingLoop for when it stops).
         startTypingLoop(msg.chat_id, msg.message_thread_id)
+        liveStatus.start(msg.chat_id, msg.message_thread_id)
         try { writeFileSync(LAST_INBOUND_FILE, String(Date.now())) } catch {}
         if (batch.length === 1) {
           return { content: [{ type: 'text', text: formatInbound(msg) }] }
