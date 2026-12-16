@@ -6,6 +6,7 @@
 - The web chat: an agy seat now shows "working: <step>" like a Claude or Codex seat. The dashboard's `status-label.ts` reads agy's PreToolUse payload (`toolCall.name`, camelCase) through the new `hooks/agy-tools.ts`, which maps agy's tool names to the Claude ones the label rules know and never reads an argument; `server.ts` turns the status poll on for `--runtime=antigravity` once a Stop hook has stamped a turn. Wired by the 5dive CLI change in the same row.
 - The no-answer Stop notice says what happened in plain words instead of "🟢 agy: turn complete".
 - `test/dive10800-agy-live-status.test.ts` (16 arms).
+- Telegram `/model` on an agy agent is three buttons, Hydrogen · light, Neon · strong, Carbon · top (lodar 12-16: «Neon carbon hydrogen», ≈ Sonnet / Opus / Fable). A tap runs `5dive agent config <name> set model=gemini-4-<tier>` (the CLI writes agy's settings.json and restarts), keeping agy's effort suffix when the new tier lists it. What the sign-in offers is read from `agy models` (cached 10 min); a tier it lacks shows as "🔒 Carbon · needs a higher Google plan" and a tap only explains. A typed `/model <id>` the list lacks is refused before the restart (agy 1.5.32 refuses an unknown id: "invalid model selection"), and `/status` names the model from settings.json. The pure half is the new base file `model-tiers.ts`; grok has no tiers, so its `/model` is unchanged. `test/dive10800-agy-model-picker.test.ts` (17 arms).
 
 ### Added — telegram 0.5.161, telegram-codex 0.5.74: the owner's Undo, Keep and Turn on buttons for Root's guard steps (DIVE-10767)
 

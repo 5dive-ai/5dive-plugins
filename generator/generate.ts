@@ -62,6 +62,7 @@ const COPY_FILES = [
   'plan-limit.ts', // DIVE-7565: Grok's used-up-plan words + the opt-in box; switched off in every other runtime by the plan-limit-off block
   'livestatus.ts', // DIVE-10800: the per-turn working message (over progress.ts)
   'progress.ts', // DIVE-10800: byte copy of telegram-codex/progress.ts — copied byte-exact
+  'model-tiers.ts', // DIVE-10800: the /model tier picker's pure half — no tokens
   'pair.ts',
   'package.json',
   'AGENTS.md',

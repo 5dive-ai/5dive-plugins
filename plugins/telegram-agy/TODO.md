@@ -81,6 +81,8 @@ These don't translate to agy's runtime, mentioned for completeness:
   byte copy of telegram-codex's `progress.ts`); its step from a new PreToolUse
   `hooks/status-label.ts`, its end from a `turn-ended` stamp the Stop hook
   writes; the no-answer notice in plain words.
+  Same version: `/model` is a Hydrogen · Neon · Carbon tap picker read
+  against `agy models` (a tier the plan lacks is locked, not hidden).
 
 - v0.1.0 — initial fork from `telegram-grok` adapted to Antigravity (agy):
   - outbound + blocking inbound (`wait_for_message`, default/max 50s),
