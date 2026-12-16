@@ -93,7 +93,7 @@ import { parseConnectTap, connectStdin, parseConnectLink, parseConnectVerdict, r
 import { relayOwnerAskTap } from './owner-ask.ts'
 import { relayKnockTap } from './knocktap.ts'
 import { relayGuardTap } from './guardtap.ts'
-import { ownerOnlyRefusal, ownerOnlyTapCommand } from './ownercmd.ts'
+import { ownerOnlyRefusal, ownerOnlyTapCommand, FULL_OWNER_ONLY_COMMANDS } from './ownercmd.ts'
 import { parseAccessTap, resolveTarget, planTap, applyAdd, applyRemove, ownerIds, isOwner, guestIds, personLabel, agentNote, readStore, writeStore, pruneStore, findOpen, openCount, newRequestId, newPickId, ACCESS_STRINGS, REQUEST_TTL_MS, MAX_OPEN_REQUESTS, MAX_GUEST_BUTTONS, type AccessTap, type AccessRequest, type Person } from './accessreq.ts'
 import { tapContent, tapMeta, tapLogEntry } from './buttontap.ts'
 import { makeRouteProbe, makeSessionInjector, formatInjection } from './channelroute.ts'
@@ -5764,8 +5764,9 @@ for (const def of COMMAND_REGISTRY) {
       await ctx.reply(`Not paired — /${def.name} requires a paired session.`)
       return
     }
-    // DIVE-10812: a paired guest is not the owner; /stop, /clear, /restart are the owner's.
-    const ownerRefusal = ownerOnlyRefusal(gate.access, gate.senderId, def.name, liteLang(ctx.from?.language_code))
+    // DIVE-10812: a paired guest is not the owner; every command that acts on
+    // the shared session or the box is the owner's (list and reasons: ownercmd.ts).
+    const ownerRefusal = ownerOnlyRefusal(gate.access, gate.senderId, def.name, liteLang(ctx.from?.language_code), FULL_OWNER_ONLY_COMMANDS)
     if (ownerRefusal) {
       await ctx.reply(ownerRefusal)
       return
@@ -6865,9 +6866,10 @@ bot.on('callback_query:data', async ctx => {
   // wiping the conversation from the chat, so the lite keyboard never offers
   // it and a stale or forged tap falls through to ho:skip below.
   // DIVE-10812: Clear now, Remember & clear and Restart act on the shared
-  // session like /clear and /restart: a guest's tap is refused, nothing runs.
+  // session like /clear and /restart, and the /model, /account and /alerts
+  // pickers like their commands: a guest's tap is refused, nothing runs.
   const hoCmd = ownerOnlyTapCommand(data)
-  const hoRefusal = hoCmd ? ownerOnlyRefusal(access, senderId, hoCmd, liteLang(ctx.from.language_code)) : null
+  const hoRefusal = hoCmd ? ownerOnlyRefusal(access, senderId, hoCmd, liteLang(ctx.from.language_code), FULL_OWNER_ONLY_COMMANDS) : null
   if (hoRefusal) {
     await ctx.answerCallbackQuery({ text: hoRefusal }).catch(() => {})
     return
