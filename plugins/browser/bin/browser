@@ -10083,10 +10083,17 @@ _saved_host_within() {  # <host> <site>
   [[ -n "$h" && -n "$b" && ( "$h" == "$b" || "$h" == *".$b" ) ]]
 }
 
-# The host an act starts on: its URL, else its first goto.
-_act_start_host() {  # <url> <steps>
+# The host an act starts on: its URL, else its first goto, else the page the
+# served <site> browser was left on (DIVE-10780). `act <url>` for the page that
+# browser already holds drops the URL (DIVE-6247), so an act on that page that
+# typed a saved login or uploaded a saved document had no start and was refused
+# by both rules at once: "give act no URL" and "name the page it starts on". The
+# page is only where the act starts: the driver still checks every saved login's
+# host on the page at the moment it types (savedHostCheck).
+_act_start_host() {  # <url> <steps> [<site>]
   local u="$1" h
   [[ -n "$u" ]] || u="$(jq -r '[.[] | select(.op == "goto") | .url // empty] | first // empty' <<<"$2")"
+  [[ -n "$u" || -z "${3:-}" ]] || u="$(_crumb_url "$3" 2>/dev/null)" || u=""
   [[ "$u" =~ ^https?://[^/]+ ]] || return 1
   h="${u#*://}"; h="${h%%/*}"; h="${h%%\?*}"; h="${h##*@}"; h="${h%%:*}"
   printf '%s' "${h,,}"
@@ -10103,8 +10110,8 @@ _act_saved_escalate() {  # <act argv...>
     else
       seat="$(id -un)"
     fi
-    local start; start="$(_act_start_host "$url" "$steps")" \
-      || die "$E_USAGE" "an act that types a saved login names the page it starts on (act <url> …), so the box knows which site the login is for"
+    local start; start="$(_act_start_host "$url" "$steps" "$site")" \
+      || die "$E_USAGE" "an act that types a saved login or uploads a saved document names the page it starts on (act <url> …), or continues the page a served browser holds, so the box knows which site it is for"
     # DIVE-10699: a saved document leaves root only for a run the owner said yes
     # to, checked HERE (a seat can pass any --approved to its own sudo).
     local docs_ok=0

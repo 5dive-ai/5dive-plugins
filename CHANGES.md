@@ -6,6 +6,10 @@
 - Mirrors the knock tap (`kn:`, DIVE-8036), with one difference: no `sudo`. The CLI crosses to root through its own sudoers line, so the bridge runs the bare `5dive` with an argv array (no shell) and a 45 s timeout. telegram: wired in `server.ts` before the generic bridge; telegram-codex: `owner-taps.ts` (`OWNED_RE`, new `bare5dive` dep) and `taps.ts` (`SYSTEM_TAP_RE`, so the nonce is never handed to the agent). `guardtap.ts` is a byte copy in both; the Codex parity test checks it. Depends on the `5dive guard` CLI change in the same row.
 - `test/dive10767-guard-tap.test.ts`.
 
+### Fixed — browser 1.117.1 mirror: a saved document or login on the page the browser already holds (DIVE-10780)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10780 (1.117.1). An upload of a Vault document to the page the agent had just opened was refused both ways (exit 64): the act dropped its URL because the browser already held that page, and the saved-value hop then refused for a missing start page. The start now falls back to that profile's page; the driver still checks a login's host where it types. The use-browser skill's trigger line names Vault documents.
+
 ### Added — browser 1.117.0 mirror: documents in the Vault, used only after the owner's yes (DIVE-10699)
 
 - `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch dive-10699-vault-docs (1.117.0), on top of the 1.116.0 mirror, and carrying 1.116.1 (DIVE-10708: a box that cannot show a browser sends no Connect button). lodar 12-15: «can we also add documents to vault? like company papers / ids / contracts?». A document saved on the box goes to a site as an upload step `"saved":"<name>.doc"`, or is read with `doc-read <name> --why=…`; both ask the owner every time (kind `document`, no policy allows it), and before the yes the seat gets only an empty stand-in. Also fixed: both step loops dropped `sign` from an upload, so a saved signature's upload never asked; and an approved `sign-pdf` looped through sudo on a real box. The parity job runs the new doc-read harness.
