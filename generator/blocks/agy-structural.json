@@ -8,7 +8,7 @@
   },
   {
     "find": "// /status — mirrors the Claude telegram plugin's layout as closely as the\n// CLI runtime allows. Antigravity has no session-status / usage cache like claude's,\n// so `status` is derived from the bridge (listening vs working) and usage is\n// omitted rather than faked.\n// Normalise a `--version` blob to a leading \"v<semver>\" (\"5dive 0.1.23\"",
-    "replace": "// /status — mirrors the Claude telegram plugin's layout as closely as the\n// CLI runtime allows. Antigravity has no session-status / usage cache and no\n// model config key (the model is chosen in its in-CLI picker), so `status` is\n// derived from the bridge and `model` is shown as picker-managed.\n// Normalise a `--version` blob to a leading \"v<semver>\" (\"5dive 0.1.23\"",
+    "replace": "// /status — mirrors the Claude telegram plugin's layout as closely as the\n// CLI runtime allows. Antigravity has no session-status / usage cache, so\n// `status` is derived from the bridge; `model` is the settings.json key the\n// CLI's `agent config set model=` writes (DIVE-10800).\n// Normalise a `--version` blob to a leading \"v<semver>\" (\"5dive 0.1.23\"",
     "files": [
       "server.ts"
     ]
@@ -22,7 +22,7 @@
   },
   {
     "find": "  lines.push(`status: ${bridgeStatus()}`)\n  const model = readConfigModel()\n  const effort = readConfigKey('model_reasoning_effort')\n  if (model) lines.push(`model: ${model}${effort ? ` · ${effort}` : ''}`)\n  lines.push(`uptime: ${formatDuration(agentUptimeMs())}`)",
-    "replace": "  lines.push(`status: ${bridgeStatus()}`)\n  lines.push(`model: (selected in the agy picker)`)\n  lines.push(`uptime: ${formatDuration(agentUptimeMs())}`)",
+    "replace": "  lines.push(`status: ${bridgeStatus()}`)\n  lines.push(`model: ${readAgyModel() ?? '(agy default)'}`)\n  lines.push(`uptime: ${formatDuration(agentUptimeMs())}`)",
     "files": [
       "server.ts"
     ]
@@ -36,7 +36,7 @@
   },
   {
     "find": "// restart ourselves. Current model comes from `agent info` (live-reads config).\nasync function handleModelCommand(arg: string): Promise<{ text: string; switchTo?: string }> {",
-    "replace": "// restart ourselves. Current model comes from `agent info` (live-reads config).\n// Antigravity's valid ids are server-driven; a deprecated/unknown id falls back\n// to the default with a notice in agy's own UI.\nasync function handleModelCommand(arg: string): Promise<{ text: string; switchTo?: string }> {",
+    "replace": "// restart ourselves. Current model comes from `agent info` (live-reads config).\n// Antigravity's valid ids are the account's own `agy models` list; an id it\n// lacks is refused before the restart (DIVE-10800). A bare /model is the tier\n// picker below, so the no-argument text here is only a fallback.\nasync function handleModelCommand(arg: string): Promise<{ text: string; switchTo?: string }> {",
     "files": [
       "server.ts"
     ]
@@ -50,14 +50,14 @@
   },
   {
     "find": "      `*model* — ${CLI_LABEL}\\n\\n` +\n      `current: \\`${cur ?? '(CLI default)'}\\`\\n\\n` +\n      `Switch with \\`/model <id>\\` — any valid ${CLI_LABEL} model id. The agent restarts (~2s) to apply.`,\n    }",
-    "replace": "      `*model* — ${CLI_LABEL}\\n\\n` +\n      `current: \\`${cur ?? '(default — picker-managed)'}\\`\\n\\n` +\n      `Switch with \\`/model <id>\\` — sets Antigravity's model and restarts (~2s). ` +\n      `Valid ids are server-driven; a deprecated/unknown id falls back to the default with a notice in agy.`,\n    }",
+    "replace": "      `*model* — ${CLI_LABEL}\\n\\n` +\n      `current: \\`${cur ?? '(default — picker-managed)'}\\`\\n\\n` +\n      `Switch with \\`/model <id>\\` — sets Antigravity's model and restarts (~2s). ` +\n      `Valid ids are the ones \\`agy models\\` lists for this sign-in.`,\n    }",
     "files": [
       "server.ts"
     ]
   },
   {
     "find": "  }\n  return { text: `🔁 model → \\`${name}\\`\\nrestarting ${CLI_LABEL} (~2s) to apply…` }\n}",
-    "replace": "  }\n  return { text: `🔁 model → \\`${name}\\`\\nrestarting ${CLI_LABEL} (~2s) to apply… (if that id isn't available, agy falls back to its default and says so)` }\n}",
+    "replace": "  }\n  return { text: `🔁 model → \\`${name}\\`\\nrestarting ${CLI_LABEL} (~2s) to apply…` }\n}",
     "files": [
       "server.ts"
     ]
@@ -114,6 +114,13 @@
   {
     "find": "    rearmKicks += 1\n    lastServerActivity = now  // reset clock; wait before the next kick\n    // Repeated kicks aren't reviving the loop → a quota/auth/wedge stall the",
     "replace": "    rearmKicks += 1\n    lastServerActivity = Date.now()  // reset clock; wait before the next kick\n    // Repeated kicks aren't reviving the loop → a quota/auth/wedge stall the",
+    "files": [
+      "server.ts"
+    ]
+  },
+  {
+    "find": "// runtime has none, so `/model` keeps the typed form above.\nconst MODEL_TIERS: ModelTier[] = []\nconst MODEL_NEEDS_PLAN = 'needs a higher plan'\n\n// The account's own model list, or null when this runtime has no list to read.\nasync function listModels(): Promise<ModelChoice[] | null> { return null }\n",
+    "replace": "// runtime is Antigravity: its Gemini 4 tiers, light · strong · top (lodar, DIVE-10800:\n// Hydrogen / Neon / Carbon ≈ Sonnet / Opus / Fable). Each bare id is one agy\n// accepts (agy 1.5.32: `--model gemini-4-carbon` starts on gemini-4-carbon).\nconst MODEL_TIERS: ModelTier[] = [\n  { id: 'gemini-4-hydrogen', name: 'Hydrogen', note: 'light' },\n  { id: 'gemini-4-neon', name: 'Neon', note: 'strong' },\n  { id: 'gemini-4-carbon', name: 'Carbon', note: 'top' },\n]\nconst MODEL_NEEDS_PLAN = 'needs a higher Google plan'\n\n// The account's own model list: `agy models` prints `<id>\\t<label>` per model\n// this sign-in serves. Read at most every 10 minutes; null when it fails, and\n// then the picker marks nothing (it cannot know).\nconst AGY_MODELS_BIN = process.env.AGY_BIN ?? '/home/claude/.local/bin/agy'\nconst AGY_MODELS_TTL_MS = 10 * 60_000\nlet agyModelsCache: { at: number; rows: ModelChoice[] } | null = null\nasync function listModels(): Promise<ModelChoice[] | null> {\n  if (agyModelsCache && Date.now() - agyModelsCache.at < AGY_MODELS_TTL_MS) return agyModelsCache.rows\n  const out = await new Promise<string | null>(resolve => {\n    require('child_process').execFile(AGY_MODELS_BIN, ['models'], { timeout: 30_000, cwd: homedir() },\n      (err: any, stdout: string) => resolve(err ? null : String(stdout || '')))\n  })\n  const rows = parseModelList(out)\n  if (!rows.length) return null\n  agyModelsCache = { at: Date.now(), rows }\n  return rows\n}\n\n// The model the CLI's `agent config set model=` wrote (settings.json `.model`).\nfunction readAgyModel(): string | null {\n  try {\n    const j = JSON.parse(readFileSync(join(homedir(), '.gemini', 'antigravity-cli', 'settings.json'), 'utf8'))\n    return typeof j?.model === 'string' && j.model.trim() ? j.model.trim() : null\n  } catch { return null }\n}\n",
     "files": [
       "server.ts"
     ]

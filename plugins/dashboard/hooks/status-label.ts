@@ -13,10 +13,14 @@ import { readPayload } from './lib/payload'
 import { labelFor } from './lib/status-label'
 import { statusLabelPath } from './lib/dashboard-chat'
 import { asClaudeTool } from './codex-tools'
+import { fromAgyPayload } from './agy-tools'
 
 const DASHBOARD_TOOL_PREFIX = 'mcp__plugin_dashboard_dashboard__'
 
-const payload = await readPayload<{ tool_name?: string; tool_input?: unknown }>()
+// DIVE-10800: an Antigravity seat runs this hook too (5dive-agent-start wires
+// it into agy's hooks.json); its payload is read as the Claude call it is.
+const payload = fromAgyPayload(await readPayload(),
+  server => server === 'dashboard' ? DASHBOARD_TOOL_PREFIX : `mcp__${server}__`)
 // DIVE-9646: the same hook runs on a Codex seat (fivedive.codex_hooks in the
 // manifest); its tool names are read as the Claude tool they are.
 const label = labelFor(asClaudeTool(payload.tool_name), payload.tool_input, DASHBOARD_TOOL_PREFIX)

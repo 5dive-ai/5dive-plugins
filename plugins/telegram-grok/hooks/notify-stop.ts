@@ -19,14 +19,22 @@
  * tells them it's done, so the Stop ping would be duplicate).
  */
 
-import { readFileSync, existsSync } from 'fs'
+import { readFileSync, existsSync, writeFileSync, renameSync } from 'fs'
 import { homedir } from 'os'
 import { join } from 'path'
 
-if (process.env.GROK_NOTIFY_DISABLED === '1') process.exit(0)
-
 const STATE_DIR = process.env.TELEGRAM_STATE_DIR
   ?? join(process.env.GROK_HOME ?? join(homedir(), '.grok'), 'channels', 'telegram')
+
+// DIVE-10800: the turn is over. The server closes its "⏳ Working on it"
+// message on this stamp (livestatus.ts), whatever the ping below decides.
+try {
+  const f = join(STATE_DIR, 'turn-ended')
+  writeFileSync(`${f}.tmp.${process.pid}`, `${Date.now()}\n`, { mode: 0o600 })
+  renameSync(`${f}.tmp.${process.pid}`, f)
+} catch {}
+
+if (process.env.GROK_NOTIFY_DISABLED === '1') process.exit(0)
 const LAST_REPLY_FILE = join(STATE_DIR, 'last-reply.stamp')
 const LAST_INBOUND_FILE = join(STATE_DIR, 'last-inbound.stamp')
 
@@ -66,7 +74,9 @@ try {
 const recipients = access.allowFrom ?? []
 if (recipients.length === 0) process.exit(0)
 
-const text = process.env.GROK_NOTIFY_TEXT ?? '🟢 grok: turn complete'
+// DIVE-10800: plain words. "turn complete" told the owner nothing they could
+// act on; what happened is that the agent worked and sent no answer.
+const text = process.env.GROK_NOTIFY_TEXT ?? 'Grok finished working on your message but sent no answer. Ask again if you still need one.'
 
 await Promise.all(recipients.map(chat_id =>
   fetch(`https://api.telegram.org/bot${TOKEN}/sendMessage`, {
