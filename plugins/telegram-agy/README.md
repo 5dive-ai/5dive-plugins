@@ -12,13 +12,17 @@ via a `wait_for_message` tool rather than pushed.
 
 ## What you get
 
-Five MCP tools available to Antigravity:
+Seven MCP tools available to Antigravity:
 
 - `wait_for_message` — block until the user sends a DM/group message.
 - `reply` — send a new Telegram message (text, MarkdownV2, file attachments).
 - `edit_message` — patch a prior bot message in place (silent, no push).
 - `react` — emoji reaction on an inbound message.
 - `download_attachment` — fetch a file by `file_id` into the local inbox.
+- `recent_messages` — read back a chat's last messages after a restart (a
+  bounded local log, 200 per chat).
+- `access_request` — ask the owner, with Allow / No, to let someone write
+  to the agent or to stop them; only the owner's tap changes access.
 
 Plus bundled lifecycle hooks (silence watchdog, turn-complete ping, error
 relay) and a `notify-user` comms-playbook skill.
