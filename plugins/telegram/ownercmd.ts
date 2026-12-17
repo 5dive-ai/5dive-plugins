@@ -77,7 +77,10 @@
 // the taps; commands.ts is not touched (its bytes are pinned).
 
 import { isOwner, type AccessLike } from './accessreq.ts'
-import type { Lang } from './hooks/lib/lite.ts'
+// The chat's language: the same two as hooks/lib/lite.ts's Lang, declared here
+// so this file needs nothing but accessreq.ts. The other Telegram bridges
+// ship a byte copy of it (DIVE-10819), and they have no hooks/lib/.
+export type Lang = 'ru' | 'en'
 
 /** Lite and full: the commands that act on the agent's shared session. */
 export const OWNER_ONLY_COMMANDS: readonly string[] = ['stop', 'clear', 'restart']

@@ -60,7 +60,8 @@ import {
   appendMessage as msglogAppend, formatRecent as msglogFormat, mostRecentChatId as msglogMostRecent,
   readMessages as msglogRead, MSGLOG_MAX_PER_CHAT,
 } from './msglog.ts'
-import { proposeAccess, routeAccessTap, handleUsersShared, type AccessDeps, type PrivResult } from './access-taps.ts'
+import { proposeAccess, routeAccessTap, handleUsersShared, langOf, type AccessDeps, type PrivResult } from './access-taps.ts'
+import { ownerOnlyRefusal, ownerOnlyTapRefusal, ownerMayAct, FULL_OWNER_ONLY_COMMANDS, OWNER_ONLY_TEXT } from './ownercmd.ts' // DIVE-10819
 import type { AccessLike } from './accessreq.ts'
 
 const PLUGIN_VERSION = (() => {
@@ -1618,6 +1619,19 @@ async function handleSlashCommand(ctx: Context, text: string): Promise<boolean> 
     ...(reply_to ? { reply_parameters: { message_id: reply_to } } : {}),
   })
 
+  // DIVE-10819 (DIVE-10812 on this bridge): allowFrom admits the owner's guests
+  // too. Every command that acts on the session everyone in the chat shares, or
+  // on the box (stop, restart, model, login, agents, a row, the gate inbox), is
+  // the owner's: a guest gets one plain line and nothing runs (the list and
+  // why: ownercmd.ts).
+  const ownerRefusal = ownerOnlyRefusal(loadAccess(), ctx.from ? String(ctx.from.id) : undefined, cmd, langOf(ctx.from?.language_code), FULL_OWNER_ONLY_COMMANDS)
+  if (ownerRefusal) {
+    await bot.api.sendMessage(chat_id, ownerRefusal, {
+      ...(reply_to ? { reply_parameters: { message_id: reply_to } } : {}),
+    }).catch(() => {})
+    return true
+  }
+
   try {
     switch (cmd) {
       case 'help':
@@ -2153,10 +2167,13 @@ async function handleInboxRequest(senderId: string): Promise<string | null> {
 // contains "approve". run5dive reject (no 5dive on host / OSS) → stay silent.
 const BULK_RECS_RE = /^\s*(?:go with (?:the |your )?recs(?:ommendations)?|approve all|clear all(?: gates)?)\s*[.!]?\s*$/i
 const APPROVE_ONE_RE = /^\s*approve\s+(DIVE-\d+|\d+)\s*[.!]?\s*$/i
-bot.hears([BULK_RECS_RE, APPROVE_ONE_RE], async ctx => {
+bot.hears([BULK_RECS_RE, APPROVE_ONE_RE], async (ctx, next) => {
   if (ctx.chat?.type !== 'private') return // "your own channel" = a DM, never a group
   const senderId = String(ctx.from?.id ?? '')
   if (!loadAccess().allowFrom.includes(senderId)) return
+  // DIVE-10819: "approve all" clears the owner's gates, so only an owner's
+  // counts; a guest's goes on to the message bridge like any message.
+  if (!ownerMayAct(loadAccess(), senderId)) return next()
   const text = ctx.message?.text ?? ''
   const one = APPROVE_ONE_RE.exec(text)
   const args = ['task', 'clear-recs', `--channel-proof=${senderId}`, '--json']
@@ -2319,6 +2336,23 @@ bot.on('callback_query:data', async ctx => {
   if (!loadAccess().allowFrom.includes(senderId)) {
     await ctx.answerCallbackQuery({ text: 'Not authorized.' }).catch(() => {})
     return
+  }
+  // DIVE-10819 (DIVE-10812 on this bridge): allowFrom admits the owner's
+  // guests too. A button that acts on the shared session or the box's queue
+  // (a gate answer, a row action, the /model picker) is the owner's: a guest's
+  // tap is refused and nothing runs. The Claude plugin's prefixes are decided
+  // in ownercmd.ts; this bridge adds the /model picker (mdl:, mdl-x:). Open,
+  // and why: yn: opt: and any agent-sent button reach the agent as the
+  // tapper's message; acc: (access_request) is applied only for an owner by
+  // access-taps.ts itself.
+  {
+    const refusalLang = langOf(ctx.from?.language_code)
+    const tapRefusal = ownerOnlyTapRefusal(loadAccess(), senderId, data, refusalLang)
+      ?? (/^mdl(?:-x)?:/.test(data) && !ownerMayAct(loadAccess(), senderId) ? OWNER_ONLY_TEXT[refusalLang] : null)
+    if (tapRefusal) {
+      await ctx.answerCallbackQuery({ text: tapRefusal }).catch(() => {})
+      return
+    }
   }
 
   // DIVE-10806: Allow / No on an access_request. Answered here, never handed to
