@@ -3075,6 +3075,27 @@ _site_probe_wait_ms() {
   w=$(jq -r '.probe.wait_ms // empty' "$a" 2>/dev/null)
   [[ "$w" =~ ^[0-9]{1,5}$ ]] && echo "$w"
 }
+# ONE TAB PER SITE (DIVE-10842). Some web apps (Telegram Web /a/ and /k/) hold
+# an origin-wide single-tab lock: opening a second tab for a probe, read or
+# render kicks the live tab into "[Inactive] Many sessions... Reload App".
+_site_single_tab() {
+  [[ -n "${1:-}" ]] || return 1
+  local a; a="$(_adapter_path "$1")"
+  [[ -f "$a" && "$(jq -r '.probe.single_tab // false' "$a" 2>/dev/null)" == true ]]
+}
+_site_conflict_marker() {
+  [[ -n "${1:-}" ]] || return 0
+  local a; a="$(_adapter_path "$1")"
+  [[ -f "$a" ]] && jq -r '.probe.conflict_when_dom_matches // empty' "$a" 2>/dev/null
+}
+_single_tab_json() {  # <site> -> '{}' or '{"single_tab":true[, "conflict":"…"]}'
+  if _site_single_tab "${1:-}"; then
+    local cf; cf="$(_site_conflict_marker "$1")"
+    jq -nc --arg cf "$cf" '{single_tab:true} + (if $cf == "" then {} else {conflict:$cf} end)'
+  else
+    printf '{}\n'
+  fi
+}
 # THERE IS DELIBERATELY NO BYPASS BEHIND THIS. It classifies, names a human, and
 # stops. Decided 2026-09-07: "if a platform presents a security challenge, the
 # executor stops and requests human action rather than attempting to bypass it."
@@ -3751,9 +3772,9 @@ _probe() {
       # the verdict below is still made HERE, by grep, on the document it sends
       # back. Two regex engines must never both be allowed to decide a login.
       _daemon_call "$dir" "$(jq -nc --arg u "$url" --arg o "$marker" --arg i "$positive" \
-            --arg c "$challenge" --arg l "$landed" --argjson w "$total" \
+            --arg c "$challenge" --arg l "$landed" --argjson w "$total" --argjson sgl "$(_single_tab_json "$site")" \
             '{op:"probe", url:$u, wait:$w, until:({logged_out:$o, logged_in:$i, challenge:$c}
-              + (if $l == "" then {} else {logged_in_url:$l} end)), report_url:true}')" \
+              + (if $l == "" then {} else {logged_in_url:$l} end)), report_url:true} + $sgl')" \
           >"$dom" 2>"$dom.err"
       rc=$?
     else
@@ -5038,8 +5059,8 @@ _run_session_plan() {  # <adapter> <action> <args> <settle> <guard> <approved> <
       --argjson args "$3" --argjson l "$(_daemon_lease_json)" \
       --argjson st "$(_settle_json "$4")" --argjson g "$5" --argjson ap "$6" \
       --argjson ak "${_RUN_AK:-$(_policy_allowed)}" --argjson gt "$(_gates_json "$7")" --argjson lj "$(_landing_json "$7" 0)" \
-      --argjson bd "${_ACT_BIND:-null}" \
-      '{op:"plan", steps:$steps, args:$args, guard:$g, approved:$ap, approved_bind:$bd, allow_kinds:$ak} + $st + $l + $lj + $gt'
+      --argjson bd "${_ACT_BIND:-null}" --argjson sgl "$(_single_tab_json "$7")" \
+      '{op:"plan", steps:$steps, args:$args, guard:$g, approved:$ap, approved_bind:$bd, allow_kinds:$ak} + $st + $l + $lj + $gt + $sgl'
 }
 
 # WHAT FOLLOWS EITHER EXECUTOR, in one place for the reason _run_verify is one
@@ -5251,8 +5272,8 @@ cmd_tree() {
     # being a handle into the browser that printed it, so which process did the
     # walk is not a property the answer carries.
     plan=$(jq -nc --arg u "$url" --argjson i "$interactive" --argjson l "$(_daemon_lease_json)" \
-        --argjson st "$(_settle_json "$settle")" \
-        '{op:"tree", url:$u, interactive:($i==1)} + $st + $l')
+        --argjson st "$(_settle_json "$settle")" --argjson sgl "$(_single_tab_json "$site")" \
+        '{op:"tree", url:$u, interactive:($i==1)} + $st + $l + $sgl')
     out=$(_daemon_call "$_PG_DIR" "$plan") \
       || die "$E_UNAVAILABLE" "the warm session could not enumerate $url (its own reason is above)."
   else
@@ -5496,8 +5517,8 @@ cmd_capture() {
     ( umask 077
       _daemon_call "$dir" "$(jq -nc --arg u "$url" --arg o "$(_site_logged_out_marker "$site")" \
             --arg i "$(_site_logged_in_marker "$site")" --arg c "$(_site_challenge_marker "$site")" \
-            --argjson w "${FIVEDIVE_BROWSER_PROBE_WAIT_MS:-8000}" \
-            '{op:"probe", url:$u, wait:$w, until:{logged_out:$o, logged_in:$i, challenge:$c}}')" \
+            --argjson w "${FIVEDIVE_BROWSER_PROBE_WAIT_MS:-8000}" --argjson sgl "$(_single_tab_json "$site")" \
+            '{op:"probe", url:$u, wait:$w, until:{logged_out:$o, logged_in:$i, challenge:$c}} + $sgl')" \
         >"$out/signed-in.html" 2>/dev/null )
     irc=$?
   else
@@ -6396,11 +6417,12 @@ _daemon_call() {  # _daemon_call <profile-dir> <request-json>
 # chrome asked for --screenshot and --dump-dom gives whichever that build likes);
 # here the same page object answers both, so the DOM really is the DOM of the
 # image, which the cold path cannot promise.
-_daemon_render() {  # _daemon_render <dir> <url> <w> <h> <full> <wait-ms> [<wait-for>]
+_daemon_render() {  # _daemon_render <dir> <url> <w> <h> <full> <wait-ms> [<wait-for>] [<site>]
   _daemon_call "$1" "$(jq -nc --arg u "$2" --argjson w "$3" --argjson h "$4" \
       --argjson f "$5" --argjson t "$6" --arg wf "${7:-}" --argjson l "$(_daemon_lease_json)" \
+      --argjson sgl "$(_single_tab_json "${8:-${_PG_SITE:-}}")" \
       '{op:"render", url:$u, width:$w, height:$h, full:$f, wait:$t}
-       + (if $wf == "" then {} else {wait_for:$wf} end) + $l')"
+       + (if $wf == "" then {} else {wait_for:$wf} end) + $l + $sgl')"
 }
 
 _daemon_lease_json() {
@@ -8689,7 +8711,8 @@ _cmd_read_like() { # _cmd_read_like read|links <site> <url> [flags]
     [[ "$wait" == "$READ_WAIT_DEFAULT" ]] || settle="$wait"
     if [[ -z "$wait_for" ]]; then
       rj=$(_daemon_call "$dir" "$(jq -nc --arg u "$url" --argjson t "$settle" --argjson l "$(_daemon_lease_json)" \
-           --arg xs "$(_extract_sha)" '{op:"read", urls:[$u], wait:$t, extract:$xs} + $l')" 2>"$stage/read.err") || crc=$?
+           --arg xs "$(_extract_sha)" --argjson sgl "$(_single_tab_json "$site")" \
+           '{op:"read", urls:[$u], wait:$t, extract:$xs} + $l + $sgl')" 2>"$stage/read.err") || crc=$?
       if (( crc == 0 )) && [[ "$(jq -r '.pages[0].ok // false' <<<"$rj" 2>/dev/null)" == true ]]; then
         jq -r '.pages[0].html' <<<"$rj" > "$stage/page.html"
         _take_extracted "$rj" '.pages[0].extracted' "$stage"
@@ -8891,7 +8914,8 @@ _cmd_read_many() {  # _cmd_read_many <site> <full> <wait-ms> <url>...
     local settle="${FIVEDIVE_BROWSER_TREE_SETTLE_MS:-$SNAP_SETTLE_DEFAULT}"
     [[ "$wait" == "$READ_WAIT_DEFAULT" ]] || settle="$wait"
     rj=$(_daemon_call "$dir" "$(jq -nc --argjson t "$settle" --argjson l "$(_daemon_lease_json)" --arg xs "$(_extract_sha)" \
-         '{op:"read", urls:$ARGS.positional, wait:$t, extract:$xs} + $l' --args "${urls[@]}")" 2>"$stage/read.err") || crc=$?
+         --argjson sgl "$(_single_tab_json "$site")" \
+         '{op:"read", urls:$ARGS.positional, wait:$t, extract:$xs} + $l + $sgl' --args "${urls[@]}")" 2>"$stage/read.err") || crc=$?
     if (( crc == 0 )) && jq -e '.pages | length > 0' <<<"$rj" >/dev/null 2>&1; then
       for ((k = 0; k < n; k++)); do
         if [[ "$(jq -r --argjson k "$k" '.pages[$k].ok // false' <<<"$rj")" == true ]]; then
@@ -9204,12 +9228,12 @@ cmd_snapshot() {
     plan=$(jq -nc --arg u "$url" --arg h "$stage/page.html" --arg s "$png" \
         --argjson i "$interactive" --argjson f "$full" --argjson l "$(_daemon_lease_json)" \
         --argjson n "$inline" --argjson st "$(_settle_json "$settle")" --arg wf "$wait_for" --arg xs "$(_extract_sha)" \
-        --argjson sm "$ACT_STEP_MS" --argjson here "$here" \
+        --argjson sm "$ACT_STEP_MS" --argjson here "$here" --argjson sgl "$(_single_tab_json "$site")" \
         '{op:"snapshot", url:$u, extract:$xs, look:true, step_ms:$sm, here:($here==1),
           html:(if $n==1 then null else $h end),
           shot:(if $n==1 then (if $s=="" then null else true end) elif $s=="" then null else $s end),
           inline:($n==1), interactive:($i==1), full:($f==1)}
-         + (if $wf == "" then {} else {wait_for:$wf} end) + $st + $l')
+         + (if $wf == "" then {} else {wait_for:$wf} end) + $st + $l + $sgl')
     payload=$(_daemon_call "$_PG_DIR" "$plan") \
       || die "$E_UNAVAILABLE" "the warm session could not capture $url (its own reason is above)."
     _take_extracted "$payload" .extracted "$stage"
@@ -10701,11 +10725,11 @@ _act_session() {  # <site> <steps-file> <approved> <shot> <settle> <report> <all
   plan=$(jq -nc --slurpfile sf "$steps_file" --argjson a "$is_approved" --argjson sh "$shot" --argjson ro "${_ACT_RO:-0}" \
       --argjson l "$(_daemon_lease_json)" --argjson st "$(_settle_json "$settle")" --argjson r "$report" \
       --argjson ak "$allow_kinds" --argjson gt "$(_gates_json "$site")" --argjson lj "$(_landing_json "$site" 0)" --argjson stay "$_ACT_STAY" \
-      --argjson sm "$ACT_STEP_MS" --arg xs "$xs" --argjson bd "${_ACT_BIND:-null}" \
+      --argjson sm "$ACT_STEP_MS" --arg xs "$xs" --argjson bd "${_ACT_BIND:-null}" --argjson sgl "$(_single_tab_json "$site")" \
       '$sf[0] as $s | {op:"plan", steps:$s, args:{}, literal:true, guard:true, approved:$a, approved_bind:$bd, allow_kinds:$ak, stay:($stay==1), step_ms:$sm,
         look:($ro != 1), split:true,
         report:(if $ro == 1 then {bare:true} else ({shot:($sh==1), tree:true, downloads:true} + $r) end)}
-       + (if $xs == "" then {} else {extract:$xs} end) + $st + $l + $lj + $gt')
+       + (if $xs == "" then {} else {extract:$xs} end) + $st + $l + $lj + $gt + $sgl')
   # To a FILE, not a variable: a download comes back in this payload (DIVE-5751).
   _daemon_call "$_PG_DIR" "$plan" >"$payload" 2>>"$errf" || rc=$?
   _act_downloads_unpack "$payload" "$stage/downloads"

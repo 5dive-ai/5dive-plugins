@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed — browser 1.117.3 mirror: single-tab sites like Telegram Web stay on one tab across probes and verbs (DIVE-10842, DIVE-10878)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser main `9763249` (#229, 1.117.3). Every warm `act`, `snapshot`, `read`, `shot`, `tree`, `status`, and scheduled `probe-all` previously opened a second tab for `probeRequest`, tripping Telegram Web's single-tab lock (`[Inactive] Many sessions. So conflict... Reload App`) and leaving the next verb on an inactive tab. `adapters/web.telegram.org.json` now sets `probe.single_tab: true` and `probe.conflict_when_dom_matches`, `bin/browser` propagates those flags to daemon requests, and `bin/session-daemon` reuses the existing tab on that host across `probe`, `plan`, `snapshot`, `tree`, `read`, and `render`, closes stray duplicate tabs, awaits scratch-tab teardown when no tab existed, and heals a kept tab once if stuck on its conflict screen (never while a person is in the viewer or holds a handoff).
+
 ### Fixed — devteam 0.4.10: `task deliver` run outside a checkout uses the row's own one (DIVE-10876)
 
 - A delivery run from `$HOME` was refused (DIVE-4733), and a seat that does not retry from its worktree went idle with graded work undelivered. Before refusing, `task deliver` now looks for the row's checkout from its `Branch:` line (checkouts under `$HOME/wt`) or a `Worktree:` path, keeping only the delivered pull request's repo and the result's `DELIVERED-SHA` (or a clean tree when none is stated). Exactly one match: it records that checkout's HEAD. Zero or several: the same refusal as before, and several are named.
