@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed — browser 1.117.2 mirror: Telegram login view and probe use Web A (`/a/`) instead of Web K (`/k/`) (DIVE-10850)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch `dive-10850-telegram-web-a` (1.117.2). On a fresh profile, Telegram Web K (`/k/`) stalled in `serve --login` (frozen QR code, empty Country field on phone form) while Web A (`/a/`) rotated its QR normally. `adapters/web.telegram.org.json` now opens `https://web.telegram.org/a/` for the login view, probe, and site-default verbs, recognizes both Web A's `chat-list` and Web K's `chatlist`, and matches Web A's QR and phone sign-in forms. Existing profiles signed in on K stay signed in on A because both clients share origin `localStorage` session slots (`account1`, `user_auth`).
+
 ### Fixed — telegram-codex 0.5.75, telegram-grok 0.5.47, telegram-agy 0.5.47: a guest can no longer stop, clear or restart the agent on the other bridges (DIVE-10819)
 
 - DIVE-10812 on the Codex, Grok and Antigravity bridges: their `handleSlashCommand` ran /stop, /restart and (Codex) /clear for anyone allowFrom admits, and allowFrom holds the owner's guests too. Each bridge now ships a byte copy of the Claude plugin's `ownercmd.ts` (generator `COPY_FILES` for grok and agy; Codex's package `files`) and asks `ownerOnlyRefusal(…, FULL_OWNER_ONLY_COMMANDS)` before its command switch. Open to a guest: help, status, ping, tasks, org, start (and on Codex context, usage, heartbeat). Codex's `/context compact|new` is asked as clear, and its lite door asks the lite list before `runLiteCommand`.
