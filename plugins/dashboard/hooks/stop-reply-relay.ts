@@ -54,6 +54,20 @@ const log = (s: string) => console.error(`[dashboard-stop] ${s}`)
 
 const payload = await readPayload<HookPayload>()
 
+// DIVE-10855: Antigravity's Stop hook fires with `fullyIdle: false` when a
+// background task (e.g. a long shell command) is still running and will wake
+// the agent to answer. Keep the web chat's working status alive instead of
+// stamping turn-ended prematurely. A fatal stop still closes the turn.
+const agy = payload as HookPayload & { fullyIdle?: unknown; terminationReason?: unknown }
+const agyFatal = (typeof agy.error === 'string' && agy.error.trim().length > 0)
+  || agy.terminationReason === 'ERROR'
+  || agy.terminationReason === 'USER_CANCELED'
+if (agy.fullyIdle === false && !agyFatal) {
+  endDecided = true
+  log('background tasks still running (fullyIdle=false); keeping working status')
+  process.exit(0)
+}
+
 // Every Stop ends the turn (Telegram's DIVE-5419 rule), unless DIVE-10638's hold applies, which needs the
 // transcript: with none, it ends at once.
 const transcriptPath = payload.transcript_path
