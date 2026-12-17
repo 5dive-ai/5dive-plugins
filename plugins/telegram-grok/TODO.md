@@ -41,6 +41,7 @@ These don't translate to Grok's runtime, mentioned for completeness:
 
 ## Shipped
 
+- v0.5.47 (DIVE-10819) — `ownercmd.ts` (byte copy of the Claude plugin's): a guest's /stop, /restart, /model, /login, /agents, /team, /task, /inbox and the gate, row and /model taps are refused («Only the owner can do that.»); typed «approve all» is the owner's
 - v0.5.46 (DIVE-10800) — one silent "⏳ Working on it · <step> · 40s" message
   per turn, edited in place and closed as "✅ Done in …" (`livestatus.ts` over a
   byte copy of telegram-codex's `progress.ts`); its step from a new PreToolUse

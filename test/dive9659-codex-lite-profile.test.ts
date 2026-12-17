@@ -252,7 +252,8 @@ describe('DIVE-9659: server.ts and dispatcher.ts wiring', () => {
     const ingest = server.slice(server.indexOf('async function ingest('))
     expect(ingest.indexOf('if (await liteIngest(ctx, text,')).toBeLessThan(ingest.indexOf('handleSlashCommand(ctx, text)'))
     expect(ingest).toContain('} else if (await handleSlashCommand(ctx, text)) return')
-    expect(ingest).toContain('if (!LITE && !attachment && ctx.chat?.type === \'private\' && await tryGateReply({')
+    // DIVE-10819: the owner check sits between the lite flag and the gate reply.
+    expect(ingest).toContain('if (!LITE && !attachment && ctx.chat?.type === \'private\' && ownerMayAct(loadAccess(), ctx.from ? String(ctx.from.id) : undefined) && await tryGateReply({')
     expect(ingest).toContain('LITE_ASK_OWNER[liteLang(ctx.from?.language_code)]')
     expect(server).toContain("if (LITE) armNeedsBanner({ ...process.env, TELEGRAM_NEEDS_BANNER: '0' },")
     expect(server).toMatch(/bot\.hears\(\/\^\\\/task_\(\\d\+\)\\b\/, async \(ctx, next\) => \{\n[^\n]*\n  if \(LITE\) return next\(\)/)
@@ -317,7 +318,8 @@ describe('DIVE-9659: typed gate answers are off on a lite bot', () => {
 
   test('server.ts routes the typed answers through typedRecs with the LITE flag and next', () => {
     const server = src('telegram-codex/server.ts')
-    expect(server).toContain('bot.hears([BULK_RECS_RE, APPROVE_ONE_RE], (ctx, next) => typedRecs({\n  lite: LITE,')
+    // DIVE-10819: a non-owner's text goes on (next) before typedRecs; a lite bot still reaches typedRecs, which hands it on.
+    expect(server).toContain('bot.hears([BULK_RECS_RE, APPROVE_ONE_RE], (ctx, next) => !LITE && !ownerMayAct(loadAccess(), ctx.from ? String(ctx.from.id) : undefined) ? next() : typedRecs({\n  lite: LITE,')
     const hears = server.slice(server.indexOf('bot.hears([BULK_RECS_RE, APPROVE_ONE_RE]'))
     expect(hears.slice(0, hears.indexOf('}))'))).toContain('  next,\n')
     expect(server.indexOf('bot.hears([BULK_RECS_RE, APPROVE_ONE_RE]')).toBeLessThan(server.indexOf("bot.on('message:text'"))

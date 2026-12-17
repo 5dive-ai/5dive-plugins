@@ -79,6 +79,7 @@ import {
 // DIVE-9659: the Telegram lite profile (the partner-client bot). lite.ts and
 // local-only.ts are byte copies of the Claude plugin's; lite-door.ts is Codex's.
 import { resolveProfile, liteLang, liteRoute, liteMenu, liteAccountUrl, readAllowance, writeLiteLang, readLiteLang, recordOpsDetail, startGreeting, LITE_STRINGS, type Lang, type LiteCommand } from './lite.ts'
+import { ownerOnlyRefusal, ownerOnlyTapRefusal, ownerMayAct, FULL_OWNER_ONLY_COMMANDS, OWNER_ONLY_TEXT } from './ownercmd.ts'
 import { runLiteCommand, liteOutbound, liteSessionFromHealth, codexAllowanceEnv, makeLiteGreetClaims, typedRecs, BULK_RECS_RE, APPROVE_ONE_RE, LITE_ASK_OWNER, LITE_MCP_INSTRUCTIONS } from './lite-door.ts'
 
 const PLUGIN_VERSION = (() => {
@@ -2188,6 +2189,22 @@ async function handleSlashCommand(ctx: Context, text: string): Promise<boolean> 
     ...(reply_to ? { reply_parameters: { message_id: reply_to } } : {}),
   })
 
+  // DIVE-10819 (DIVE-10812 on Codex): allowFrom admits the owner's guests too.
+  // Every command that acts on the session everyone in the chat shares, or on
+  // the box (stop, clear, restart, update, resume, model, account, a gate, a
+  // row...), is the owner's: a guest gets one plain line and nothing runs (the
+  // list and why: ownercmd.ts). /context compact and /context new are /clear's
+  // work, so they are asked as clear; a bare /context only shows its buttons.
+  const contextSub = cmdArg.toLowerCase()
+  const ownerCmd = cmd === 'context' && (contextSub === 'compact' || contextSub === 'new') ? 'clear' : cmd
+  const ownerRefusal = ownerOnlyRefusal(loadAccess(), ctx.from ? String(ctx.from.id) : undefined, ownerCmd, liteLang(ctx.from?.language_code), FULL_OWNER_ONLY_COMMANDS)
+  if (ownerRefusal) {
+    await bot.api.sendMessage(chat_id, ownerRefusal, {
+      ...(reply_to ? { reply_parameters: { message_id: reply_to } } : {}),
+    }).catch(() => {})
+    return true
+  }
+
   try {
     switch (cmd) {
       case 'help':
@@ -2614,6 +2631,14 @@ async function liteIngest(ctx: Context, text: string, media: boolean): Promise<b
   if (!cmd) return false
   if (ctx.chat?.type !== 'private') return true
   const chat_id = String(ctx.chat.id)
+  // DIVE-10819 (DIVE-10812 on Codex): /stop, /clear and /restart act on the
+  // session everyone in the chat shares, so a guest gets one plain line and
+  // nothing runs. The reading commands stay open (ownercmd.ts).
+  const ownerRefusal = ownerOnlyRefusal(loadAccess(), ctx.from ? String(ctx.from.id) : undefined, cmd, lang)
+  if (ownerRefusal) {
+    await bot.api.sendMessage(chat_id, ownerRefusal).catch(() => {})
+    return true
+  }
   let forward = false
   await runLiteCommand(cmd, lang, text, {
     reply: async (t, url) => {
@@ -2697,7 +2722,9 @@ async function ingest(
   // answers that gate; the owner's own message is the evidence the CLI checks.
   // Ordinary chat that merely names a ticket falls through to the agent.
   // DIVE-9659: a lite client has no gates to answer.
-  if (!LITE && !attachment && ctx.chat?.type === 'private' && await tryGateReply({
+  // DIVE-10819: answering the owner's gates is the owner's; a guest's
+  // «DIVE-N yes» goes to the agent like any message.
+  if (!LITE && !attachment && ctx.chat?.type === 'private' && ownerMayAct(loadAccess(), ctx.from ? String(ctx.from.id) : undefined) && await tryGateReply({
     text,
     chatId: String(ctx.chat.id),
     chatType: ctx.chat.type,
@@ -3050,7 +3077,9 @@ async function handleInboxRequest(senderId: string): Promise<string | null> {
 // contains "approve". run5dive reject (no 5dive on host / OSS) → stay silent.
 // DIVE-9659: the handler lives in lite-door.ts (typedRecs) so the test can drive
 // it; on a lite bot it hands the text straight on to the message bridge.
-bot.hears([BULK_RECS_RE, APPROVE_ONE_RE], (ctx, next) => typedRecs({
+// DIVE-10819: "approve all" clears the owner's gates, so only an owner's
+// counts; anyone else's goes on to the message bridge like any message.
+bot.hears([BULK_RECS_RE, APPROVE_ONE_RE], (ctx, next) => !LITE && !ownerMayAct(loadAccess(), ctx.from ? String(ctx.from.id) : undefined) ? next() : typedRecs({
   lite: LITE,
   chatType: ctx.chat?.type,
   senderId: String(ctx.from?.id ?? ''),
@@ -3551,8 +3580,37 @@ function tapFailText(prefix: string, e: unknown): string {
   return `${prefix} — ${detail.length > room ? detail.slice(0, room - 1) + '…' : detail}`
 }
 
+// DIVE-10819: Codex's own owner-only buttons, on top of ownercmd.ts's list.
+//   ctx:      /context Compact and New session (/clear's work)
+//   mdl: acct: eff:   the /model, /account and /effort pickers (lsw: is in ownercmd.ts)
+//   tgcodex:  the session's tool-permission prompt (Allow, Deny, More), as perm:
+// Open, and why:
+//   yn: opt: and any agent-sent button  reach the agent as the tapper's
+//             message, exactly what typing it would do
+//   acc: kn: gu: gk: gon: bap: bdn:  owner-taps.ts checks the owner itself
+//             (accessreq.ts isOwner, or the CLI on the tap uid)
+//   veto: cvote: bconn: bdone:  carry a nonce only their addressee received
+const CODEX_OWNER_ONLY_TAP_RE = /^(?:ctx|mdl|acct|eff|tgcodex):/
+
 bot.on('callback_query:data', async ctx => {
   const data = ctx.callbackQuery.data ?? ''
+
+  // DIVE-10819 (DIVE-10812 on Codex): allowFrom admits the owner's guests too.
+  // A button that acts on the shared session or the box's queue is the
+  // owner's: a guest's tap is refused and nothing runs. The Claude plugin's
+  // prefixes are decided in ownercmd.ts; Codex's own are CODEX_OWNER_ONLY_TAP_RE
+  // (the /context, /model, /account and /effort pickers and the permission
+  // prompt). Every other prefix this router handles is open, and why, there.
+  {
+    const refusalLang = liteLang(ctx.from?.language_code)
+    const tapRefusal = ownerOnlyTapRefusal(loadAccess(), ctx.from ? String(ctx.from.id) : undefined, data, refusalLang)
+      ?? (CODEX_OWNER_ONLY_TAP_RE.test(data) && !ownerMayAct(loadAccess(), ctx.from ? String(ctx.from.id) : undefined)
+        ? OWNER_ONLY_TEXT[refusalLang] : null)
+    if (tapRefusal) {
+      await ctx.answerCallbackQuery({ text: tapRefusal }).catch(() => {})
+      return
+    }
+  }
 
   // DIVE-9627: the owner's buttons — access, knock, browser connect/approve,
   // council, the card's gate/wake taps, clear-all. Each is answered in

@@ -66,6 +66,7 @@ const COPY_FILES = [
   'msglog.ts', // DIVE-10806: byte copy of telegram-codex/msglog.ts (recent_messages) — copied byte-exact
   'accessreq.ts', // DIVE-10806: byte copy of telegram-codex/accessreq.ts (access_request's pure half) — copied byte-exact
   'access-taps.ts', // DIVE-10806: access_request's I/O half — copied byte-exact
+  'ownercmd.ts', // DIVE-10819: byte copy of telegram/ownercmd.ts (which commands and taps are the owner's) — copied byte-exact
   'pair.ts',
   'package.json',
   'AGENTS.md',

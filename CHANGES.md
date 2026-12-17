@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Fixed — telegram-codex 0.5.75, telegram-grok 0.5.47, telegram-agy 0.5.47: a guest can no longer stop, clear or restart the agent on the other bridges (DIVE-10819)
+
+- DIVE-10812 on the Codex, Grok and Antigravity bridges: their `handleSlashCommand` ran /stop, /restart and (Codex) /clear for anyone allowFrom admits, and allowFrom holds the owner's guests too. Each bridge now ships a byte copy of the Claude plugin's `ownercmd.ts` (generator `COPY_FILES` for grok and agy; Codex's package `files`) and asks `ownerOnlyRefusal(…, FULL_OWNER_ONLY_COMMANDS)` before its command switch. Open to a guest: help, status, ping, tasks, org, start (and on Codex context, usage, heartbeat). Codex's `/context compact|new` is asked as clear, and its lite door asks the lite list before `runLiteCommand`.
+- Taps: the owner check sits at the top of each callback router (after the allowFrom check on grok and agy). The ownercmd.ts prefixes (gate answers, row actions, `lsw:`) plus each bridge's own pickers: Codex `ctx:` `mdl:` `acct:` `eff:` and its permission prompt `tgcodex:`; grok and agy `mdl:` `mdl-x:`. `yn:`, `opt:` and agent buttons stay open; access, knock, guard and browser-ask taps check the owner in their own handlers. Typed «approve all» / «approve DIVE-N» (and on Codex «DIVE-N <answer>») is the owner's; a guest's goes on to the agent as a message.
+- `ownercmd.ts` declares its own `Lang` (the same `'ru' | 'en'`) instead of a type import from `hooks/lib/lite.ts`, which the bridges do not have. Type-only; the Claude plugin's behaviour is unchanged.
+- `test/dive10819-bridge-owner-commands.test.ts`: per bridge, owner + guest on one bot; every menu command and every callback prefix decided; every handler that interrupts, restarts, switches or posts a session control is owner-only; server.ts order arms. 19 wiring arms red on the pre-fix server.ts files.
+
 ### Fixed — telegram 0.5.162: a guest can no longer stop, clear or restart the agent (DIVE-10812)
 
 - Report 3736 (lite profile): anyone the bot answers could send /stop (Ctrl-C into the agent's pane), /clear (wipe the conversation) or /restart, because the lite handlers and the full profile's `paired` scope checked allowFrom only, and allowFrom holds the owner's guests too. All three act on the one session everyone in the chat shares.
