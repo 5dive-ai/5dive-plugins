@@ -45,6 +45,7 @@ import { cliTurn, cliTurnTimeoutS, readerActive, startCliDispatcher } from './cl
 import { makeRouteProbe, makeSessionInjector, formatInjection, PaneDialogOpen } from './channelroute.ts'
 import { makeOrgPolicyNotifier, orgPolicyText } from './orgpolicy.ts'
 import { replyTool, voicePlan, voiceSkippedNote, voiceFailedOnce } from './voicereply.ts'
+import { buttonsToQuestion, editMessageTool, editRelayOp, parseMessageId, reactRelayOp, reactTool } from './tools.ts'
 import { VOICE_LABS_FILE_DEFAULT, appendVoiceTiming, makeVoiceClock, readVoiceLabs, splitFirstSentence, voiceTimingLine, type VoiceLab, type VoicePart } from './voicefast.ts'
 import { audioSeconds, inboundAttachment, isAudioPath, isVoiceInbound, replyBody, voicesReply, webPlayable, withLengthName, type Probe, type Run } from './voicenote.ts'
 import {
@@ -473,7 +474,9 @@ const mcp = new Server(
       '',
       'Voice notes: a message whose text starts with "[voice note]" was SPOKEN by the person; the rest is its transcript. If it carries a "[Voice note: <path>]" line instead, run `5dive-transcribe <path>` first and answer what it says. Answer a voice note FIRST, before any other tool, in one to three short spoken sentences with no lists, links or code: your answer is spoken back to them, so do not run 5dive-speak yourself.',
     ].join('\n') : AGY ? [
-      'A message that starts with "[5dive web chat" was typed by a person in the 5dive web chat (web/mobile app), not in this session. They read only what you send with THIS server\'s reply tool, with the chat_id the message names; your plain text here never reaches them. Never answer it with a Telegram tool.',
+      'A message that starts with "[5dive web chat" was typed by a person in the 5dive web chat (web/mobile app), not in this session. They read only what you send with THIS server\'s tools, with the chat_id the message names; your plain text here never reaches them. Never answer it with a Telegram tool.',
+      '',
+      'Tools available here: reply (supports optional buttons array of 1–10 tap labels and returns "sent (id: <N>)"), react (add/remove an emoji reaction using chat_id and message_id), and edit_message (edit one of your own sent messages in place using its message_id).',
       '',
       // DIVE-10516: no progress lines in the owner's chat.
       OWNER_CHAT_RULE,
@@ -487,7 +490,7 @@ const mcp = new Server(
       // DIVE-10516: no progress lines in the owner's chat.
       OWNER_CHAT_RULE,
       '',
-      'Inbound arrives as <channel source="dashboard" chat_id="dashboard" user="..." ts="...">. Pass chat_id back to reply. If the tag has image_path, Read that path (an uploaded file). To share a file back, pass its absolute path in the reply files array — the dashboard serves it as a download.',
+      'Inbound arrives as <channel source="dashboard" chat_id="dashboard" message_id="..." user="..." ts="...">. Pass chat_id back to reply (which also accepts an optional buttons array of 1–10 tap labels and returns "sent (id: <N>)"), react (with chat_id, message_id, emoji), or edit_message (with chat_id, message_id, text to edit one of your own messages in place). If the tag has image_path, Read that path (an uploaded file). To share a file back, pass its absolute path in the reply files array — the dashboard serves it as a download.',
       '',
       'Replies to source="dashboard" messages must use THIS reply tool, never the telegram one — each channel routes to its own surface.',
       '',
@@ -749,10 +752,16 @@ async function deliverInbound(id: string, text: string, meta: Record<string, unk
   const seq = `${Date.now()}-${process.pid}-${dispatcherInboxSeq++}`
   const tmp = join(DISPATCHER_INBOX_DIR, `.${seq}.tmp`)
   const dest = join(DISPATCHER_INBOX_DIR, `${seq}.json`)
+  const mid = parseMessageId(meta.message_id)
   await writeDispatcherInbox(tmp, dest, {
     id,
     text,
-    route: { source: 'dashboard', chat_id: String(meta.chat_id ?? 'dashboard'), ...(isVoiceInbound(text, meta) ? { voice: true } : {}) },
+    route: {
+      source: 'dashboard',
+      chat_id: String(meta.chat_id ?? 'dashboard'),
+      ...(mid ? { message_id: mid } : {}),
+      ...(isVoiceInbound(text, meta) ? { voice: true } : {}),
+    },
     ...(typeof meta.image_path === 'string' ? { image_path: meta.image_path }
       : typeof meta.audio_path === 'string' ? { image_path: meta.audio_path } : {}),
     received_at: meta.ts,
@@ -800,9 +809,10 @@ function ingestInboxFile(name: string, via: 'boot' | 'watch' | 'sweep'): void {
       if (!opened || opened === 'retry') return false
       ;({ text: body, attachment, key: e2eKey } = opened)
     }
+    const dropMessageId = parseMessageId(obj?.message_id) ?? '0'
     await deliverInbound(`dashboard:drop:${name}`, body, {
         chat_id: chatId,
-        message_id: '0',
+        message_id: dropMessageId,
         user: from,
         user_id: from,
         ts,
@@ -1442,9 +1452,18 @@ function ensureLongPoll(): void {
 // DIVE-7603: voice is offered only where 5dive-speak exists (voicereply.ts).
 // DIVE-8649 `loaded` (labs file): the reply tool is never deferred behind tool
 // search, so a new session's first answer does not search for it first.
-mcp.setRequestHandler(ListToolsRequestSchema, async () => GROK ? { tools: [] } : CHAT_ONLY_AGENT ? { tools: [chatOnlyAgentReplyTool()] } : ({
-  tools: [withAlwaysLoad(replyTool(existsSync(SPEAK)), readVoiceLabs(VOICE_LABS_FILE).has('loaded'))],
-}))
+mcp.setRequestHandler(ListToolsRequestSchema, async () => {
+  if (GROK) return { tools: [] }
+  if (CHAT_ONLY_AGENT) return { tools: [chatOnlyAgentReplyTool()] }
+  const alwaysLoad = readVoiceLabs(VOICE_LABS_FILE).has('loaded')
+  return {
+    tools: [
+      withAlwaysLoad(replyTool(existsSync(SPEAK)), alwaysLoad),
+      withAlwaysLoad(reactTool(), alwaysLoad),
+      withAlwaysLoad(editMessageTool(), alwaysLoad),
+    ],
+  }
+})
 
 /** Claude Code reads a tool's `_meta` "anthropic/alwaysLoad": true keeps it out of tool search. Off: the tool as it was. */
 function withAlwaysLoad<T extends object>(tool: T, on: boolean): T {
@@ -1458,7 +1477,9 @@ const FFPROBE = process.env.DASHBOARD_FFPROBE ?? FFMPEG.replace(/ffmpeg$/, 'ffpr
 const probeFile: Probe = async (bin, args, timeoutMs) => (await promisify(execFile)(bin, args, { timeout: timeoutMs })).stdout
 const SPEAK = process.env.DASHBOARD_SPEAK ?? '/usr/local/bin/5dive-speak'
 
-type ReplyArgs = { chat_id?: unknown; text?: unknown; files?: unknown; voice?: unknown; question?: ChatQuestion | null; link?: ChatLink | null; part?: VoicePart }
+type ReplyArgs = { chat_id?: unknown; text?: unknown; files?: unknown; buttons?: unknown; voice?: unknown; question?: ChatQuestion | null; link?: ChatLink | null; part?: VoicePart }
+type ReactArgs = { chat_id?: unknown; message_id?: unknown; emoji?: unknown; remove?: unknown }
+type EditArgs = { chat_id?: unknown; message_id?: unknown; text?: unknown }
 
 // DIVE-6549: `voice: true` speaks the reply here, so answering a voice note is
 // one tool call where it was three model rounds (reply, run 5dive-speak, reply
@@ -1726,7 +1747,7 @@ async function sendReplyAndVoice(args: ReplyArgs, voice: VoiceReply | null): Pro
     try { renameSync(web, named); return named } catch { return web }
   }))
   const text = replyBody(rawText, files)
-  const question = args.question ?? null
+  const question = args.question ?? buttonsToQuestion(args.buttons) ?? null
   const link = args.link ?? null
   // DIVE-6876: an encrypted chat seals the reply, its files and its buttons;
   // a reply that cannot be sealed fails here and nothing is sent.
@@ -1799,18 +1820,110 @@ async function sendReplyAndVoice(args: ReplyArgs, voice: VoiceReply | null): Pro
   return `${sentLine}\n${await speakReply(voice)}`
 }
 
+async function sendDashboardReaction(args: ReactArgs): Promise<string> {
+  const chatId = typeof args.chat_id === 'string' && args.chat_id ? args.chat_id : 'dashboard'
+  const messageId = parseMessageId(args.message_id)
+  if (!messageId) throw new Error('react requires a positive numeric message_id.')
+  const remove = args.remove === true
+  const emoji = typeof args.emoji === 'string' ? args.emoji.trim() : ''
+  if (!remove && !emoji) throw new Error('react requires a non-empty emoji.')
+  const init: RequestInit = {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      agent: AGENT,
+      chat_id: chatId,
+      message_id: Number(messageId),
+      emoji,
+      ...(remove ? { remove: true } : {}),
+    }),
+  }
+  let res: Response
+  try {
+    res = await authedFetch(`${API_BASE}/server/messages/react`, 'reaction', init, reactRelayOp(chatId, messageId, emoji, remove))
+  } catch (err) {
+    if (RELAY && /allows only/.test(String(err))) {
+      throw new Error('reaction not sent: this server cannot send reactions yet (sudo 5dive self-update brings it).')
+    }
+    throw err
+  }
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '')
+    throw new Error(`dashboard react failed: control plane returned ${res.status} ${detail.slice(0, 200)}`)
+  }
+  return remove ? `removed reaction on message ${messageId}` : `reacted ${emoji} on message ${messageId}`
+}
+
+async function sendDashboardEdit(args: EditArgs): Promise<string> {
+  const chatId = typeof args.chat_id === 'string' && args.chat_id ? args.chat_id : 'dashboard'
+  const messageId = parseMessageId(args.message_id)
+  if (!messageId) throw new Error('edit_message requires a positive numeric message_id.')
+  const text = typeof args.text === 'string' ? args.text : ''
+  if (!text.trim()) throw new Error('edit_message requires non-empty text.')
+  let on: boolean
+  try { on = await e2eOn() } catch (err) {
+    throw new Error(`edit not sent: ${String(err).slice(0, 200)}. It was not sent unencrypted either.`)
+  }
+  let body = text
+  if (on) {
+    const sealed = await chatE2E.sealReply(chatId, text, [], null, OUTBOX_DIR, null)
+    body = sealed.body
+  }
+  const init: RequestInit = {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      agent: AGENT,
+      chat_id: chatId,
+      message_id: Number(messageId),
+      body,
+      ...(on ? { metadata: { e2e: { v: 1 } } } : {}),
+    }),
+  }
+  let res: Response
+  try {
+    res = await authedFetch(`${API_BASE}/server/messages/edit`, 'edit message', init, editRelayOp(chatId, messageId, body, on))
+  } catch (err) {
+    if (RELAY && /allows only/.test(String(err))) {
+      throw new Error('edit not sent: this server cannot edit messages yet (sudo 5dive self-update brings it).')
+    }
+    throw err
+  }
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '')
+    throw new Error(`dashboard edit failed: control plane returned ${res.status} ${detail.slice(0, 200)}`)
+  }
+  return on ? `edited encrypted (id: ${messageId})` : `edited (id: ${messageId})`
+}
+
 mcp.setRequestHandler(CallToolRequestSchema, async req => {
-  if (req.params.name !== 'reply') throw new Error(`unknown tool: ${req.params.name}`)
-  const args = (req.params.arguments ?? {}) as ReplyArgs
-  // DIVE-6862: the model's own reply only. The outbox (Codex dispatcher
-  // replies, StopFailure notices, the stop hook's relay) calls
-  // sendDashboardReply directly and is never capped.
-  const tooLong = replyTooLong(args.text)
-  if (tooLong) return { content: [{ type: 'text', text: tooLong }], isError: true }
-  const result = await sendDashboardReply(args)
-  // DIVE-7351: an answered web-chat message needs no "did not answer" notice.
-  agyBridge?.watch.replied(String(args.chat_id ?? 'dashboard'))
-  return { content: [{ type: 'text', text: result }] }
+  if (req.params.name === 'reply') {
+    const args = (req.params.arguments ?? {}) as ReplyArgs
+    // DIVE-6862: the model's own reply only. The outbox (Codex dispatcher
+    // replies, StopFailure notices, the stop hook's relay) calls
+    // sendDashboardReply directly and is never capped.
+    const tooLong = replyTooLong(args.text)
+    if (tooLong) return { content: [{ type: 'text', text: tooLong }], isError: true }
+    const result = await sendDashboardReply(args)
+    // DIVE-7351: an answered web-chat message needs no "did not answer" notice.
+    agyBridge?.watch.replied(String(args.chat_id ?? 'dashboard'))
+    return { content: [{ type: 'text', text: result }] }
+  }
+  if (req.params.name === 'react') {
+    const args = (req.params.arguments ?? {}) as ReactArgs
+    const result = await sendDashboardReaction(args)
+    agyBridge?.watch.replied(String(args.chat_id ?? 'dashboard'))
+    return { content: [{ type: 'text', text: result }] }
+  }
+  if (req.params.name === 'edit_message') {
+    const args = (req.params.arguments ?? {}) as EditArgs
+    const tooLong = replyTooLong(args.text)
+    if (tooLong) return { content: [{ type: 'text', text: tooLong }], isError: true }
+    const result = await sendDashboardEdit(args)
+    agyBridge?.watch.replied(String(args.chat_id ?? 'dashboard'))
+    return { content: [{ type: 'text', text: result }] }
+  }
+  throw new Error(`unknown tool: ${req.params.name}`)
 })
 
 // One outbox reader for two writers: the Codex dispatcher's replies, and

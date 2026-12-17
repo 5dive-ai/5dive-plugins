@@ -511,11 +511,15 @@ async function serveMode(profile, sock, broker, input) {
   // a blank tab the person can type into beats no browser at all.
   const startUrl = process.env.FIVEDIVE_BROWSER_START_URL || '';
   if (/^https?:\/\//i.test(startUrl)) {
-    Promise.resolve()
+    startNav.url = startUrl;
+    startNav.page = null;
+    startNav.done = false;
+    startNav.promise = Promise.resolve()
       .then(() => ctx.pages()[0] || ctx.newPage())
-      .then((p) => p.goto(startUrl, { waitUntil: 'domcontentloaded' }))
+      .then((p) => { startNav.page = p; return p.goto(startUrl, { waitUntil: 'domcontentloaded' }); })
       .catch((e) => process.stderr.write(`${PROG}: NOTE — could not open ${startUrl}: ` +
-        `${String(e && e.message).split('\n')[0]}\n`));
+        `${String(e && e.message).split('\n')[0]}\n`))
+      .finally(() => { startNav.done = true; });
   }
   }
 
@@ -728,12 +732,12 @@ async function serveMode(profile, sock, broker, input) {
       try {
         if (behalf) brokerCall(['_broker-audit', site, req.op, String(req.url || '')], behalf);
         if (input) await inputRequest(ctx, profile, req, send, end, behalf);
-        else if (req.op === 'probe') await probeRequest(ctx, req, send, end);
-        else if (req.op === 'tree') await treeRequest(ctx, req, send, end);
-        else if (req.op === 'snapshot') await snapshotRequest(ctx, req, send, end);
-        else if (req.op === 'render') await renderRequest(ctx, req, send, end);
-        else if (req.op === 'read') await readRequest(ctx, req, send, end);
-        else if (req.op === 'plan') await planRequest(ctx, req, send, end);
+        else if (req.op === 'probe') await probeRequest(ctx, req, send, end, profile, cdpHand);
+        else if (req.op === 'tree') await treeRequest(ctx, req, send, end, profile, cdpHand);
+        else if (req.op === 'snapshot') await snapshotRequest(ctx, req, send, end, profile, cdpHand);
+        else if (req.op === 'render') await renderRequest(ctx, req, send, end, profile, cdpHand);
+        else if (req.op === 'read') await readRequest(ctx, req, send, end, profile, cdpHand);
+        else if (req.op === 'plan') await planRequest(ctx, req, send, end, profile, cdpHand);
         else if (req.op === 'totp') await totpRequest(ctx, profile, req, send, end);
         else if (req.op === 'download') await downloadRequest(ctx, req, send, end);
         else { send({ t: 'err', msg: `unknown op '${req.op}'` }); end(E_NOTHING_RAN); }
@@ -774,11 +778,66 @@ async function serveMode(profile, sock, broker, input) {
 // one, so the person watches the tab the agent's next step acts in. It goes back
 // to the first tab when that one closes.
 let driven = null;
+// The unawaited start-URL navigation fired at daemon launch (DIVE-10842): a
+// single-tab probe landing right after `ready` reuses this tab instead of
+// opening a second one on the same origin while tab 0 is still committing.
+const startNav = { url: '', page: null, promise: null, done: true };
 async function pageOf(ctx) {
   if (driven && (driven.isClosed() || !ctx.pages().includes(driven))) driven = null;
   const p = driven || ctx.pages()[0] || popup.mine(await ctx.newPage());
   p.setDefaultTimeout(STEP_TIMEOUT);
   return p;
+}
+
+// ONE TAB PER SINGLE-TAB SITE (DIVE-10842). Telegram Web (/a/ and /k/) holds an
+// origin-wide tab lock: opening a second tab kicks the live tab into "[Inactive]
+// Many sessions... Reload App". Find an open non-scratch tab already on `host`
+// (or still committing `startNav` on `host`), preferring `driven`.
+function siteTab(ctx, host) {
+  if (!host) return null;
+  const open = ctx.pages().filter((p) => !(typeof p.isClosed === 'function' && p.isClosed()) && !scratchTabs.has(p));
+  const hit = frontTab.pick(open, host, driven);
+  if (hit) return hit;
+  if (startNav.url && frontTab.onSite(startNav.url, host)) {
+    const sp = startNav.page || open[0];
+    if (sp && !(typeof sp.isClosed === 'function' && sp.isClosed()) && !scratchTabs.has(sp)) {
+      const u = (() => { try { return sp.url(); } catch (e) { return ''; } })();
+      if (frontTab.onSite(u, host) || (!startNav.done && frontTab.isBlank(u))) return sp;
+    }
+  }
+  return null;
+}
+
+// Close stray duplicate non-opener tabs on `host`, keeping `keep`. Never closes
+// scratch tabs or popups (tabs with an opener).
+async function closeSiteStrays(ctx, host, keep) {
+  if (!host) return 0;
+  const open = ctx.pages().filter((p) =>
+    p !== keep && !(typeof p.isClosed === 'function' && p.isClosed()) && !scratchTabs.has(p) && frontTab.onSite(p.url(), host));
+  let closed = 0;
+  for (const p of open) {
+    if (typeof p.close !== 'function') continue;
+    let opener = null;
+    try { opener = typeof p.opener === 'function' ? await p.opener() : null; } catch (e) { opener = null; }
+    if (opener) continue;
+    try { await within(3000, Promise.resolve(p.close()), 'close stray tab timed out'); closed++; } catch (e) { /* gone or hung */ }
+  }
+  return closed;
+}
+
+// If a kept single-tab page is stuck on its competing-session screen (e.g. from
+// before a stray was closed or an upgrade), reload it once — never while a
+// person is in the viewer or holds a handoff.
+async function healConflict(page, conflictRe, profile, cdpHand) {
+  if (!conflictRe || !page || cdpHand || (profile && viewerLive(profile))) return false;
+  let html = '';
+  try { html = await page.content(); } catch (e) { return false; }
+  if (!conflictRe.test(html)) return false;
+  try {
+    if (typeof page.reload === 'function') await page.reload({ waitUntil: 'domcontentloaded' });
+    else await goTo(page, page.url());
+    return true;
+  } catch (e) { return false; }
 }
 
 // A SITE OF A GROUP SHOWS ITS OWN TAB (DIVE-7257). The sites of a sign-in group
@@ -849,8 +908,23 @@ let front = null;
 // The popup a read was just handed because it came after the last act (below):
 // it is read where it is, never navigated to the URL the read named.
 let latePopup = null;
-async function pageFor(ctx, url, { read = false } = {}) {
-  const base = await pageOf(ctx);
+async function pageFor(ctx, url, { read = false, singleTab = false } = {}) {
+  let base;
+  const host = url ? frontTab.hostOf(url) : '';
+  if (singleTab) {
+    const existing = host ? siteTab(ctx, host) : null;
+    if (existing) {
+      driven = existing;
+      base = existing;
+      base.setDefaultTimeout(STEP_TIMEOUT);
+    } else {
+      base = await pageOf(ctx);
+    }
+    const tidyHost = host || frontTab.hostOf((() => { try { return base.url(); } catch (e) { return ''; } })());
+    if (tidyHost) await closeSiteStrays(ctx, tidyHost, base);
+  } else {
+    base = await pageOf(ctx);
+  }
   latePopup = null;
   if (!front || front.base !== base) {
     if (front) front.stop();
@@ -946,7 +1020,7 @@ async function contentSettled(page, ms) {
   }
 }
 
-async function probeRequest(ctx, req, send, end) {
+async function probeRequest(ctx, req, send, end, profile, cdpHand) {
   if (typeof req.url !== 'string' || !/^https?:\/\//.test(req.url)) {
     send({ t: 'err', msg: 'probe needs an http(s) url to load' }); return end(E_NOTHING_RAN);
   }
@@ -972,10 +1046,59 @@ async function probeRequest(ctx, req, send, end) {
     ? Math.max(settle, Number(req.wait) > 0 ? Number(req.wait) : PROBE_WAIT_MS)
     : settle;
   const step = Math.min(Number(process.env.FIVEDIVE_BROWSER_PROBE_POLL_MS || 400), Math.max(1, deadline));
-  let page, over = false;
+  const singleTab = !!req.single_tab;
+  const host = frontTab.hostOf(req.url);
+  const conflictRe = reOf(req.conflict);
+  let page, reused = false, over = false;
   const urlNow = () => { try { return page.url(); } catch (e) { return ''; } };
   const said = (html) => (html !== null && marks.some(r => r.test(html))) || (!!landed && landed.test(urlNow()));
   const work = (async () => {
+    const existing = singleTab ? siteTab(ctx, host) : null;
+    if (existing) {
+      // ONE TAB PER SINGLE-TAB SITE (DIVE-10842): read the tab already on the
+      // site in place without opening a second tab (which kicks Telegram Web
+      // into "[Inactive] Many sessions... Reload App") and close any strays.
+      reused = true;
+      page = existing;
+      await closeSiteStrays(ctx, host, existing);
+      if (startNav.promise && !startNav.done && (startNav.page === existing || (!startNav.page && frontTab.onSite(startNav.url, host)))) {
+        try { await within(Math.max(1, Math.min(Number(process.env.FIVEDIVE_BROWSER_PROBE_TIMEOUT || 20000), left())), startNav.promise, 'start navigation timed out'); }
+        catch (e) { /* judged by what the tab holds */ }
+      }
+      if (over) return null;
+      let html = await contentOrNull(page, Math.min(NAV_SETTLE_MS, left()));
+      let healed = false;
+      if (html !== null && conflictRe && conflictRe.test(html) && !cdpHand && !(profile && viewerLive(profile))) {
+        if (await healConflict(page, conflictRe, profile, cdpHand)) {
+          healed = true;
+          await page.waitForTimeout(settle);
+          html = await contentOrNull(page, Math.min(NAV_SETTLE_MS, left()));
+        }
+      }
+      if (html !== null && said(html)) return html;
+      let waited = healed ? settle : 0;
+      if (waited === 0) {
+        await page.waitForTimeout(settle);
+        waited = settle;
+        html = await contentOrNull(page, Math.min(NAV_SETTLE_MS, left()));
+      }
+      while (!over && waited < deadline && (html === null || !said(html))) {
+        if (html !== null && !healed && conflictRe && conflictRe.test(html) && !cdpHand && !(profile && viewerLive(profile))) {
+          if (await healConflict(page, conflictRe, profile, cdpHand)) {
+            healed = true;
+            await page.waitForTimeout(settle);
+            waited += settle;
+            html = await contentOrNull(page, Math.min(NAV_SETTLE_MS, left()));
+            continue;
+          }
+        }
+        if (html !== null) await page.waitForTimeout(step);
+        waited += step;
+        html = await contentOrNull(page, Math.min(NAV_SETTLE_MS, left()));
+      }
+      if (html === null) html = await contentSettled(page, Math.min(NAV_SETTLE_MS, left()));
+      return html;
+    }
     page = scratch(popup.mine(await ctx.newPage()));
     if (over) return null;
     page.setDefaultTimeout(Math.max(1, Math.min(Number(process.env.FIVEDIVE_BROWSER_PROBE_TIMEOUT || 20000), left())));
@@ -1004,10 +1127,17 @@ async function probeRequest(ctx, req, send, end) {
   try {
     const html = await within(Math.max(1, hardMs), work,
       `the page did not settle within ${Math.round(hardMs / 1000)}s; the probe was stopped and the session freed`);
+    const finalUrl = urlNow();
+    if (singleTab && !reused && page) {
+      // Wait (bounded) for the scratch probe tab to close before answering so
+      // the verb that immediately follows never overlaps with it (DIVE-10842).
+      const p = page; page = null;
+      try { await within(3000, Promise.resolve(p.close()), 'probe tab close timed out'); } catch (e) { /* going anyway */ }
+    }
     // WHERE THE PAGE LANDED (DIVE-5388), for the generic check: a redirect to a
     // sign-in path is a signed-out login whatever the page says. A log line, so
     // it reaches the caller's stderr and never the document it greps.
-    if (req.report_url) send({ t: 'log', line: `5dive-probe-final-url: ${urlNow()}` });
+    if (req.report_url) send({ t: 'log', line: `5dive-probe-final-url: ${finalUrl}` });
     send({ t: 'out', data: html.endsWith('\n') ? html : html + '\n' });
     end(0);
   } catch (e) {
@@ -1021,9 +1151,9 @@ async function probeRequest(ctx, req, send, end) {
     // NEVER WAIT ON THE CLOSE: a tab whose script never yields can hold close()
     // as long as it held content(), and the session must be free now.
     const shut = (p) => { try { Promise.resolve(p.close()).catch(() => {}); } catch (e) { /* going anyway */ } };
-    if (page) shut(page);
+    if (page && !reused) shut(page);
     // A tab newPage() hands over after the deadline is closed when it arrives.
-    else work.finally(() => { if (page) shut(page); }).catch(() => {});
+    else if (!reused) work.finally(() => { if (page && !reused) shut(page); }).catch(() => {});
   }
 }
 
@@ -1067,25 +1197,45 @@ async function totpRequest(ctx, profile, req, send, end) {
 // IN ITS OWN TAB, like the probe, so a person at the viewer is not navigated
 // away — and both halves come from ONE page instant, which the cold path
 // (two chromes, --screenshot then --dump-dom) cannot promise.
-async function renderRequest(ctx, req, send, end) {
+async function renderRequest(ctx, req, send, end, profile, cdpHand) {
   if (typeof req.url !== 'string' || !/^https?:\/\//.test(req.url)) {
     send({ t: 'err', msg: 'render needs an http(s) url' }); return end(E_NOTHING_RAN);
   }
-  let page;
+  const singleTab = !!req.single_tab;
+  const conflictRe = reOf(req.conflict);
+  let page, reused = false;
   try {
     assertLease(req, 'render');
-    page = scratch(popup.mine(await ctx.newPage()));
+    if (singleTab) {
+      page = await pageFor(ctx, req.url, { read: true, singleTab: true });
+      reused = true;
+    } else {
+      page = scratch(popup.mine(await ctx.newPage()));
+    }
     page.setDefaultTimeout(Number(process.env.FIVEDIVE_BROWSER_STEP_TIMEOUT || STEP_TIMEOUT));
     const w = Number(req.width) || 1280, h = Number(req.height) || 800;
-    if (typeof page.setViewportSize === 'function') {
+    if (!reused && typeof page.setViewportSize === 'function') {
       try { await page.setViewportSize({ width: w, height: h }); } catch (e) { /* headed ctx may refuse */ }
     }
-    await page.goto(req.url, { waitUntil: 'domcontentloaded' });
-    const inter = await aria.waitInterstitial(page);   // DIVE-6317, as snapshot
-    // `read --wait-for` on a brokered seat (DIVE-4983), the same wait snapshot has.
-    const waited = req.wait_for
-      ? await aria.waitForPast(page, String(req.wait_for), inter, { timeoutMs: STEP_TIMEOUT }) : null;
-    await page.waitForTimeout(Number(req.wait) || Number(process.env.FIVEDIVE_BROWSER_TREE_SETTLE_MS || 1200));
+    const stay = reused && (inPopup(page, req.url) || isOn(page, req.url));
+    let inter = null, waited = null;
+    if (stay) {
+      const healed = await healConflict(page, conflictRe, profile, cdpHand);
+      if (healed) await page.waitForTimeout(Number(req.wait) || Number(process.env.FIVEDIVE_BROWSER_TREE_SETTLE_MS || 1200));
+      waited = req.wait_for
+        ? await aria.waitForPast(page, String(req.wait_for), null, { timeoutMs: STEP_TIMEOUT }) : null;
+    } else {
+      if (reused && (cdpHand || (profile && viewerLive(profile)))) {
+        throw new Error('a person is using this single-tab window, so it was not navigated away');
+      }
+      if (reused) await goTo(page, req.url);
+      else await page.goto(req.url, { waitUntil: 'domcontentloaded' });
+      inter = await aria.waitInterstitial(page);   // DIVE-6317, as snapshot
+      // `read --wait-for` on a brokered seat (DIVE-4983), the same wait snapshot has.
+      waited = req.wait_for
+        ? await aria.waitForPast(page, String(req.wait_for), inter, { timeoutMs: STEP_TIMEOUT }) : null;
+      await page.waitForTimeout(Number(req.wait) || Number(process.env.FIVEDIVE_BROWSER_TREE_SETTLE_MS || 1200));
+    }
     const buf = await page.screenshot({ fullPage: !!req.full });
     // A client-side redirect mid-render is "not yet", not a failed shot (DIVE-7648).
     const html = await contentSettled(page, NAV_SETTLE_MS);
@@ -1101,7 +1251,7 @@ async function renderRequest(ctx, req, send, end) {
     send({ t: 'err', msg: `could not render ${req.url}: ${e.message}` });
     end(E_FAILED);
   } finally {
-    try { if (page) await page.close(); } catch (e) { /* the tab is going anyway */ }
+    try { if (page && !reused) await page.close(); } catch (e) { /* the tab is going anyway */ }
   }
 }
 
@@ -1186,34 +1336,50 @@ async function drawn(page, t0) {
   return { html, ...(look === null ? {} : { empty }) };
 }
 
-async function readRequest(ctx, req, send, end) {
+async function readRequest(ctx, req, send, end, profile, cdpHand) {
   const urls = Array.isArray(req.urls) ? req.urls : [];
   if (!urls.length || urls.length > 5 || !urls.every((u) => typeof u === 'string' && /^https?:\/\//.test(u))) {
     send({ t: 'err', msg: 'read needs one to five http(s) urls' }); return end(E_NOTHING_RAN);
   }
   try { assertLease(req, 'read'); } catch (e) { send({ t: 'err', msg: e.message }); return end(E_FAILED); }
   const settle = Number(req.wait) || TREE_SETTLE_MS;
+  const singleTab = !!req.single_tab;
+  const conflictRe = reOf(req.conflict);
   // THE PAGE THE BROWSER IS ALREADY ON IS READ AS IT IS (DIVE-6778), as snapshot reads
   // it: `snapshot <url>` then `links <url>` loaded the same page a second time.
   let shown = null;
-  try { shown = await pageFor(ctx, urls[0], { read: true }); } catch (e) { shown = null; }
-  const pages = await Promise.all(urls.map(async (url) => {
-    let page;
+  try { shown = await pageFor(ctx, urls[0], { read: true, singleTab }); } catch (e) { shown = null; }
+  const readOne = async (url) => {
+    let scratchPage;
     const t0 = Date.now();
     try {
       return await within(READ_PAGE_MS, (async () => {
         if (shown && (inPopup(shown, url) || isOn(shown, url))) {
+          if (singleTab && await healConflict(shown, conflictRe, profile, cdpHand)) {
+            await shown.waitForTimeout(settle);
+          }
           // The tab already on the url is often the one `serve` just opened there
           // (box report 3016: the read that started the browser asked for the very
           // page it was opened at), so it is looked at again while empty, too.
           return { url, ok: true, ...(await drawn(shown, t0)), shown: true };
         }
-        page = scratch(popup.mine(await ctx.newPage()));
-        page.setDefaultTimeout(Number(process.env.FIVEDIVE_BROWSER_STEP_TIMEOUT || STEP_TIMEOUT));
+        let page;
+        if (singleTab && shown) {
+          // Reuse the one tab sequentially instead of opening a competing tab (DIVE-10842).
+          if (cdpHand || (profile && viewerLive(profile))) {
+            throw new Error('a person is using this single-tab window, so it was not navigated away');
+          }
+          page = shown;
+        } else {
+          scratchPage = scratch(popup.mine(await ctx.newPage()));
+          scratchPage.setDefaultTimeout(Number(process.env.FIVEDIVE_BROWSER_STEP_TIMEOUT || STEP_TIMEOUT));
+          page = scratchPage;
+        }
         // The default settle ends when this tab is quiet (DIVE-6778); a --wait is waited in full.
         const watch = !Number(req.wait) && typeof page.context === 'function' ? aria.requestWatch(page) : null;
         try {
-          await page.goto(url, { waitUntil: 'domcontentloaded', timeout: READ_GOTO_MS });
+          if (page === shown) await goTo(page, url);
+          else await page.goto(url, { waitUntil: 'domcontentloaded', timeout: READ_GOTO_MS });
         } catch (e) {
           if (!isTimeout(e)) throw e;
           // What loaded by then is the answer (DIVE-10483), not an error.
@@ -1230,28 +1396,37 @@ async function readRequest(ctx, req, send, end) {
       return { url, ok: false, error: plainError(e.message) };
     } finally {
       // Not awaited: closing a tab whose script never yields can hang too.
-      try { if (page) page.close().catch(() => { /* the tab is going anyway */ }); } catch (e) { /* same */ }
+      try { if (scratchPage) scratchPage.close().catch(() => { /* the tab is going anyway */ }); } catch (e) { /* same */ }
     }
-  }));
+  };
+  let pages;
+  if (singleTab) {
+    pages = [];
+    for (const url of urls) pages.push(await readOne(url));
+  } else {
+    pages = await Promise.all(urls.map(readOne));
+  }
   // One page at a time: the extraction is CPU, and the tabs are already closed.
   for (const p of pages) if (p.ok) p.extracted = await extractFor(req, p.html, p.url);
   send({ t: 'out', data: JSON.stringify({ pages }) + '\n' });
   end(0);
 }
 
-async function treeRequest(ctx, req, send, end) {
+async function treeRequest(ctx, req, send, end, profile, cdpHand) {
   if (typeof req.url !== 'string' || !/^https?:\/\//.test(req.url)) {
     send({ t: 'err', msg: 'tree needs an http(s) url to enumerate' }); return end(E_NOTHING_RAN);
   }
   try {
-    const page = await pageFor(ctx, req.url, { read: true });
+    const page = await pageFor(ctx, req.url, { read: true, singleTab: !!req.single_tab });
     assertLease(req, 'tree');
     // Not reloaded when the browser is already on it (DIVE-6778), as snapshot.
     const stay = inPopup(page, req.url) || isOn(page, req.url);
+    let healed = false;
     if (!stay) await goTo(page, req.url);
+    else if (req.single_tab) healed = await healConflict(page, reOf(req.conflict), profile, cdpHand);
     // NEVER network idle: a live web app long-polls and never idles — that is
     // what makes a `read` hang for 150s on a real Gmail.
-    const settle = settleOf(req, stay ? 0 : TREE_SETTLE_MS);
+    const settle = settleOf(req, stay && !healed ? 0 : TREE_SETTLE_MS);
     if (settle > 0) await page.waitForTimeout(settle);
     const { nodes } = await aria.walk(page, { interactiveOnly: !!req.interactive });
     send({ t: 'out', data: JSON.stringify({ url: req.url, nodes }) + '\n' });
@@ -1296,7 +1471,7 @@ async function treeRequest(ctx, req, send, end) {
 // the right side of DIVE-4662 — the alternative (the caller hands over a path,
 // the owner widens it or writes there anyway) is the owning seat writing a
 // caller-chosen path, which is the rig that row said not to ship.
-async function snapshotRequest(ctx, req, send, end) {
+async function snapshotRequest(ctx, req, send, end, profile, cdpHand) {
   if (typeof req.url !== 'string' || !/^https?:\/\//.test(req.url)) {
     send({ t: 'err', msg: 'snapshot needs an http(s) url to capture' }); return end(E_NOTHING_RAN);
   }
@@ -1306,7 +1481,7 @@ async function snapshotRequest(ctx, req, send, end) {
     return end(E_NOTHING_RAN);
   }
   try {
-    const page = await pageFor(ctx, req.url, { read: true });
+    const page = await pageFor(ctx, req.url, { read: true, singleTab: !!req.single_tab });
     assertLease(req, 'snapshot');
     if (page === latePopup) {
       send({ t: 'log', line: `  a popup opened after the last act: ${popup.hostOf(page.url())}. It is on top of ${popup.hostOf(req.url)}, so this read is of it (${page.url()}).` });
@@ -1326,9 +1501,14 @@ async function snapshotRequest(ctx, req, send, end) {
     const stay = !!req.here || inPopup(page, req.url) || isOn(page, req.url);
     // A late popup (DIVE-7680) is read at its own address, not the one the read named.
     const readAt = page === latePopup || req.here ? String(page.url()) : req.url;
-    if (stay) send({ t: 'log', line: `  the browser is already on ${readAt}; read as it is, not reloaded` });
+    let healed = false;
+    if (stay && req.single_tab) {
+      healed = await healConflict(page, reOf(req.conflict), profile, cdpHand);
+      if (healed) send({ t: 'log', line: `  reloaded ${readAt} to clear a competing-session screen` });
+    }
+    if (stay && !healed) send({ t: 'log', line: `  the browser is already on ${readAt}; read as it is, not reloaded` });
     // The load's settle ends when the page is quiet, as act's does (DIVE-6778).
-    const watch = !stay && typeof page.context === 'function' ? aria.requestWatch(page.context()) : null;
+    const watch = (!stay || healed) && typeof page.context === 'function' ? aria.requestWatch(page.context()) : null;
     let inter, waited, loading = false;
     try {
       if (!stay) resp = await goTo(page, req.url);
@@ -1342,7 +1522,7 @@ async function snapshotRequest(ctx, req, send, end) {
       // The settle never waits for the network to go quiet (a page with ads never
       // does); it SAYS so instead (DIVE-7303), so the agent knows a late part may
       // still come and can look again, as Claude in Chrome's agent does.
-      const settle = settleOf(req, stay ? 0 : TREE_SETTLE_MS);
+      const settle = settleOf(req, stay && !healed ? 0 : TREE_SETTLE_MS);
       // Still busy at the bound: up to SNAP_BUSY_MS more, ending at quiet (DIVE-9011).
       if (settle > 0) loading = !(await aria.settleQuiet(page, settle, watch)) && !!watch && !(await aria.settleBusy(page, watch));
     } finally { if (watch) watch.stop(); }
@@ -1451,7 +1631,7 @@ function isOn(page, url) {
   return !!s && s.landed === page.url() && sameUrl(s.asked, url);
 }
 
-async function planRequest(ctx, req, send, end) {
+async function planRequest(ctx, req, send, end, profile, cdpHand) {
   const steps = Array.isArray(req.steps) ? req.steps : null;
   if (!steps || !steps.length) { send({ t: 'err', msg: 'the plan carries no steps' }); return end(E_NOTHING_RAN); }
   const args = (req.args && typeof req.args === 'object') ? req.args : {};
@@ -1520,7 +1700,7 @@ async function planRequest(ctx, req, send, end) {
   // The act's own URL picks the window (DIVE-6392): the popup an earlier act left
   // open when it is on that popup's site or the act names no URL, otherwise the main tab.
   const first = resolved[0] && resolved[0].op === 'goto' ? resolved[0].url : null;
-  try { page = await pageFor(ctx, first); }
+  try { page = await pageFor(ctx, first, { singleTab: !!req.single_tab }); }
   catch (e) {
     send({ t: 'err', msg: `the session is open but would not give up a page: ${e.message}` });
     send({ t: 'err', msg: 'not one step ran, so nothing was published and there is nothing to re-read.' });
@@ -1543,6 +1723,11 @@ async function planRequest(ctx, req, send, end) {
     },
   });
   try {
+    if (!first && req.single_tab && await healConflict(page, reOf(req.conflict), profile, cdpHand)) {
+      send({ t: 'log', line: `  reloaded ${page.url()} to clear a competing-session screen` });
+      const ms = settleOf(req, RUN_SETTLE_MS);
+      if (ms > 0) await aria.settleQuiet(page, ms, watch);
+    }
     for (let i = 0; i < resolved.length; i++) {
       const s = resolved[i];
       const where = `step ${i + 1} (${s.op})`;
@@ -1643,6 +1828,12 @@ async function planRequest(ctx, req, send, end) {
           // steps name themselves still navigates, which is how to ask for a reload.
           // A popup an earlier act left on this URL is never reloaded either (DIVE-6392).
           if (i === 0 && (req.stay === true || inPopup(page, s.url)) && sameUrl(page.url(), s.url)) {
+            if (req.single_tab && await healConflict(page, reOf(req.conflict), profile, cdpHand)) {
+              send({ t: 'log', line: `  ${where}: reloaded ${s.url} to clear a competing-session screen` });
+              const ms = settleOf(req, RUN_SETTLE_MS);
+              if (ms > 0) await aria.settleQuiet(page, ms, watch);
+              break;
+            }
             send({ t: 'log', line: `  ${where}: already on ${s.url}; not reloaded, so the page keeps what it holds` });
             break;
           }

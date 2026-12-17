@@ -24,9 +24,10 @@ export function agyPromptFor(msg: InboxMessage, hears = false): string {
   const text = typeof msg.text === 'string' ? msg.text.trim() : ''
   const path = typeof msg.image_path === 'string' && msg.image_path.startsWith('/') ? msg.image_path : ''
   const voice = route.voice === true || (!!path && /\.(ogg|oga|opus|mp3|m4a|wav|webm|aac|flac)$/i.test(path))
+  const midPart = route.message_id ? `, message_id "${route.message_id}"` : ''
   const how = voice
-    ? `answer with ONE call of the dashboard reply tool, chat_id "${route.chat_id}", voice: true`
-    : `answer with the dashboard reply tool, chat_id "${route.chat_id}"`
+    ? `answer with ONE call of the dashboard reply tool, chat_id "${route.chat_id}"${midPart}, voice: true`
+    : `answer with the dashboard reply tool, chat_id "${route.chat_id}"${midPart}`
   const parts = [`[5dive web chat: ${how}. Do not use a Telegram tool for it.]`]
   if (text) parts.push(text)
   if (path) {
