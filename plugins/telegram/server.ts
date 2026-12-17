@@ -93,6 +93,7 @@ import { parseConnectTap, connectStdin, parseConnectLink, parseConnectVerdict, r
 import { relayOwnerAskTap } from './owner-ask.ts'
 import { relayKnockTap } from './knocktap.ts'
 import { relayGuardTap } from './guardtap.ts'
+import { ownerOnlyRefusal, ownerOnlyTapRefusal, questionTapRefusal, ownerMayAct, FULL_OWNER_ONLY_COMMANDS } from './ownercmd.ts'
 import { parseAccessTap, resolveTarget, planTap, applyAdd, applyRemove, ownerIds, isOwner, guestIds, personLabel, agentNote, readStore, writeStore, pruneStore, findOpen, openCount, newRequestId, newPickId, ACCESS_STRINGS, REQUEST_TTL_MS, MAX_OPEN_REQUESTS, MAX_GUEST_BUTTONS, type AccessTap, type AccessRequest, type Person } from './accessreq.ts'
 import { tapContent, tapMeta, tapLogEntry } from './buttontap.ts'
 import { makeRouteProbe, makeSessionInjector, formatInjection } from './channelroute.ts'
@@ -5665,6 +5666,13 @@ async function liteCommand(ctx: Context, cmd: LiteCommand, lang: Lang, text: str
     await ctx.reply(liteUsageText(lang, await readAllowance()))
     return
   }
+  // DIVE-10812: /stop, /clear and /restart act on the session everyone in the
+  // chat shares, so a guest gets one plain line and nothing runs.
+  const refusal = ownerOnlyRefusal(loadAccess(), ctx.from ? String(ctx.from.id) : undefined, cmd, lang)
+  if (refusal) {
+    await ctx.reply(refusal)
+    return
+  }
   // DIVE-5306: /stop, /clear, /restart do what the full profile's handlers do
   // (C-c or /clear into the seat's own pane, `_self_restart`), all of which a
   // standard seat may run. The client is told the outcome in plain words; a
@@ -5754,6 +5762,13 @@ for (const def of COMMAND_REGISTRY) {
     if ((def.scope === 'paired' || def.scope === 'paired-5dive')
         && !gate.access.allowFrom.includes(gate.senderId)) {
       await ctx.reply(`Not paired — /${def.name} requires a paired session.`)
+      return
+    }
+    // DIVE-10812: a paired guest is not the owner; every command that acts on
+    // the shared session or the box is the owner's (list and reasons: ownercmd.ts).
+    const ownerRefusal = ownerOnlyRefusal(gate.access, gate.senderId, def.name, liteLang(ctx.from?.language_code), FULL_OWNER_ONLY_COMMANDS)
+    if (ownerRefusal) {
+      await ctx.reply(ownerRefusal)
       return
     }
     if (def.scope === 'paired-5dive') {
@@ -6196,6 +6211,16 @@ bot.on('callback_query:data', async ctx => {
     await ctx.answerCallbackQuery({ text: 'Not authorized.' }).catch(() => {})
     return
   }
+  // DIVE-10812: allowFrom admits the owner's guests too. A button that acts on
+  // the shared session or the box's queue (Clear, Restart, the /model and
+  // /account pickers, a gate answer, a row action, a permission prompt) is the
+  // owner's: a guest's tap is refused and nothing runs. Every prefix below is
+  // decided in ownercmd.ts.
+  const tapRefusal = ownerOnlyTapRefusal(access, senderId, data, liteLang(ctx.from.language_code))
+  if (tapRefusal) {
+    await ctx.answerCallbackQuery({ text: tapRefusal }).catch(() => {})
+    return
+  }
 
   // DIVE-6930: Allow / No on a request to let someone write. Before the
   // generic agent-keyboard bridge, which would hand the tap to the agent: the
@@ -6287,6 +6312,18 @@ bot.on('callback_query:data', async ctx => {
       ansExists = true
     } catch {
       ansExists = false
+    }
+    // DIVE-10812: the question is answered in the chat it was asked in; a q:
+    // from any other chat (a forged reqid) only by an owner.
+    let askedChatId: string | undefined
+    try {
+      const c = reqRaw ? (JSON.parse(reqRaw) as { chatId?: unknown }).chatId : undefined
+      askedChatId = c == null ? undefined : String(c)
+    } catch {}
+    const qRefusal = questionTapRefusal(access, senderId, askedChatId, tapped ? String(tapped.chat.id) : undefined, liteLang(ctx.from.language_code))
+    if (qRefusal) {
+      await ctx.answerCallbackQuery({ text: qRefusal }).catch(() => {})
+      return
     }
     const r = resolveQuestionTap(data, reqRaw, ansExists)
     const s = tapStrings(ctx)
@@ -7249,6 +7286,9 @@ async function handleGateClearReply(text: string, senderId: string): Promise<str
   const one = APPROVE_ONE_RE.exec(text)
   if (!one && !BULK_RECS_RE.test(text)) return null // not a clear trigger
   if (!senderId || !loadAccess().allowFrom.includes(senderId)) return null // not a registered human
+  // DIVE-10812: answering the owner's gates is the owner's; a guest's "approve
+  // all" is not a clear trigger (it goes to the agent like any message).
+  if (!ownerMayAct(loadAccess(), senderId)) return null
   if (!(await read5diveVersion())) return null // 5dive-only surface; no-op on OSS hosts
   const args = ['task', 'clear-recs', `--channel-proof=${senderId}`, '--json']
   if (one) args.push(`--only=${one[1]}`)
@@ -7295,6 +7335,8 @@ const INBOX_CMD_RE = /^\s*\/inbox\b/i
 async function handleInboxRequest(text: string, senderId: string): Promise<string | null> {
   if (!INBOX_CMD_RE.test(text)) return null // not an /inbox trigger
   if (!senderId || !loadAccess().allowFrom.includes(senderId)) return null // not a registered human
+  // DIVE-10812: the digest's buttons answer the owner's gates; not a guest's.
+  if (!ownerMayAct(loadAccess(), senderId)) return null
   if (!(await read5diveVersion())) return null // 5dive-only surface; OSS hosts use buildInboxList
   // DIVE-5331: the tap-button digest is minted by a root-only verb. A standard
   // seat says so instead of spawning a sudo it would be refused.

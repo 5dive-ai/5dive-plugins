@@ -1,0 +1,191 @@
+// DIVE-10812: the commands that act on the agent's shared session are the owner's.
+//
+// allowFrom is everyone the bot answers, not the owner: the 5dive app and a
+// partner's cabinet both add guests there (wiki
+// a-message-only-the-owner-may-read-goes-to-the-owners-record-not-allowfrom).
+// The agent has ONE session, which every person in the chat shares: a guest's
+// /stop interrupted the owner's work, /clear wiped it, /restart took the agent
+// down. So only an owner runs those; a guest gets one plain line and nothing
+// happens.
+//
+// Who the owner is comes from accessreq.ts isOwner(): the owners record, or,
+// on a bot that has none yet, the first paired user. A bot with one person
+// paired behaves exactly as before.
+//
+// Two lists, because the two profiles have different commands:
+//   OWNER_ONLY_COMMANDS       lite and full: stop, clear, restart (report 3736).
+//                              Lite's other commands (start, help, usage,
+//                              status, account = a link to the client's own
+//                              account page) stay open.
+//   FULL_OWNER_ONLY_COMMANDS  the full profile's registry. The decision, per
+//                              command (quinn's reject, iteration 1):
+//     owner-only, acts on the session or the box:
+//       stop clear restart  C-c / /clear into the pane, _self_restart
+//       update              refreshes plugins, then _self_restart
+//       resume              _self_restart into the checkpointed session
+//       checkpoint          repoints what the owner's next /resume restarts into
+//       goal                types /loop (or pause/clear) into the session
+//       model effort        switch the session's model / effort
+//       login account       swap the agent's AI sign-in / account (restarts)
+//       agents team         start, stop, restart other agents on the box
+//                           (team is the same handler)
+//       task                files a row on the box's shared queue
+//       digest alerts       change the box's digest and limit-alert settings
+//       inbox               sends the gate digest whose buttons answer the
+//                           owner's pending gates (quinn's reject, it2)
+//     open to a paired guest, they read and change nothing:
+//       start help status context usage tasks heartbeat org
+//     (/context's Remember & clear and Restart buttons are gated as taps; its
+//     nudge on/off button flips only whether nudges are posted, left open.
+//     /tasks and /task_<id> show rows; their buttons are gated as taps.)
+//
+// Taps (iteration 3: every prefix the callback router handles, decided). A
+// guest can forward or forge any callback_data onto a bot message in their own
+// chat, so a button is decided by what it does, never by who it was sent to.
+//   owner-only (OWNER_ONLY_TAPS / OWNER_ONLY_TAP_PREFIXES):
+//     ho:clear ho:now ho:restart   /clear and /restart on the session
+//     model: effort:               /model and /effort
+//     account: rot: lsw:           /account: switch, rotation, limit switch
+//     la:                          /alerts switches
+//     login:                       /login's arm and cancel
+//     perm:                        answers the session's tool-permission prompt
+//     tna: gans: gclear: gclearall answer a pending gate on the box's queue
+//     gresend:                     re-sends a gate's answer buttons
+//     esc: donow: tdone: tcancel: tcancelc: tkeep: twake:
+//                                  act on a row of the box's queue
+//   open, and why:
+//     q:          answers the session's question (AskUserQuestion, plan
+//                 approval) only in the chat it was asked in: the person the
+//                 agent is talking to answers it, as if they typed it. A tap
+//                 from any other chat is refused unless an owner made it
+//                 (questionTapRefusal, asked in the q: handler).
+//     yn: opt: and any agent-sent button   reach the agent as the tapper's
+//                 message, exactly what typing it would do
+//     acc: knock and guard taps, bap:/bdn:  their handlers check the owner
+//                 themselves (accessreq.ts isOwner, or the CLI on the tap uid)
+//     veto: cvote: bconn:/bdone:  carry a nonce only their addressee received;
+//                 the CLI refuses any other
+//     nudge: cl:  a nudge on/off flag; a dead council button that only clears
+//
+// Typed text that does what a tap does is the owner's too: "approve all" /
+// "approve DIVE-N" (handleGateClearReply) and the /inbox digest
+// (handleInboxRequest) are asked with isOwner, on the DM and the relay path.
+//
+// Pure, so the test can import it (server.ts long-polls on import). server.ts
+// asks ownerOnlyRefusal() before the lite handlers (OWNER_ONLY_COMMANDS),
+// before every COMMAND_REGISTRY handler (FULL_OWNER_ONLY_COMMANDS) and before
+// the taps; commands.ts is not touched (its bytes are pinned).
+
+import { isOwner, type AccessLike } from './accessreq.ts'
+import type { Lang } from './hooks/lib/lite.ts'
+
+/** Lite and full: the commands that act on the agent's shared session. */
+export const OWNER_ONLY_COMMANDS: readonly string[] = ['stop', 'clear', 'restart']
+
+/** The full profile's owner-only registry commands (decision above). */
+export const FULL_OWNER_ONLY_COMMANDS: readonly string[] = [
+  ...OWNER_ONLY_COMMANDS,
+  'update', 'resume', 'checkpoint', 'goal',
+  'model', 'effort', 'login', 'account',
+  'agents', 'team', 'task', 'digest', 'alerts',
+  'inbox',
+]
+
+/** Owner-only buttons by exact callback_data: what each acts on. */
+export const OWNER_ONLY_TAPS: Readonly<Record<string, string>> = {
+  'ho:clear': 'clear',
+  'ho:now': 'clear',
+  'ho:restart': 'restart',
+  gclearall: 'gate',
+}
+
+/** Owner-only buttons by callback_data prefix: what each acts on. */
+export const OWNER_ONLY_TAP_PREFIXES: Readonly<Record<string, string>> = {
+  'model:': 'model',
+  'effort:': 'effort',
+  'account:': 'account',
+  'rot:': 'account',
+  'lsw:': 'account',
+  'la:': 'alerts',
+  'login:': 'login',
+  'perm:': 'permission',
+  'tna:': 'gate',
+  'gans:': 'gate',
+  'gclear:': 'gate',
+  'gresend:': 'gate',
+  'esc:': 'queue',
+  'donow:': 'queue',
+  'tdone:': 'queue',
+  'tcancel:': 'queue',
+  'tcancelc:': 'queue',
+  'tkeep:': 'queue',
+  'twake:': 'queue',
+}
+
+/** What an owner-only tap acts on, or undefined for a tap open to a guest (own
+ *  keys only: a callback_data of "constructor" is not a tap). */
+export function ownerOnlyTap(data: string): string | undefined {
+  if (Object.hasOwn(OWNER_ONLY_TAPS, data)) return OWNER_ONLY_TAPS[data]
+  for (const [prefix, what] of Object.entries(OWNER_ONLY_TAP_PREFIXES)) {
+    if (data.startsWith(prefix)) return what
+  }
+  return undefined
+}
+
+export const OWNER_ONLY_TEXT: Record<Lang, string> = {
+  en: 'Only the owner can do that.',
+  ru: 'Это может сделать только владелец.',
+}
+
+/**
+ * The line to send instead of running `cmd`, or null to run it. null for any
+ * command outside `ownerOnly` (default: the lite list) and for an owner. A sender we cannot name
+ * (no id) is refused: an owner-only command never runs for an unknown sender.
+ */
+export function ownerOnlyRefusal(
+  access: Pick<AccessLike, 'allowFrom' | 'owners'>,
+  senderId: string | undefined,
+  cmd: string,
+  lang: Lang,
+  ownerOnly: readonly string[] = OWNER_ONLY_COMMANDS,
+): string | null {
+  if (!ownerOnly.includes(cmd)) return null
+  if (senderId && isOwner(access, senderId)) return null
+  return OWNER_ONLY_TEXT[lang] ?? OWNER_ONLY_TEXT.en
+}
+
+/** The line to answer a tap with instead of acting, or null to act. Asked once
+ *  at the top of the callback router, after the allowFrom check. */
+export function ownerOnlyTapRefusal(
+  access: Pick<AccessLike, 'allowFrom' | 'owners'>,
+  senderId: string | undefined,
+  data: string,
+  lang: Lang,
+): string | null {
+  if (ownerOnlyTap(data) === undefined) return null
+  if (senderId && isOwner(access, senderId)) return null
+  return OWNER_ONLY_TEXT[lang] ?? OWNER_ONLY_TEXT.en
+}
+
+/** q: answers the question the session asked in one chat. The person in that
+ *  chat answers it; a tap from another chat (a forged q:<reqid>) only from an
+ *  owner. null: answer it. A request with no chat recorded is the owner's. */
+export function questionTapRefusal(
+  access: Pick<AccessLike, 'allowFrom' | 'owners'>,
+  senderId: string | undefined,
+  askedChatId: string | undefined,
+  tappedChatId: string | undefined,
+  lang: Lang,
+): string | null {
+  if (senderId && isOwner(access, senderId)) return null
+  if (askedChatId && tappedChatId && askedChatId === tappedChatId) return null
+  return OWNER_ONLY_TEXT[lang] ?? OWNER_ONLY_TEXT.en
+}
+
+/** "approve all" / "approve DIVE-N" and the /inbox digest: the owner's. */
+export function ownerMayAct(
+  access: Pick<AccessLike, 'allowFrom' | 'owners'>,
+  senderId: string | undefined,
+): boolean {
+  return !!senderId && isOwner(access, senderId)
+}
