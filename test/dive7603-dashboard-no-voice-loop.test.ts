@@ -122,7 +122,8 @@ function writeBrokenSpeak(dir: string): string {
 describe('voicereply.ts', () => {
   test('no voice on the box: the tool has no voice field and never mentions it', () => {
     const t = replyTool(false)
-    expect(Object.keys(t.inputSchema.properties)).toEqual(['chat_id', 'text', 'files'])
+    expect(Object.keys(t.inputSchema.properties)).toEqual(['chat_id', 'text', 'files', 'buttons'])
+    expect(Object.keys(t.inputSchema.properties)).not.toContain('voice')
     expect(t.description).not.toMatch(/voice:/)
     const v = replyTool(true)
     expect(Object.keys(v.inputSchema.properties)).toContain('voice')
@@ -154,7 +155,7 @@ describe('the dashboard adapter on a box without voice (DIVE-7603)', () => {
       a.send({ jsonrpc: '2.0', id: 7, method: 'tools/list', params: {} })
       expect(await waitFor(() => a.results.length >= 1, 8_000)).toBe(true)
       const tools = JSON.parse(a.results[0]).tools
-      expect(tools.map((t: { name: string }) => t.name)).toEqual(['reply'])
+      expect(tools.map((t: { name: string }) => t.name)).toEqual(['reply', 'react', 'edit_message'])
       expect(Object.keys(tools[0].inputSchema.properties)).not.toContain('voice')
       a.send({ jsonrpc: '2.0', id: 8, method: 'tools/call',
         params: { name: 'reply', arguments: { chat_id: '33', text: 'Friday at ten.', voice: true } } })

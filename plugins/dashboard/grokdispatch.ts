@@ -34,7 +34,7 @@ import { cutItPrompt, replyTooLong, REPLY_CUT_TRIES } from './replycap.ts'
 
 export type GrokUpdate = { kind: string; text: string; raw: string; status?: string }
 
-export type Route = { source: 'dashboard'; chat_id: string; voice?: true }
+export type Route = { source: 'dashboard'; chat_id: string; voice?: true; message_id?: string }
 
 export type OutboxReply = Route & { text: string; kind: 'message' | 'error'; files?: string[] }
 
@@ -83,7 +83,7 @@ const squash = (s: string) => s.replace(/\s+/g, ' ').trim()
 
 export const WEB_CHAT_HEADER = '[5dive web chat. Answer in plain text here: it goes back to this chat. Do not use a Telegram tool for it.]'
 
-export type InboxMessage = { id?: string; text?: string; route?: { chat_id?: unknown; voice?: unknown }; image_path?: unknown }
+export type InboxMessage = { id?: string; text?: string; route?: { chat_id?: unknown; voice?: unknown; message_id?: unknown }; image_path?: unknown }
 
 /** What is typed into Grok for one web-chat message, and the part of it that identifies its user turn. */
 export function promptFor(msg: InboxMessage, hears = false): { prompt: string; needle: string } {
@@ -102,7 +102,13 @@ export function promptFor(msg: InboxMessage, hears = false): { prompt: string; n
 
 export function routeOf(msg: InboxMessage): Route {
   const chat = typeof msg.route?.chat_id === 'string' && msg.route.chat_id ? msg.route.chat_id : 'dashboard'
-  return { source: 'dashboard', chat_id: chat, ...(msg.route?.voice === true ? { voice: true as const } : {}) }
+  const mid = typeof msg.route?.message_id === 'string' && /^[1-9]\d{0,15}$/.test(msg.route.message_id) ? msg.route.message_id : undefined
+  return {
+    source: 'dashboard',
+    chat_id: chat,
+    ...(msg.route?.voice === true ? { voice: true as const } : {}),
+    ...(mid ? { message_id: mid } : {}),
+  }
 }
 
 export const NOT_TAKEN_TEXT = 'Grok did not pick up your message. It may be busy or stuck. Try again in a minute.'

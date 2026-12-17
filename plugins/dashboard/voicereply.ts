@@ -15,7 +15,8 @@ export const VOICE_COOLDOWN_MS = 10 * 60_000
 
 const BASE_DESC =
   'Reply in the 5dive dashboard chat. Pass chat_id from the inbound message (normally "dashboard"). ' +
-  'Optionally pass files (absolute paths on this box) to offer as downloads in the chat. ' +
+  'Optionally pass files (absolute paths on this box) to offer as downloads in the chat, or buttons (1–10 short labels) to show tap buttons under the reply. ' +
+  'Returns the new message id ("sent (id: <N>)") so you can later edit it in place with edit_message. ' +
   'An audio file (a voice note from 5dive-speak) plays in the chat; with files attached, text may be empty. '
 const VOICE_DESC =
   'Set voice: true to answer a voice note: the text goes first, then the plugin speaks it and sends that voice note. '
@@ -31,6 +32,11 @@ export function replyTool(withVoice: boolean) {
       type: 'array',
       items: { type: 'string' },
       description: 'Absolute file paths on this box to attach as downloadable files.',
+    },
+    buttons: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'Optional 1–10 tap button labels rendered under this reply (e.g. ["Yes", "No"]). A tap sends the chosen label back.',
     },
   }
   if (withVoice) {

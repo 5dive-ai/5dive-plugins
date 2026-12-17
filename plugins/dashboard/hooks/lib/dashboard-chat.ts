@@ -21,7 +21,7 @@ import type { TranscriptEntry } from './types'
 // offset 0 counts, so a quoted tag cannot pick where a notice goes.
 const TAG_RE_G = /<channel source="(?:plugin:dashboard:dashboard|dashboard)"[^>]*>([\s\S]*?)<\/channel>/g
 const ANCHORED_RE = /^\s*<channel source="(?:plugin:dashboard:dashboard|dashboard)"/
-const REPLY_TOOL_RE = /^mcp__plugin_dashboard_dashboard__reply$/
+const REPLY_TOOL_RE = /^mcp__plugin_dashboard_dashboard__(?:reply|react|edit_message)$/
 
 export type DashboardInbound = { chatId: string; text: string; index: number }
 
