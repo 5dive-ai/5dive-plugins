@@ -205,7 +205,7 @@ describe('Antigravity web chat end to end', () => {
     expect(String(results.get(1).instructions)).toContain('[5dive web chat')
     send({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
     await waitFor(() => results.has(2))
-    expect(results.get(2).tools.map((t: any) => t.name)).toEqual(['reply'])
+    expect(results.get(2).tools.map((t: any) => t.name)).toEqual(['reply', 'react', 'edit_message'])
 
     const typed = () => { try { return readFileSync(join(root, 'typed.log'), 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l) as string) } catch { return [] } }
     const reply = (id: number, args: Record<string, unknown>) =>
