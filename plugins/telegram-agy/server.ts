@@ -62,6 +62,7 @@ import {
 } from './msglog.ts'
 import { proposeAccess, routeAccessTap, handleUsersShared, langOf, type AccessDeps, type PrivResult } from './access-taps.ts'
 import { ownerOnlyRefusal, ownerOnlyTapRefusal, ownerMayAct, FULL_OWNER_ONLY_COMMANDS, OWNER_ONLY_TEXT } from './ownercmd.ts' // DIVE-10819
+import { allowReaction, findReactedMessage, parseReaction, reactionContent, reactionMeta } from './reaction.ts' // DIVE-10852
 import type { AccessLike } from './accessreq.ts'
 
 const PLUGIN_VERSION = (() => {
@@ -427,6 +428,8 @@ type InboundMsg = {
   ts: string
   image_path?: string
   attachment?: AttachmentMeta
+  via?: 'reaction'
+  extraMeta?: Record<string, string>
 }
 
 const inboxQueue: InboundMsg[] = []
@@ -463,6 +466,7 @@ function enqueueInbound(msg: InboundMsg) {
   // dumping on the agent when it finally recovers). Normal delivery resumes the
   // moment the loop recovers — clearStallAlert() flips stallAlerted back off.
   if (!STALL_ALERT_DISABLED && stallAlerted) {
+    if (msg.via === 'reaction') return
     const { cause, detail } = detectStallCauseCached()
     // DIVE-7565: a used-up plan is said in plain words, in reply to the owner's own message.
     const text = cause === PLAN_USED_UP_CAUSE ? planUsedUpText(agentName(), _lastPane)
@@ -485,7 +489,7 @@ function enqueueInbound(msg: InboundMsg) {
     syncPending()
     // DIVE-7422: queued mid-turn → show "typing…" now, so the owner sees the
     // agent is busy rather than lost; it stops when the turn ends.
-    if (msg.chat_id !== 'agent-send' && turnInFlightCached(0)) {
+    if (msg.chat_id !== 'agent-send' && msg.via !== 'reaction' && turnInFlightCached(0)) {
       startTypingLoop(msg.chat_id, msg.message_thread_id)
       releaseTypingToTurnEnd(msg.chat_id)
     }
@@ -642,6 +646,7 @@ function formatInbound(msg: InboundMsg): string {
     msg.attachment?.size != null ? `attachment_size=${msg.attachment.size}` : null,
     msg.attachment?.mime ? `attachment_mime=${msg.attachment.mime}` : null,
     msg.attachment?.name ? `attachment_name=${msg.attachment.name}` : null,
+    ...(msg.extraMeta ? Object.entries(msg.extraMeta).map(([k, v]) => `${k}=${v}`) : []),
   ].filter(Boolean).join(' ')
   return `<telegram ${meta}>\n${msg.text}\n</telegram>`
 }
@@ -2792,6 +2797,52 @@ bot.on('message:sticker', async ctx => {
   })
 })
 
+// DIVE-10852: forward incoming emoji reactions (e.g. owner double-tapping ❤ on
+// one of the bot's messages). Logged without message_id so future lookups for
+// the reacted-to message still resolve to the original message text.
+bot.on('message_reaction', async ctx => {
+  const mr = ctx.messageReaction
+  const from = mr.user
+  const chatId = String(mr.chat.id)
+  const senderId = from ? String(from.id) : undefined
+  const access = loadAccess()
+  const target = findReactedMessage(msglogRead(MSGLOG_DIR, chatId), mr.message_id)
+  if (!allowReaction({
+    chatType: mr.chat.type,
+    chatId,
+    senderId,
+    isBot: from?.is_bot,
+    dmPolicy: access.dmPolicy,
+    allowFrom: access.allowFrom,
+    groups: access.groups,
+    emptyGroupAllowFromRequiresDmAllowlist: true,
+    targetDir: target?.dir,
+  })) return
+
+  const parsed = parseReaction({
+    messageId: mr.message_id,
+    oldReaction: mr.old_reaction,
+    newReaction: mr.new_reaction,
+  }, target)
+  if (!parsed) return
+
+  const user = from!.username ?? senderId!
+  const ts = new Date((mr.date ?? 0) * 1000 || Date.now()).toISOString()
+  const text = reactionContent(parsed)
+  logMessage(chatId, 'in', user, text)
+  enqueueInbound({
+    chat_id: chatId,
+    message_id: String(mr.message_id),
+    ...(target?.threadId ? { message_thread_id: target.threadId } : {}),
+    user,
+    user_id: senderId!,
+    text,
+    ts,
+    via: 'reaction',
+    extraMeta: reactionMeta(parsed),
+  })
+})
+
 bot.catch(err => {
   process.stderr.write(`telegram-agy: handler error (polling continues): ${err.error}\n`)
 })
@@ -2821,6 +2872,9 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => ({
         + "message body — or, when several messages queued up while you were busy, a "
         + "<telegram-batch> of such blocks; answer each as appropriate (they may be from "
         + "different chats). Use the chat_id and message_id in subsequent reply/react calls. "
+        + "Blocks with via=reaction report the user adding, changing, or removing an emoji "
+        + "reaction on reacted_message_id (reacted_message_from=bot means one of yours); a "
+        + "casual reaction does not require a reply unless it asks for follow-up. "
         + "If no message arrives before the timeout, returns <telegram timeout=true/>: "
         + "END YOUR TURN. Do NOT call wait_for_message again just to keep polling on an empty "
         + "inbox — that burns a model turn every cycle. The server re-arms this loop the moment "
@@ -2977,10 +3031,16 @@ async function callTool(req: CallToolRequest) {
         }
         syncPending()
         // Antigravity now has a message to work on — keep "typing…" visible while it
-        // works (see startTypingLoop for when it stops).
-        startTypingLoop(msg.chat_id, msg.message_thread_id)
-        liveStatus.start(msg.chat_id, msg.message_thread_id)
-        try { writeFileSync(LAST_INBOUND_FILE, String(Date.now())) } catch {}
+        // works (see startTypingLoop for when it stops). Skip typing, liveStatus
+        // and the Stop-hook inbound stamp for reaction-only batches (DIVE-10852)
+        // so a casual emoji reaction never produces a spurious "Done" or "sent no
+        // answer" notice when the agent chooses not to reply.
+        const firstReal = batch.find(m => m.via !== 'reaction')
+        if (firstReal) {
+          startTypingLoop(firstReal.chat_id, firstReal.message_thread_id)
+          liveStatus.start(firstReal.chat_id, firstReal.message_thread_id)
+          try { writeFileSync(LAST_INBOUND_FILE, String(Date.now())) } catch {}
+        }
         if (batch.length === 1) {
           return { content: [{ type: 'text', text: formatInbound(msg) }] }
         }
@@ -3896,7 +3956,7 @@ if (SEND_ONLY) {
           // have narrowed it to exclude callback_query — which silently kills the
           // /tasks tappable buttons (messages arrive, taps don't). Pin it
           // explicitly to what we handle.
-          allowed_updates: ['message', 'callback_query'],
+          allowed_updates: ['message', 'callback_query', 'message_reaction'],
           onStart: info => {
             // DIVE-10412: a /login the sign-in restart cut off is finished and reported here.
             if (!loginConfirmChecked) {

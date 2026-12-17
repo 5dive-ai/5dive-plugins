@@ -131,13 +131,17 @@ describe('no profile set = the plugin as it is today', () => {
     // ratchet (tests/telegram_instructions_unit.sh); 0.5.152 took it back out, so
     // the block is 0.5.150's again. The rule lives in the react tool description,
     // the silence reminder and the notify-user skill.
+    // DIVE-10852 (0.5.163) added one line on purpose (outside the 119-word rule
+    // sentences): via="reaction" describes incoming emoji reactions on
+    // reacted_message_id. 0.5.162's block was
+    // 419f91d0ba0ba760117ce97efdebb08fdc6a3237328341529adcc42f8cbad041.
     const lines = SERVER.split('\n')
     const start = lines.indexOf('    instructions: [')
     const end = lines.findIndex((l, i) => i > start && /^    \]\.join/.test(l))
     expect(start).toBeGreaterThan(0)
     expect(end).toBeGreaterThan(start)
     const block = lines.slice(start + 1, end).join('\n') + '\n'
-    expect(sha(block)).toBe('419f91d0ba0ba760117ce97efdebb08fdc6a3237328341529adcc42f8cbad041')
+    expect(sha(block)).toBe('0ad0656318b91ae12e2383a022d62b3be747b5d78f5c6d70d5c57cd1550f179b')
     // The lite block is a LATER key that only exists when LITE is true.
     expect(lines[end]).toBe("    ].join('\\n'),")
     expect(lines.slice(end + 1, end + 5).join('\n')).toContain('...(LITE ? { instructions: LITE_INSTRUCTIONS } : {}),')
