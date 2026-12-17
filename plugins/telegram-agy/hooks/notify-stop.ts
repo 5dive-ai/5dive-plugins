@@ -26,6 +26,19 @@ import { join } from 'path'
 const STATE_DIR = process.env.TELEGRAM_STATE_DIR
   ?? join(process.env.ANTIGRAVITY_HOME ?? process.env.GEMINI_HOME ?? join(homedir(), '.gemini'), 'channels', 'telegram')
 
+// DIVE-10855: Antigravity's Stop hook fires when the agent yields to wait for
+// a running background task (e.g. a shell command past WaitMsBeforeAsync),
+// carrying `fullyIdle: false` on stdin. The turn is not finished yet — the
+// background task will wake the agent to send its reply — so hold both the
+// `turn-ended` stamp (keep "⏳ Working on it") and the "sent no answer" notice.
+// A fatal stop (error / ERROR / USER_CANCELED) still closes the turn.
+let payload: { fullyIdle?: unknown; terminationReason?: unknown; error?: unknown } = {}
+try { payload = JSON.parse(readFileSync(0, 'utf8')) } catch {}
+const stopFatal = (typeof payload.error === 'string' && payload.error.trim().length > 0)
+  || payload.terminationReason === 'ERROR'
+  || payload.terminationReason === 'USER_CANCELED'
+if (payload.fullyIdle === false && !stopFatal) process.exit(0)
+
 // DIVE-10800: the turn is over. The server closes its "⏳ Working on it"
 // message on this stamp (livestatus.ts), whatever the ping below decides.
 try {

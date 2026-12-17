@@ -73,11 +73,11 @@ export class AgyWatch {
     this.waiting.push({ id, route, sentAt: now, changedAt: now })
   }
 
-  /** agy called the reply tool for chat_id: the oldest message from that chat is answered. */
+  /** agy called the reply tool for chat_id: all pending messages from that chat are answered. */
   replied(chatId: string): void {
-    let i = this.waiting.findIndex(w => w.route.chat_id === chatId)
-    if (i < 0) i = this.waiting.length ? 0 : -1
-    if (i >= 0) this.waiting.splice(i, 1)
+    const before = this.waiting.length
+    this.waiting = this.waiting.filter(w => w.route.chat_id !== chatId)
+    if (this.waiting.length === before && this.waiting.length > 0) this.waiting.splice(0, 1)
   }
 
   pane(text: string): void {
