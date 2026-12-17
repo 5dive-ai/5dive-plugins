@@ -155,9 +155,9 @@ for (const fork of ['telegram-grok', 'telegram-agy'] as const) {
       expect(body.match(/typingLoops\.get\(chat_id\) === handle/g)?.length).toBe(2)
       expect(fnBody('stopTypingLoop')).toContain('typingToTurnEnd.delete(chat_id)')
     })
-    test('C4 a message queued mid-turn starts "typing…" for its chat (not for agent-send)', () => {
+    test('C4 a message queued mid-turn starts "typing…" for its chat (not for agent-send or reactions)', () => {
       expect(fnBody('enqueueInbound')).toMatch(
-        /if \(msg\.chat_id !== 'agent-send' && turnInFlightCached\(0\)\) \{\s*\n\s*startTypingLoop\(msg\.chat_id, msg\.message_thread_id\)\s*\n\s*releaseTypingToTurnEnd\(msg\.chat_id\)/)
+        /if \(msg\.chat_id !== 'agent-send' && msg\.via !== 'reaction' && turnInFlightCached\(0\)\) \{\s*\n\s*startTypingLoop\(msg\.chat_id, msg\.message_thread_id\)\s*\n\s*releaseTypingToTurnEnd\(msg\.chat_id\)/)
     })
     test('C5 telegram tool results carry the fallback notice, except wait_for_message', () => {
       const at = SRC.indexOf('mcp.setRequestHandler(CallToolRequestSchema')

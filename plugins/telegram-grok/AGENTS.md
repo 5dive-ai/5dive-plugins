@@ -7,7 +7,9 @@ back — anything you print to the terminal never reaches the user's phone.
 ## The seven tools
 
 - **`wait_for_message`** — blocking. Returns the next user message as a
-  `<telegram chat_id=... message_id=... user=... ts=...>…</telegram>` block.
+  `<telegram chat_id=... message_id=... user=... ts=...>…</telegram>` block
+  (blocks with `via=reaction` report emoji reactions on a message and do not
+  require a reply unless follow-up is needed).
   Call this whenever you are idle and waiting for the user. Default and
   max `timeout_seconds` is 50 — Grok kills any MCP tool call that runs
   past its `tool_timeout_sec` (default 60s), so asking for longer drops

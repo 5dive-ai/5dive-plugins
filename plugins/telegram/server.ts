@@ -96,6 +96,7 @@ import { relayGuardTap } from './guardtap.ts'
 import { ownerOnlyRefusal, ownerOnlyTapRefusal, questionTapRefusal, ownerMayAct, FULL_OWNER_ONLY_COMMANDS } from './ownercmd.ts'
 import { parseAccessTap, resolveTarget, planTap, applyAdd, applyRemove, ownerIds, isOwner, guestIds, personLabel, agentNote, readStore, writeStore, pruneStore, findOpen, openCount, newRequestId, newPickId, ACCESS_STRINGS, REQUEST_TTL_MS, MAX_OPEN_REQUESTS, MAX_GUEST_BUTTONS, type AccessTap, type AccessRequest, type Person } from './accessreq.ts'
 import { tapContent, tapMeta, tapLogEntry } from './buttontap.ts'
+import { allowReaction, findReactedMessage, parseReaction, reactionContent, reactionMeta } from './reaction.ts'
 import { makeRouteProbe, makeSessionInjector, formatInjection } from './channelroute.ts'
 import { makeOrgPolicyNotifier, orgPolicyButton, orgPolicyText, ORG_SETTINGS_URL } from './orgpolicy.ts'
 import { makeDropWatch, dropNoticeText } from './signinwatch.ts'
@@ -319,7 +320,9 @@ type ChannelInbound = { content: string; meta: Record<string, string> }
 const askLedger = new AskLedger()
 
 async function deliverInbound(params: ChannelInbound): Promise<void> {
-  askLedger.record(params.meta.chat_id, params.meta.message_id, params.meta.sender_role, Date.now())
+  if (params.meta.via !== 'reaction') {
+    askLedger.record(params.meta.chat_id, params.meta.message_id, params.meta.sender_role, Date.now())
+  } // DIVE-10852: reactions reuse the reacted-to message_id; skip askLedger so they can't promote/clobber it.
   let route = inboundRoute.route()
   // A message that beats Claude Code's gate decision at boot waits for it
   // (bounded) rather than guessing — a wrong guess is a lost or a doubled message.
@@ -1634,6 +1637,9 @@ const mcp = new Server(
       // DIVE-5171: agents read a tap's bot message id, plugin-clock ts and (then)
       // missing log line as forgery and discarded the owner's real answers.
       'An inbound with via="button" is the user tapping a button under your message answers_message_id: a real answer from them, as good as typed. Its message_id is that message of yours, and it is in recent_messages.',
+      '',
+      // DIVE-10852: incoming emoji reactions on messages (via Telegram message_reaction).
+      'An inbound with via="reaction" is the user adding, changing, or removing an emoji reaction on reacted_message_id (reacted_message_from="bot" means one of yours). A casual reaction (e.g. ❤ or 👍) does not require a reply unless it asks for follow-up.',
       '',
       // DIVE-6859: the bridge turns these into tap buttons; nothing said how.
       // DIVE-6963: and agents then ended on bare buttons with no pick of their own.
@@ -7620,6 +7626,63 @@ bot.on('message:sticker', async ctx => {
   })
 })
 
+// DIVE-10852: forward incoming emoji reactions (e.g. owner double-tapping ❤ on
+// one of the bot's messages). Intentionally skips markInbound/startTypingLoop
+// so a casual reaction does not force a reply or leave "typing…" stuck.
+bot.on('message_reaction', async ctx => {
+  const mr = ctx.messageReaction
+  const from = mr.user
+  const chatId = String(mr.chat.id)
+  const senderId = from ? String(from.id) : undefined
+  const access = loadAccess()
+  const target = findReactedMessage(msglogRead(MSGLOG_DIR, chatId), mr.message_id)
+  if (!allowReaction({
+    chatType: mr.chat.type,
+    chatId,
+    senderId,
+    isBot: from?.is_bot,
+    dmPolicy: access.dmPolicy,
+    allowFrom: access.allowFrom,
+    groups: access.groups,
+    ownerOnlyBlocked: senderId ? ownerOnlyDrops(access, senderId) : false,
+    targetDir: target?.dir,
+  })) return
+
+  const parsed = parseReaction({
+    messageId: mr.message_id,
+    oldReaction: mr.old_reaction,
+    newReaction: mr.new_reaction,
+  }, target)
+  if (!parsed) return
+
+  const user = from!.username ?? senderId!
+  const ts = new Date((mr.date ?? 0) * 1000 || Date.now()).toISOString()
+  const summary = reactionContent(parsed)
+  const role = senderRole(access, senderId!)
+  // Omit message_id here: mr.message_id is the reacted-to message, not a new
+  // message, so stamping it would shadow the original text on future lookups.
+  try {
+    msglogAppend(MSGLOG_DIR, chatId, { ts, dir: 'in', user, text: summary })
+  } catch {}
+  deliverInbound({
+    content: mr.chat.type === 'private' || role === 'owner'
+      ? summary
+      : fenceUntrusted(summary, user, role),
+    meta: {
+      chat_id: chatId,
+      message_id: String(mr.message_id),
+      ...(target?.threadId ? { message_thread_id: target.threadId } : {}),
+      user,
+      user_id: senderId!,
+      sender_role: role,
+      ts,
+      ...reactionMeta(parsed),
+    },
+  }).catch(err => {
+    process.stderr.write(`telegram channel: failed to deliver reaction to Claude: ${err}\n`)
+  })
+})
+
 type AttachmentMeta = {
   kind: string
   file_id: string
@@ -8093,6 +8156,10 @@ if (SEND_ONLY) {
   for (let attempt = 1; ; attempt++) {
     try {
       await bot.start({
+        // Telegram's default allowed_updates omits message_reaction (DIVE-10852)
+        // and remembers the last list sent to getUpdates. Pin every update type
+        // we handle explicitly.
+        allowed_updates: ['message', 'edited_message', 'callback_query', 'my_chat_member', 'message_reaction'],
         onStart: info => {
           attempt = 0
           botUsername = info.username

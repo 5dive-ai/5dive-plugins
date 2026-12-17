@@ -190,7 +190,7 @@ describe('wiring', () => {
     const wait = s.indexOf("case 'wait_for_message':")
     expect(s.indexOf('liveStatus.end()', wait)).toBeGreaterThan(wait)
     expect(s.indexOf('liveStatus.end()', wait)).toBeLessThan(s.indexOf('dequeueOrWait(', wait))
-    expect(s.indexOf('liveStatus.start(msg.chat_id', wait)).toBeGreaterThan(wait)
+    expect(s.indexOf('liveStatus.start(firstReal.chat_id', wait)).toBeGreaterThan(wait)
   })
   test('byte copies stay copies', () => {
     expect(src('telegram-agy/hooks/agy-tools.ts')).toBe(src('dashboard/hooks/agy-tools.ts'))
