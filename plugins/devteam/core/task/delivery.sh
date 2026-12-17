@@ -1610,8 +1610,85 @@ _task_guard_delivery_checkout() {  # <ident> <delivered-sha>
     warn "$ident: delivered from OUTSIDE a git checkout (--force-no-checkout, DIVE-4733) — '${_TASK_NO_CHECKOUT_WAIVER}'. No delivered sha is recorded, so '5dive task grade-context' cannot build this row's packet and the grader falls back to reading the whole row."
     return 0
   fi
+  local _several=""
+  [[ -n "${_TASK_CHECKOUT_CANDIDATES:-}" ]] \
+    && _several=" SEVERAL checkouts match this row's branch and repo, so none was picked for you (DIVE-10876): ${_TASK_CHECKOUT_CANDIDATES% }."
   policy_refuse "$E_VALIDATION" deliver-outside-checkout DIVE-4733 "$ident" \
-    "$ident: this delivery was invoked from outside a git checkout ($PWD), so there is no delivered sha to record (DIVE-4733). NOTHING WAS WRITTEN — the row is unchanged, unbound, and still yours. WHY THIS IS REFUSED RATHER THAN WARNED: the binding would succeed and look finished, while '5dive task grade-context $ident' would silently be unable to materialize the tree and the grader would fall back to reading the entire row — the cost DIVE-4723 exists to remove, paid without anyone noticing it was avoidable (DIVE-4634). THE FIX IS A cd: run the same command again from the checkout the work was done in, the one whose HEAD is the sha you pushed. If this delivery genuinely has no tree to stand in (the pull request is in a repo that is not cloned on this box), say so and it proceeds, audited and recorded for the grader: --force-no-checkout=\"<why>\"."
+    "$ident: this delivery was invoked from outside a git checkout ($PWD), and no single checkout of this row's 'Branch:'/'Worktree:' line was found to stand in for it, so there is no delivered sha to record (DIVE-4733). NOTHING WAS WRITTEN — the row is unchanged, unbound, and still yours. WHY THIS IS REFUSED RATHER THAN WARNED: the binding would succeed and look finished, while '5dive task grade-context $ident' would silently be unable to materialize the tree and the grader would fall back to reading the entire row — the cost DIVE-4723 exists to remove, paid without anyone noticing it was avoidable (DIVE-4634).${_several} THE FIX IS A cd: run the same command again from the checkout the work was done in, the one whose HEAD is the sha you pushed. If this delivery genuinely has no tree to stand in (the pull request is in a repo that is not cloned on this box), say so and it proceeds, audited and recorded for the grader: --force-no-checkout=\"<why>\"."
+}
+
+# DIVE-10876 — A DELIVERY RUN FROM OUTSIDE A CHECKOUT FINDS THE ROW'S OWN ONE.
+#
+# AXIS: autonomy number. DIVE-4733's remedy is "cd into the checkout and run it
+# again". A seat that retries does that; a seat that does not (an Antigravity
+# coder, three times on 2026-12-17: DIVE-10837/10838/10852) goes idle with
+# graded-pass work undelivered until another seat hands it in. The checkout was
+# never unknown: the row names it. Its `Branch:` binding (the line `task
+# set-branch` writes and `5dive push` reads) and a `Worktree:` line in the body
+# say which tree the work is in, so the CLI does the cd itself.
+#
+# EXACTLY ONE MATCH OR NOTHING. A candidate is the `Worktree:` path and every
+# checkout under $HOME/wt/. It matches only when ALL of these hold:
+#   * HEAD is a branch, and it is the row's bound branch (with no `Branch:` line,
+#     only the `Worktree:` path itself is considered — it is the row's own claim);
+#   * its origin is the delivered pull request's <owner>/<repo>, so a cross-repo
+#     row that uses one branch name in two repos resolves to the PR's repo;
+#   * HEAD is the result's `DELIVERED-SHA:` when the result states one, and the
+#     tree has no tracked changes when it does not.
+# Zero or several matches refuse exactly as DIVE-4733 does, same code, same key:
+# the safety point stands, a delivered sha is always recorded or the delivery is
+# refused (or waived, audited). Several matches are named in the refusal.
+# It sets globals instead of printing, because it is called in-process: a
+# `$(...)` would drop the several-matches list the refusal names.
+_TASK_ROW_CHECKOUT=""
+_TASK_CHECKOUT_CANDIDATES=""
+_task_repo_key() {  # <github url or remote url> -> owner/repo, lowercase; empty if unparseable
+  local u="${1,,}" k
+  k=$(printf '%s' "$u" | grep -oE 'github\.com[:/]+[a-z0-9._-]+/[a-z0-9._-]+' | head -1 || true)
+  k="${k#github.com}"; k="${k#:}"; k="${k#/}"; k="${k%.git}"
+  [[ "$k" == */* ]] && printf '%s' "$k"
+}
+_task_resolve_row_checkout() {  # <id> <primary-pr-url> <result> -> sets _TASK_ROW_CHECKOUT (one match) / _TASK_CHECKOUT_CANDIDATES (several)
+  local id="$1" pr="$2" result="$3" body branch wt claim want d top cur head rk
+  _TASK_ROW_CHECKOUT=""; _TASK_CHECKOUT_CANDIDATES=""
+  body=$(db "SELECT COALESCE(body,'') FROM tasks WHERE id=${id};" 2>/dev/null || printf '')
+  branch=$(_push_branch_from_body "$body")
+  wt=$(printf '%s\n' "$body" | grep -ioP '^\s*worktree:\s*\K\S+' | head -1 || true)
+  wt=$(broker_strip_md_quotes "$wt")
+  [[ -n "$branch" || -n "$wt" ]] || return 0
+  claim=$(_task_grade_claim_sha "$result")
+  want=$(_task_repo_key "$pr")
+  local -a cands=() hits=()
+  local -A seen=()
+  [[ -n "$wt" ]] && cands+=("$wt")
+  if [[ -n "$branch" && -n "${HOME:-}" && -d "$HOME/wt" ]]; then
+    for d in "$HOME"/wt/*/; do cands+=("${d%/}"); done
+  fi
+  for d in "${cands[@]}"; do
+    [[ -d "$d" ]] || continue
+    top=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null) || continue
+    [[ -n "$top" && -z "${seen[$top]:-}" ]] || continue
+    seen["$top"]=1
+    head=$(git -C "$top" rev-parse HEAD 2>/dev/null) || continue
+    [[ "$head" =~ ^[0-9a-f]{40}$ ]] || continue
+    cur=$(git -C "$top" symbolic-ref -q --short HEAD 2>/dev/null || printf '')
+    if [[ -n "$branch" ]]; then
+      [[ "$cur" == "$branch" ]] || continue
+    fi
+    if [[ -n "$want" ]]; then
+      rk=$(_task_repo_key "$(git -C "$top" remote get-url origin 2>/dev/null || printf '')")
+      [[ "$rk" == "$want" ]] || continue
+    fi
+    if [[ -n "$claim" ]]; then
+      [[ "$head" == "$claim"* ]] || continue
+    else
+      [[ -z "$(git -C "$top" status --porcelain --untracked-files=no 2>/dev/null)" ]] || continue
+    fi
+    hits+=("$top")
+  done
+  (( ${#hits[@]} > 1 )) && _TASK_CHECKOUT_CANDIDATES=$(printf '%s ' "${hits[@]}")
+  (( ${#hits[@]} == 1 )) && _TASK_ROW_CHECKOUT="${hits[0]}"
+  return 0
 }
 
 _task_guard_delivery_evidence() {  # <id> <ident> <verb> <result-text> <want_result> [<binding-being-bound>]
@@ -2001,6 +2078,22 @@ cmd_task_deliver() {
   _delivery_repo=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || printf '')
   _delivered_sha=$(git rev-parse HEAD 2>/dev/null || printf '')
   [[ "$_delivered_sha" =~ ^[0-9a-f]{40}$ ]] || { _delivery_repo=""; _delivered_sha=""; }
+  # DIVE-10876: not standing in a checkout? Use the row's own one, when exactly
+  # one existing checkout matches it (see _task_resolve_row_checkout). Its HEAD is
+  # the recorded sha, so the DIVE-4733 property below still holds.
+  if [[ -z "$_delivered_sha" ]]; then
+    local _row_co=""
+    _task_resolve_row_checkout "$id" "$pr" "$result"; _row_co="$_TASK_ROW_CHECKOUT"
+    if [[ -n "$_row_co" ]]; then
+      _delivery_repo=$(git -C "$_row_co" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || printf '')
+      _delivered_sha=$(git -C "$_row_co" rev-parse HEAD 2>/dev/null || printf '')
+      if [[ "$_delivered_sha" =~ ^[0-9a-f]{40}$ ]]; then
+        warn "$ident: run from outside a checkout ($PWD); used the row's own checkout $_row_co at ${_delivered_sha:0:12} (DIVE-10876)."
+      else
+        _delivery_repo=""; _delivered_sha=""
+      fi
+    fi
+  fi
   # DIVE-4733: and if there is no checkout here, REFUSE — before the UPDATE on the
   # next line, so a refused delivery is wholly non-mutating exactly like DIVE-2317's
   # and DIVE-4576's guards above it.

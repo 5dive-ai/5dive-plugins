@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Fixed — devteam 0.4.10: `task deliver` run outside a checkout uses the row's own one (DIVE-10876)
+
+- A delivery run from `$HOME` was refused (DIVE-4733), and a seat that does not retry from its worktree went idle with graded work undelivered. Before refusing, `task deliver` now looks for the row's checkout from its `Branch:` line (checkouts under `$HOME/wt`) or a `Worktree:` path, keeping only the delivered pull request's repo and the result's `DELIVERED-SHA` (or a clean tree when none is stated). Exactly one match: it records that checkout's HEAD. Zero or several: the same refusal as before, and several are named.
+- `tests/devteam/task_deliver_outside_checkout_unit.sh`: arms R0–R9; 6 of them fail on the old `delivery.sh`.
+
 ### Fixed — telegram 0.5.163, telegram-grok 0.5.48, telegram-agy 0.5.48: bots now receive incoming emoji reactions on messages (DIVE-10852)
 
 - Telegram's Bot API omits `message_reaction` from `getUpdates` unless `allowed_updates` explicitly names it, and neither `telegram` nor `telegram-grok`/`telegram-agy` registered a `message_reaction` handler. Both bots could add reactions to the owner's messages, but never saw the owner's reactions on theirs.
