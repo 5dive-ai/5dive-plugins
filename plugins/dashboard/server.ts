@@ -1897,6 +1897,18 @@ async function sendDashboardEdit(args: EditArgs): Promise<string> {
 }
 
 mcp.setRequestHandler(CallToolRequestSchema, async req => {
+  if (req.params.name === 'reply') {
+    const args = (req.params.arguments ?? {}) as ReplyArgs
+    // DIVE-6862: the model's own reply only. The outbox (Codex dispatcher
+    // replies, StopFailure notices, the stop hook's relay) calls
+    // sendDashboardReply directly and is never capped.
+    const tooLong = replyTooLong(args.text)
+    if (tooLong) return { content: [{ type: 'text', text: tooLong }], isError: true }
+    const result = await sendDashboardReply(args)
+    // DIVE-7351: an answered web-chat message needs no "did not answer" notice.
+    agyBridge?.watch.replied(String(args.chat_id ?? 'dashboard'))
+    return { content: [{ type: 'text', text: result }] }
+  }
   if (req.params.name === 'react') {
     const args = (req.params.arguments ?? {}) as ReactArgs
     const result = await sendDashboardReaction(args)
@@ -1911,17 +1923,7 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
     agyBridge?.watch.replied(String(args.chat_id ?? 'dashboard'))
     return { content: [{ type: 'text', text: result }] }
   }
-  if (req.params.name !== 'reply') throw new Error(`unknown tool: ${req.params.name}`)
-  const args = (req.params.arguments ?? {}) as ReplyArgs
-  // DIVE-6862: the model's own reply only. The outbox (Codex dispatcher
-  // replies, StopFailure notices, the stop hook's relay) calls
-  // sendDashboardReply directly and is never capped.
-  const tooLong = replyTooLong(args.text)
-  if (tooLong) return { content: [{ type: 'text', text: tooLong }], isError: true }
-  const result = await sendDashboardReply(args)
-  // DIVE-7351: an answered web-chat message needs no "did not answer" notice.
-  agyBridge?.watch.replied(String(args.chat_id ?? 'dashboard'))
-  return { content: [{ type: 'text', text: result }] }
+  throw new Error(`unknown tool: ${req.params.name}`)
 })
 
 // One outbox reader for two writers: the Codex dispatcher's replies, and
