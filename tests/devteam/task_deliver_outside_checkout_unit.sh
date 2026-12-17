@@ -160,6 +160,89 @@ out=$( cmd_task_deliver "$idu" --pr="$PR" --result="$EVID" --force-no-checkout 2
   && ok_t "W4: a bare --force-no-checkout is a usage error naming what it needs, and binds nothing" \
   || bad_t "W4: the bare flag is refused" "rc=$rc out=${out:0:300}"
 
+# --- R) DIVE-10876: THE ROW'S OWN CHECKOUT STANDS IN ---------------------------
+# A seat that does not retry from the worktree went idle on the A0 refusal
+# (Antigravity, 3x on 2026-12-17). The row names its checkout (a `Branch:` line,
+# or a `Worktree:` path), so with EXACTLY ONE existing checkout matching it the
+# delivery proceeds and records THAT checkout's HEAD; zero or several matches
+# still refuse with DIVE-4733's code. HOME is moved into the tempdir so the scan
+# of $HOME/wt sees only the checkouts built here.
+REAL_HOME="$HOME"; export HOME="$TMP/home"; mkdir -p "$HOME/wt"
+gq() { git -c user.email=t@example.invalid -c user.name=t -c init.defaultBranch=main "$@" >/dev/null 2>&1; }
+mkco() { # <dir> <branch> <origin url> -> a checkout on <branch> with one commit
+  mkdir -p "$1"; gq -C "$1" init; gq -C "$1" commit --allow-empty -m init
+  gq -C "$1" checkout -b "$2"; gq -C "$1" commit --allow-empty -m "work $RANDOM"
+  gq -C "$1" remote add origin "$3"
+}
+seed_body() { # <body> -> row id
+  local id; id=$(seed); db "UPDATE tasks SET body=$(sqlq "$1") WHERE id=$id;" >/dev/null 2>&1; printf '%s' "$id"
+}
+evid_at() { printf '%s' "${EVID/deadbeefdeadbeefdeadbeefdeadbeefdeadbeef/$1}"; }
+ORIGIN=https://github.com/5dive-ai/5dive.git
+
+CO1="$HOME/wt/1-one"; mkco "$CO1" dive-r-one "$ORIGIN"; SHA1=$(git -C "$CO1" rev-parse HEAD)
+# a checkout on the SAME branch name in ANOTHER repo (a cross-repo row): never a match for this PR
+mkco "$HOME/wt/1-other-repo" dive-r-one https://github.com/lodar/5dive-frontend.git
+cd "$NOREPO"
+idr=$(seed_body $'did it\nBranch: dive-r-one')
+out=$( cmd_task_deliver "$idr" --pr="$PR" --result="$(evid_at "$SHA1")" 2>&1 ); rc=$?
+[[ "$rc" == "0" && "$(dref "$idr")" == "$PR" ]] \
+  && ok_t "R0: from \$HOME (no checkout) with exactly ONE checkout of the row's branch in the PR's repo, the delivery SUCCEEDS and binds" \
+  || bad_t "R0: the row's own checkout stands in" "rc=$rc ref=$(dref "$idr") out=${out:0:500}"
+[[ "$(dsha "$idr")" == "$SHA1" ]] \
+  && ok_t "R1: ... and records THAT checkout's HEAD as the delivered sha (the DIVE-4733 property holds)" \
+  || bad_t "R1: the resolved checkout's HEAD is recorded" "delivered_sha='$(dsha "$idr")' want=$SHA1"
+_rp=$(db "SELECT COALESCE(delivery_repo_path,'') FROM tasks WHERE id=$idr;")
+[[ "$_rp" == "$(git -C "$CO1" rev-parse --path-format=absolute --git-common-dir)" ]] \
+  && ok_t "R2: ... and its repo path, so 'task grade-context' can materialize the tree; the same-branch checkout in ANOTHER repo was not taken" \
+  || bad_t "R2: delivery_repo_path is the resolved checkout's" "got '$_rp'"
+grep -q "DIVE-10876" <<<"$out" && grep -qF "$CO1" <<<"$out" \
+  && ok_t "R3: ... and it SAYS which checkout it used" \
+  || bad_t "R3: the substitution is announced" "${out:0:400}"
+
+# zero matches: a bound branch with no checkout on it
+idz=$(seed_body $'Branch: dive-r-nowhere')
+out=$( cmd_task_deliver "$idz" --pr="$PR" --result="$EVID" 2>&1 ); rc=$?
+{ [[ "$rc" != "0" ]] && [[ -z "$(dref "$idz")" ]] && grep -q 'DIVE-4733' <<<"$out"; } \
+  && ok_t "R4: ZERO matching checkouts still refuse with DIVE-4733's refusal, and bind nothing" \
+  || bad_t "R4: zero matches refuse" "rc=$rc ref=$(dref "$idz") out=${out:0:400}"
+
+# a checkout on the branch whose HEAD is NOT the result's DELIVERED-SHA: not a match
+idm=$(seed_body $'Branch: dive-r-one')
+out=$( cmd_task_deliver "$idm" --pr="$PR" --result="$EVID" 2>&1 ); rc=$?
+{ [[ "$rc" != "0" ]] && [[ -z "$(dref "$idm")" ]]; } \
+  && ok_t "R5: a checkout whose HEAD is not the result's DELIVERED-SHA is not taken: refused, unbound" \
+  || bad_t "R5: a sha mismatch is not a match" "rc=$rc ref=$(dref "$idm") sha=$(dsha "$idm") out=${out:0:300}"
+
+# two matches: the same branch checked out twice in the PR's repo, same HEAD
+CO2="$HOME/wt/2-two"; gq clone -q "$CO1" "$CO2"; gq -C "$CO2" checkout dive-r-one
+gq -C "$CO2" remote set-url origin "$ORIGIN"
+id2=$(seed_body $'Branch: dive-r-one')
+out=$( cmd_task_deliver "$id2" --pr="$PR" --result="$(evid_at "$SHA1")" 2>&1 ); rc=$?
+{ [[ "$rc" != "0" ]] && [[ -z "$(dref "$id2")" ]] && grep -q 'DIVE-4733' <<<"$out"; } \
+  && ok_t "R6: TWO matching checkouts still refuse with DIVE-4733's refusal, and bind nothing" \
+  || bad_t "R6: several matches refuse" "rc=$rc ref=$(dref "$id2") out=${out:0:400}"
+{ grep -qF "$CO1" <<<"$out" && grep -qF "$CO2" <<<"$out"; } \
+  && ok_t "R7: ... and the refusal names both candidates" \
+  || bad_t "R7: several matches are named" "${out:0:600}"
+rm -rf "$CO2"
+
+# a Worktree: path with no Branch: line, outside \$HOME/wt; no DELIVERED-SHA, so it must be clean
+CO3="$TMP/elsewhere/3-wt"; mkco "$CO3" dive-r-three "$ORIGIN"; SHA3=$(git -C "$CO3" rev-parse HEAD)
+EVID_NOSHA=$(printf '%s\n' "$EVID" | grep -v '^DELIVERED-SHA')
+idw5=$(seed_body "Worktree: $CO3 | SHA: whatever")
+out=$( cmd_task_deliver "$idw5" --pr="$PR" --result="$EVID_NOSHA" --force-unevidenced="no sha line on purpose" 2>&1 ); rc=$?
+[[ "$rc" == "0" && "$(dsha "$idw5")" == "$SHA3" ]] \
+  && ok_t "R8: a 'Worktree:' line alone resolves to that clean checkout and records its HEAD" \
+  || bad_t "R8: the Worktree: path stands in" "rc=$rc sha=$(dsha "$idw5") want=$SHA3 out=${out:0:400}"
+: >"$CO3/dirty"; gq -C "$CO3" add dirty
+idw6=$(seed_body "Worktree: $CO3")
+out=$( cmd_task_deliver "$idw6" --pr="$PR" --result="$EVID_NOSHA" --force-unevidenced="no sha line on purpose" 2>&1 ); rc=$?
+{ [[ "$rc" != "0" ]] && [[ -z "$(dref "$idw6")" ]]; } \
+  && ok_t "R9: ... but with uncommitted tracked changes and no DELIVERED-SHA to pin it, it is not taken: refused, unbound" \
+  || bad_t "R9: a dirty checkout without a sha is not a match" "rc=$rc ref=$(dref "$idw6") out=${out:0:300}"
+export HOME="$REAL_HOME"
+
 cd "$REPO"
 printf '\n%s\n' "----- $PASS pass, $FAIL fail -----"
 [[ "$FAIL" == "0" ]]
