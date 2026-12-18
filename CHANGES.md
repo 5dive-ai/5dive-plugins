@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Added — voice 1.12.0 mirror: an agent watches a video, frames and speech on one timeline (DIVE-10919)
+
+- `plugins/voice` re-synced byte for byte from 5dive-ai/5dive-voice `5f94251` (1.12.0; it also carries 1.11.12, DIVE-10905's voice-replies-off help and agent section v9). Box report 3957: an agent handed an MP4 pulled frames and sound separately and lined them up by hand.
+- `5dive-video-digest <video>` (installed by setup's wrapper step) says which tracks the file has (video yes/no, audio yes/no), takes frames every 2 s or at scene changes (`--scenes`, at most 60) with the time in the name and drawn in the corner, keeps the sound track as it came, and hears the speech with `5dive-transcribe`, cut at its pauses so each line keeps its time. One `timeline.md` interleaves both. The new `watch-video` skill (the manifest now declares `skill`) tells agents to use it for any video. 5dive-voice `tests/video-digest.test.sh`, 39 arms.
+
 ### Added — browser 1.118.0 mirror: check and take-over asks carry a page snapshot and an in-app view link (DIVE-10907)
 
 - `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser main `39fa3f9` (#230, 1.118.0). A check or take-over ask now carries `snapshot`, a PNG of the served display written as the asking seat (`lib/ask-snapshot.cjs`), and `link.embed` only when the box's Caddyfile frame policy names my.5dive.ai, so the app chat can show a «Needs you» card and open the viewer inside the app. Login asks are unchanged; both fields are best effort.

@@ -49,6 +49,14 @@ usage() {
   sudo 5dive voice config init <key>=<value>...   # only on a box with no config yet
   5dive voice --help
 
+VOICE REPLIES OFF (text only; voice notes are still heard)
+
+  sudo 5dive plugin disable voice      # the agent answers in text only
+  sudo 5dive plugin enable voice       # voice replies back on
+
+  It is one switch for the whole server, and hearing stays on: the agent still
+  understands the voice notes it is sent.
+
 BACKENDS
 
   local       Hearing runs on this box against a warm whisper service, and the
