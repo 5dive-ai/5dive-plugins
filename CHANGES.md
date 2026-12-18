@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Fixed — telegram 0.5.164: no false "I can't hear your messages" warning on Claude Code builds that log `notifications/claude/channel: <text>` (DIVE-10921)
+
+- Report 3962 (Claude Code 2.1.326): the sign-in watch counted only `notifications/claude/channel (<n> chars)` debug lines (the 2.1.337 format) as delivered, so on a build that logs `notifications/claude/channel: <text>` every message read as dropped and the owner got the /restart warning while every message arrived. `channelDeliveries` now counts both forms (`isChannelDeliveryLine`); `notifications/claude/channel/permission…` lines still never count. The dashboard and teams copies of `channelroute.ts` have no such counter.
+- `test/dive10106-signin-drop.test.ts`: new arm, both forms count 2, permission lines 0.
+
 ### Added — voice 1.12.0 mirror: an agent watches a video, frames and speech on one timeline (DIVE-10919)
 
 - `plugins/voice` re-synced byte for byte from 5dive-ai/5dive-voice `5f94251` (1.12.0; it also carries 1.11.12, DIVE-10905's voice-replies-off help and agent section v9). Box report 3957: an agent handed an MP4 pulled frames and sound separately and lined them up by hand.

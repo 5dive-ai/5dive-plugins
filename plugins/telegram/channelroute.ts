@@ -331,15 +331,22 @@ export function makeRouteProbe(opts: {
 // check passes: while it still "waits for your organization's policy" (a sign-in
 // the org refuses never loads one) the handler returns before that line and the
 // message is dropped with no word. Sent more than logged = dropped.
+// DIVE-10921: Claude Code 2.1.326 logs the same line as
+// `notifications/claude/channel: <text>`. Claude Code is not pinned, so both
+// forms count; `notifications/claude/channel/permission…` lines never do.
+export function isChannelDeliveryLine(msg: string): boolean {
+  return msg.startsWith('notifications/claude/channel (') || msg.startsWith('notifications/claude/channel: ')
+}
+
 export function channelDeliveries(text: string, marker: string): number {
   const at = text.indexOf(marker)
   if (at < 0) return -1
   let n = 0
   for (const line of text.slice(at).split('\n')) {
-    if (!line.includes('notifications/claude/channel (')) continue
+    if (!line.includes('notifications/claude/channel')) continue
     try {
       const msg = (JSON.parse(line) as { debug?: unknown }).debug
-      if (typeof msg === 'string' && msg.startsWith('notifications/claude/channel (')) n++
+      if (typeof msg === 'string' && isChannelDeliveryLine(msg)) n++
     } catch {}
   }
   return n
