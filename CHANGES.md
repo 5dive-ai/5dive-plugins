@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Added — browser 1.118.0 mirror: check and take-over asks carry a page snapshot and an in-app view link (DIVE-10907)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser main `39fa3f9` (#230, 1.118.0). A check or take-over ask now carries `snapshot`, a PNG of the served display written as the asking seat (`lib/ask-snapshot.cjs`), and `link.embed` only when the box's Caddyfile frame policy names my.5dive.ai, so the app chat can show a «Needs you» card and open the viewer inside the app. Login asks are unchanged; both fields are best effort.
+
 ### Fixed — dashboard 0.5.57, telegram-grok 0.5.49, telegram-agy 0.5.49: no false "sent no answer" notice or premature Done on Antigravity turns (DIVE-10855)
 
 - **Web chat (`plugins/dashboard/agydispatch.ts`):** `AgyWatch.replied(chatId)` only removed one queued entry per reply call. When an owner sent several messages in a burst in the same chat (e.g., two attachments + a question) and Antigravity answered them in fewer replies, the remaining entries timed out after 180 s and posted `"Antigravity worked on your message but did not send an answer. Try asking again."` in a chat Antigravity had already answered. `replied(chatId)` now clears all pending entries for that `chatId` (keeping the single-entry fallback only when no entry matches `chatId`).
