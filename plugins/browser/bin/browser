@@ -14600,7 +14600,7 @@ _connect_app_sealed() {  # <caller> <text> <metadata json>
   elif [[ -d "$home/.claude/channels/dashboard" ]]; then dir="$home/.claude/channels/dashboard/notice-outbox"
   else return 1; fi
   name="browser-connect-$(date +%s%N)-$$.json"
-  body=$(jq -c --arg t "$2" '{source:"dashboard", chat_id:"dashboard", text:$t} + ({question, link} | with_entries(select(.value != null)))' <<<"$3") || return 1
+  body=$(jq -c --arg t "$2" '{source:"dashboard", chat_id:"dashboard", text:$t} + ({question, link, snapshot} | with_entries(select(.value != null)))' <<<"$3") || return 1
   # The link rides on stdin, never in argv.
   local -a as=()
   [[ $EUID -eq 0 ]] && as=(runuser -u "$1" --)
@@ -14701,6 +14701,61 @@ _connect_app_words() {  # <kind> <check> <site> <reason> <who>
   fi
 }
 
+# >>> DIVE-10907 the app chat's «Needs you» card (lodar 12-18, "like ChatGPT")
+# A check or take-over ask carries two more facts for the 5dive app, which draws
+# it as one card with a picture and Take over:
+#   - link.embed: the view may be drawn INSIDE the app's take-over sheet. Only on
+#     a 5dive server whose web address names the app in its frame policy (5dive
+#     update writes it, 5dive-api box-safety-headers, DIVE-10907): its viewer is
+#     shelld's, which takes the app's keyboard, Copy and Paste. A self-hosted
+#     box's login-link page refuses frames, so there the card opens a tab.
+#   - snapshot: the page the owner will take over, as it is now. A PNG of the
+#     served browser's display (lib/ask-snapshot.cjs), in the asking seat's home,
+#     where the app reads it the way it reads an attachment. Best effort: no
+#     picture is a card without one, never a failed ask.
+# A login ask (Connect) is unchanged: the app keeps its own button for it.
+ASK_SNAP_CADDYFILE=/etc/caddy/Caddyfile
+ASK_SNAP_WAIT=2
+if [[ $EUID -ne 0 ]]; then   # test seams, honoured only without root
+  ASK_SNAP_CADDYFILE="${FIVEDIVE_BROWSER_CADDYFILE:-$ASK_SNAP_CADDYFILE}"
+  ASK_SNAP_WAIT="${FIVEDIVE_BROWSER_ASK_SNAP_WAIT:-$ASK_SNAP_WAIT}"
+fi
+_connect_app_embed() {
+  _connect_has_front && grep -qF "frame-ancestors 'self' https://my.5dive.ai" "$ASK_SNAP_CADDYFILE" 2>/dev/null
+}
+_connect_app_snapshot() {  # <caller> <site>: prints the PNG's path
+  local caller="$1" site="$2" disp home dir name
+  _have node && [[ -r "$_SELF_DIR/../lib/ask-snapshot.cjs" ]] || return 1
+  disp=$(_kv "$PROFILE_ROOT/$BOX_SEAT/$site/.5dive-serve" display 2>/dev/null)
+  [[ "$disp" =~ ^[0-9]{1,4}$ ]] || return 1
+  home=$(_connect_seat_home "$caller")
+  [[ "$home" == /* && "$home" != *..* && "$home" != */ ]] || return 1
+  dir="$home/.cache/5dive-browser/asks"
+  name="${site}-$(date +%s).png"
+  # The tap has just served the page; give it a moment to draw.
+  sleep "$ASK_SNAP_WAIT"
+  local -a as=()
+  [[ $EUID -eq 0 ]] && as=(runuser -u "$caller" --)
+  # Written AS THE SEAT (never root into a seat's folder), readable like any attachment.
+  timeout 15 node "$_SELF_DIR/../lib/ask-snapshot.cjs" "$disp" 2>/dev/null \
+    | "${as[@]}" sh -c 'umask 022; mkdir -p "$1" || exit 1; find "$1" -maxdepth 1 -name "*.png" -mmin +1440 -delete 2>/dev/null
+        cat >"$1/.$2.tmp" && [ -s "$1/.$2.tmp" ] && mv -f "$1/.$2.tmp" "$1/$2" && exit 0
+        rm -f "$1/.$2.tmp"; exit 1' sh "$dir" "$name" || return 1
+  printf '%s' "$dir/$name"
+}
+# The ask's metadata: the link (and embed), Done / Not now, and the picture.
+_connect_app_meta() {  # <link> <label> <site> <kind> <caller>
+  local embed=false snap=""
+  if [[ "$4" == challenge || "$4" == handoff ]]; then
+    _connect_app_embed && embed=true
+    snap=$(_connect_app_snapshot "$5" "$3" 2>/dev/null) || snap=""
+  fi
+  jq -nc --arg u "$1" --arg l "$2" --arg q "browser-done-$3" --argjson e "$embed" --arg s "$snap" \
+    '{link:({url:$u, label:$l} + (if $e then {embed:true} else {} end)), question:{id:$q, options:[{label:"Done"},{label:"Not now"}]}}
+     + (if $s != "" then {snapshot:$s} else {} end)'
+}
+# <<< DIVE-10907
+
 # Mint, tap and post. rc 0 = the owner has the message; sets CONNECT_APP_EXP.
 # Anything that fails takes back what was made, so no live link outlives it.
 _connect_app_send() {  # <caller> <site> <kind> <url> <reason> <check> <host>
@@ -14722,8 +14777,7 @@ _connect_app_send() {  # <caller> <site> <kind> <url> <reason> <check> <host>
     && ( umask 077; printf 'seat=%s\nsite=%s\nkind=%s\ncheck=%s\ndone=%s\n' "$caller" "$site" "$kind" "$check" "$done" > "$rec" ) \
     || { _connect_as_box viewer-revoke "$site" >/dev/null 2>&1; rm -f "$(_connect_file "$done")"; CONNECT_APP_WHY="cannot write $rec"; return 1; }
   _connect_app_words "$kind" "$check" "$site" "$reason" "$who"
-  meta=$(jq -nc --arg u "$link" --arg l "$APP_LABEL" --arg q "browser-done-$site" \
-    '{link:{url:$u, label:$l}, question:{id:$q, options:[{label:"Done"},{label:"Not now"}]}}')
+  meta=$(_connect_app_meta "$link" "$APP_LABEL" "$site" "$kind" "$caller")
   if ! _connect_app_post "$caller" "$APP_TEXT" "$meta"; then
     _connect_as_box viewer-revoke "$site" >/dev/null 2>&1 || true
     _connect_app_drop "$caller" "$site"
