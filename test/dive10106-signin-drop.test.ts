@@ -43,6 +43,15 @@ describe('reading the evidence', () => {
     expect(channelDeliveries(REGISTERED, MARKER)).toBe(-1)
   })
 
+  // DIVE-10921 (report 3962): Claude Code 2.1.326 logs `notifications/claude/channel: <text>`.
+  test('both delivery line forms count; a permission line never does', () => {
+    const colon = dbg('notifications/claude/channel: hello from telegram')
+    const log = [stderrLine(MARKER), DELIVERED(12), colon, PERMISSION, dbg('notifications/claude/channel/permission_request: abc')].join('\n')
+    expect(channelDeliveries(log, MARKER)).toBe(2)
+    expect(channelDeliveries([stderrLine(MARKER), colon, colon].join('\n'), MARKER)).toBe(2)
+    expect(channelDeliveries([stderrLine(MARKER), PERMISSION].join('\n'), MARKER)).toBe(0)
+  })
+
   test("the company's refusal is its own kind; /login's refusal stays signin; an answer after either clears it", () => {
     expect(lastSigninState([[prompt('hi'), apiError(ORG_TEXT, 'oauth_org_not_allowed')].join('\n')])).toBe('org')
     expect(lastSigninState([apiError('OAuth token revoked · Please run /login', 'authentication_failed')])).toBe('signin')
