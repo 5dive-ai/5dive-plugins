@@ -11,6 +11,11 @@
 - Report 3962 (Claude Code 2.1.326): the sign-in watch counted only `notifications/claude/channel (<n> chars)` debug lines (the 2.1.337 format) as delivered, so on a build that logs `notifications/claude/channel: <text>` every message read as dropped and the owner got the /restart warning while every message arrived. `channelDeliveries` now counts both forms (`isChannelDeliveryLine`); `notifications/claude/channel/permission…` lines still never count. The dashboard and teams copies of `channelroute.ts` have no such counter.
 - `test/dive10106-signin-drop.test.ts`: new arm, both forms count 2, permission lines 0.
 
+### Added — voice 1.13.0 mirror: a video review says what it covered and checks the owner's notes (DIVE-11016)
+
+- `plugins/voice` re-synced byte for byte from 5dive-ai/5dive-voice `6b17a0b` (1.13.0). A documentary cut passed an agent's review with a table on screen at 0:18 of 0:25: the reviewer heard all the sound but saw a frame every 2 s.
+- Every `5dive-video-digest` prints a Coverage line (sound heard in full or not, how the pictures were taken and what that can miss). `--review` takes a frame at least every second and at each scene change over the whole video and prints a verdict form; `--checklist=<file>` lists the owner's standing notes to check with a time. The `watch-video` skill: never review your own cut, say up front when you cannot see or hear it, turn recurring owner notes into the project's `review-checklist.md`. 5dive-voice `tests/video-digest.test.sh`, 69 arms.
+
 ### Added — voice 1.12.0 mirror: an agent watches a video, frames and speech on one timeline (DIVE-10919)
 
 - `plugins/voice` re-synced byte for byte from 5dive-ai/5dive-voice `5f94251` (1.12.0; it also carries 1.11.12, DIVE-10905's voice-replies-off help and agent section v9). Box report 3957: an agent handed an MP4 pulled frames and sound separately and lined them up by hand.
