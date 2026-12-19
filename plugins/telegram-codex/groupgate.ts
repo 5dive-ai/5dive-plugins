@@ -13,6 +13,7 @@ import { botGuardShouldDrop, type BotToBotConfig } from './botguard.ts'
 import { callNames, nameMentioned } from './grouplog.ts'
 import { groupOwnerIds, nextOwners, ownerOnlyDrops, senderRole, type SenderRole } from './groupjoin.ts'
 import { sanitizeMetaValue } from './replyctx.ts'
+import { DROP_REASONS } from './droplog.ts'
 
 /**
  * The access.json keys the Claude plugin and the 5dive CLI already write for
@@ -135,18 +136,21 @@ export function groupVerdict(
   threadId: number | undefined,
   text: string,
   mentioned: () => boolean,
+  // DIVE-11011: told why on every 'drop', so the caller can log it.
+  onDrop: (reason: string) => void = () => {},
 ): Verdict {
-  if (!policy) return 'drop'
-  if (typeof policy.message_thread_id === 'number' && threadId !== policy.message_thread_id) return 'drop'
-  if (sender.isBot && botGuardShouldDrop(access.botToBot, chatId, sender.key, text)) return 'drop'
+  const drop = (reason: string): Verdict => { onDrop(reason); return 'drop' }
+  if (!policy) return drop(DROP_REASONS.unknownGroup)
+  if (typeof policy.message_thread_id === 'number' && threadId !== policy.message_thread_id) return drop(DROP_REASONS.otherTopic)
+  if (sender.isBot && botGuardShouldDrop(access.botToBot, chatId, sender.key, text)) return drop(DROP_REASONS.botLoopGuard)
   const groupAllow = policy.allowFrom ?? []
   const senderOk = groupAllow.length === 0
     ? (sender.isBot || access.allowFrom.includes(sender.id))
     : groupAllow.includes(sender.id)
-  if (!senderOk) return 'drop'
+  if (!senderOk) return drop(DROP_REASONS.groupSenderNotAllowed)
   // DIVE-7250: owner only drops everyone else BEFORE listen, so their text never
   // reaches the log the agent reads when the owner calls it.
-  if (ownerOnlyDrops(access, sender.id)) return 'drop'
+  if (ownerOnlyDrops(access, sender.id)) return drop(DROP_REASONS.ownerOnly)
   if (sender.isBot) return 'deliver'
   if (policy.requireMention === true && !mentioned()) return 'listen'
   return 'deliver'

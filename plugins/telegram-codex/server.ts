@@ -24,6 +24,7 @@ import {
   CallToolRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js'
 import { Bot, GrammyError, InlineKeyboard, InputFile, type Context } from 'grammy'
+import { createDropLogger, DROP_REASONS } from './droplog.ts'
 import type { ReactionTypeEmoji } from 'grammy/types'
 import {
   readFileSync, writeFileSync, mkdirSync, chmodSync, statSync,
@@ -396,19 +397,38 @@ function assertInStateDir(path: string) {
   throw new Error(`refusing to send file outside state dir: ${path}`)
 }
 
+// DIVE-11011: a skipped inbound says so — one stderr line (and, where this
+// runtime keeps a msglog, one row marked dropped: the reason, never the text),
+// rate-limited per chat+sender+reason (droplog.ts).
+const logDrop = createDropLogger({
+  write: line => process.stderr.write(line),
+  record: (chat, entry) => { try { msglogAppend(MSGLOG_DIR, chat, entry) } catch {} },
+})
+function noteDropped(ctx: Context, reason: string): void {
+  const from = ctx.from
+  logDrop({
+    chatId: ctx.chat ? String(ctx.chat.id) : '',
+    senderId: from ? String(from.id) : '',
+    reason,
+    user: from?.username ?? from?.first_name,
+    messageId: ctx.message?.message_id != null ? String(ctx.message.message_id) : undefined,
+    threadId: ctx.message?.message_thread_id != null ? String(ctx.message.message_thread_id) : undefined,
+  })
+}
+
 // chat_id may be a DM (== from.id) or a group/channel id (negative). We
 // allow DMs if from.id ∈ allowFrom, and groups if the group id is keyed
 // in `groups` and the per-group policy admits the sender + mention rule.
 type GateResult =
   | { allowed: true; access: FullAccess }
-  | { allowed: false; listen?: true }
+  | { allowed: false; listen?: true; reason?: string }
   | { allowed: false; pair: { code: string; chatId: string; isResend: boolean } }
 
 function gate(ctx: Context): GateResult {
   const access = loadAccess()
   const chat = ctx.chat
   const from = ctx.from
-  if (!chat || !from) return { allowed: false }
+  if (!chat || !from) return { allowed: false, reason: from ? DROP_REASONS.noChat : DROP_REASONS.noSender }
 
   const chatId = String(chat.id)
   const senderId = String(from.id)
@@ -424,7 +444,8 @@ function gate(ctx: Context): GateResult {
     // DIVE-9628 (DIVE-162): a bot never pairs, and two auto-replying bots never ping-pong.
     if (from.is_bot) {
       return dmBotDrops(access, senderId, from.username ?? senderId, ctx.message?.text ?? ctx.message?.caption ?? '')
-        ? { allowed: false } : { allowed: true, access }
+        ? { allowed: false, reason: access.allowFrom.includes(senderId) ? DROP_REASONS.botLoopGuard : DROP_REASONS.botNotAllowed }
+        : { allowed: true, access }
     }
     if (access.allowFrom.includes(senderId)) return { allowed: true, access }
 
@@ -436,14 +457,14 @@ function gate(ctx: Context): GateResult {
       // Existing non-expired code for this sender → remind once, then go quiet.
       for (const [code, p] of Object.entries(access.pending ?? {})) {
         if (p.senderId === senderId) {
-          if ((p.replies ?? 1) >= 2) return { allowed: false }
+          if ((p.replies ?? 1) >= 2) return { allowed: false, reason: DROP_REASONS.pairingReplyCap }
           p.replies = (p.replies ?? 1) + 1
           saveAccess(access)
           return { allowed: false, pair: { code, chatId, isResend: true } }
         }
       }
       // Cap concurrent pending attempts to bound abuse.
-      if (Object.keys(access.pending ?? {}).length >= 3) return { allowed: false }
+      if (Object.keys(access.pending ?? {}).length >= 3) return { allowed: false, reason: DROP_REASONS.pairingPendingCap }
 
       const code = randomBytes(3).toString('hex') // 6 hex chars
       const now = Date.now()
@@ -458,21 +479,23 @@ function gate(ctx: Context): GateResult {
       saveAccess(access)
       return { allowed: false, pair: { code, chatId, isResend: false } }
     }
-    return { allowed: false }
+    return { allowed: false, reason: access.dmPolicy === 'allowlist' ? DROP_REASONS.notInAllowFrom : DROP_REASONS.dmPolicyNotPairing }
   }
 
-  if (chat.type !== 'group' && chat.type !== 'supergroup') return { allowed: false }
+  if (chat.type !== 'group' && chat.type !== 'supergroup') return { allowed: false, reason: DROP_REASONS.otherChatType }
   // DIVE-9628: the Claude plugin's group gate (groupgate.ts): the bot-loop guard,
   // owner only, and a message that does not call the agent kept for the next
   // one that does (`listen`) instead of thrown away.
+  let dropWhy: string | undefined
   const verdict = groupVerdict(
     access, access.groups[chatId],
     { id: senderId, isBot: from.is_bot === true, key: from.username ?? senderId },
     chatId, ctx.message?.message_thread_id, ctx.message?.text ?? ctx.message?.caption ?? '',
     () => isMentioned(ctx, access),
+    why => { dropWhy = why },
   )
   if (verdict === 'listen') return { allowed: false, listen: true }
-  return verdict === 'deliver' ? { allowed: true, access } : { allowed: false }
+  return verdict === 'deliver' ? { allowed: true, access } : { allowed: false, reason: dropWhy }
 }
 
 // DIVE-9628: an @mention, a reply to the bot, its name ("Olivia, …", the app's
@@ -2686,6 +2709,8 @@ async function ingest(
 ): Promise<void> {
   const verdict = gate(ctx)
   if (!verdict.allowed) {
+    // DIVE-11011: never silent (droplog.ts). listen and pair carry no reason.
+    if ('reason' in verdict && verdict.reason) noteDropped(ctx, verdict.reason)
     // DIVE-9628: kept for the next message that calls the agent. No turn, no
     // typing, no reaction, no download.
     if ('listen' in verdict && verdict.listen) {

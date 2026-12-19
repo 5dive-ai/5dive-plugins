@@ -49,13 +49,13 @@ describe('the gate drops it before listen, so the text never reaches the agent',
   const gate = SERVER.slice(SERVER.indexOf('function gate(ctx: Context): GateResult {'), SERVER.indexOf('function dmCommandGate('))
   test('people: the drop sits after the group allowFrom check and before the listen branch', () => {
     const human = gate.slice(gate.indexOf("if (chatType === 'group' || chatType === 'supergroup') {\n    const groupId"))
-    const drop = human.indexOf("if (ownerOnlyDrops(access, senderId)) return { action: 'drop' }")
+    const drop = human.indexOf("if (ownerOnlyDrops(access, senderId)) return drop(DROP_REASONS.ownerOnly)")
     expect(drop).toBeGreaterThan(human.indexOf('if (groupAllowFrom.length > 0'))
     expect(drop).toBeLessThan(human.indexOf("return { action: 'listen' }"))
   })
   test('bots in a group too', () => {
     const bots = gate.slice(gate.indexOf('if (from.is_bot) {'), gate.indexOf("if (chatType === 'private') {\n    if (access.allowFrom"))
-    expect(bots).toContain("if (ownerOnlyDrops(access, senderId)) return { action: 'drop' }")
+    expect(bots).toContain("if (ownerOnlyDrops(access, senderId)) return drop(DROP_REASONS.ownerOnly)")
   })
   test("a non-owner's edit is not logged either", () => {
     const edit = SERVER.slice(SERVER.indexOf('function logGroupEdit('), SERVER.indexOf('appendGroupLine(GROUPLOG_DIR, chatId, {', SERVER.indexOf('function logGroupEdit(')))

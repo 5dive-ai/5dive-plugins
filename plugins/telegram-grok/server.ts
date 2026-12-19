@@ -24,6 +24,7 @@ import {
   type CallToolRequest,
 } from '@modelcontextprotocol/sdk/types.js'
 import { Bot, GrammyError, InlineKeyboard, InputFile, type Context } from 'grammy'
+import { createDropLogger, DROP_REASONS } from './droplog.ts'
 import type { ReactionTypeEmoji } from 'grammy/types'
 import {
   readFileSync, writeFileSync, mkdirSync, chmodSync, statSync,
@@ -317,19 +318,38 @@ function assertInStateDir(path: string) {
   }
 }
 
+// DIVE-11011: a skipped inbound says so — one stderr line (and, where this
+// runtime keeps a msglog, one row marked dropped: the reason, never the text),
+// rate-limited per chat+sender+reason (droplog.ts).
+const logDrop = createDropLogger({
+  write: line => process.stderr.write(line),
+  record: (chat, entry) => { try { msglogAppend(MSGLOG_DIR, chat, entry) } catch {} },
+})
+function noteDropped(ctx: Context, reason: string): void {
+  const from = ctx.from
+  logDrop({
+    chatId: ctx.chat ? String(ctx.chat.id) : '',
+    senderId: from ? String(from.id) : '',
+    reason,
+    user: from?.username ?? from?.first_name,
+    messageId: ctx.message?.message_id != null ? String(ctx.message.message_id) : undefined,
+    threadId: ctx.message?.message_thread_id != null ? String(ctx.message.message_thread_id) : undefined,
+  })
+}
+
 // chat_id may be a DM (== from.id) or a group/channel id (negative). We
 // allow DMs if from.id ∈ allowFrom, and groups if the group id is keyed
 // in `groups` and the per-group policy admits the sender + mention rule.
 type GateResult =
   | { allowed: true; access: AccessJson }
-  | { allowed: false }
+  | { allowed: false; reason?: string }
   | { allowed: false; pair: { code: string; chatId: string; isResend: boolean } }
 
 function gate(ctx: Context): GateResult {
   const access = loadAccess()
   const chat = ctx.chat
   const from = ctx.from
-  if (!chat || !from) return { allowed: false }
+  if (!chat || !from) return { allowed: false, reason: from ? DROP_REASONS.noChat : DROP_REASONS.noSender }
 
   const chatId = String(chat.id)
   const senderId = String(from.id)
@@ -345,14 +365,14 @@ function gate(ctx: Context): GateResult {
       // Existing non-expired code for this sender → remind once, then go quiet.
       for (const [code, p] of Object.entries(access.pending ?? {})) {
         if (p.senderId === senderId) {
-          if ((p.replies ?? 1) >= 2) return { allowed: false }
+          if ((p.replies ?? 1) >= 2) return { allowed: false, reason: DROP_REASONS.pairingReplyCap }
           p.replies = (p.replies ?? 1) + 1
           saveAccess(access)
           return { allowed: false, pair: { code, chatId, isResend: true } }
         }
       }
       // Cap concurrent pending attempts to bound abuse.
-      if (Object.keys(access.pending ?? {}).length >= 3) return { allowed: false }
+      if (Object.keys(access.pending ?? {}).length >= 3) return { allowed: false, reason: DROP_REASONS.pairingPendingCap }
 
       const code = randomBytes(3).toString('hex') // 6 hex chars
       const now = Date.now()
@@ -367,16 +387,16 @@ function gate(ctx: Context): GateResult {
       saveAccess(access)
       return { allowed: false, pair: { code, chatId, isResend: false } }
     }
-    return { allowed: false }
+    return { allowed: false, reason: access.dmPolicy === 'allowlist' ? DROP_REASONS.notInAllowFrom : DROP_REASONS.dmPolicyNotPairing }
   }
 
   const policy = access.groups[chatId]
-  if (!policy) return { allowed: false }
+  if (!policy) return { allowed: false, reason: DROP_REASONS.unknownGroup }
 
   const senderOk = policy.allowFrom.length === 0
     ? access.allowFrom.includes(senderId)
     : policy.allowFrom.includes(senderId)
-  if (!senderOk) return { allowed: false }
+  if (!senderOk) return { allowed: false, reason: DROP_REASONS.groupSenderNotAllowed }
 
   if (policy.requireMention) {
     const mentioned = isMentioned(ctx)
@@ -1875,6 +1895,9 @@ async function ingest(
 ): Promise<void> {
   const verdict = gate(ctx)
   if (!verdict.allowed) {
+    // DIVE-11011: never silent. A group message that does not call the bot has
+    // no reason: that is normal, not a drop.
+    if ('reason' in verdict && verdict.reason) noteDropped(ctx, verdict.reason)
     // Pairing mode: tell the stranger their code so they can relay it to the
     // operator. Sent directly (not via the allowlist-gated reply tool) since
     // the sender isn't allowed yet. The code is already persisted in pending.
