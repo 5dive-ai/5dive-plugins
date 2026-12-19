@@ -191,7 +191,8 @@ cmd_deploy_do() {
   # parameter: whatever the agent named, the code deployed comes from the repo
   # this Vercel project is already linked to.
   local pj
-  pj=$(curl -fsS --max-time 20 -H "Authorization: Bearer ${tok}" \
+  # DIVE-10951: the token rides curl's stdin (-H @-), never argv.
+  pj=$(printf 'Authorization: Bearer %s\n' "$tok" | curl -fsS --max-time 20 -H @- \
         "${_DEPLOY_API}/v9/projects/${proj}${q}") \
     || fail "$E_GENERIC" "Vercel project '${proj}' not found or the token cannot read it."
   local link_type link_org link_repo repo_id
@@ -237,8 +238,8 @@ cmd_deploy_do() {
         '{name:$n, target:$t,
           gitSource: ({type:"github", org:$o, repo:$r, ref:$ref}
                       + (if $rid == "" then {} else {repoId:($rid|tonumber? // $rid)} end))}')
-  out=$(curl -fsS --max-time 60 -X POST \
-        -H "Authorization: Bearer ${tok}" \
+  out=$(printf 'Authorization: Bearer %s\n' "$tok" | curl -fsS --max-time 60 -X POST \
+        -H @- \
         -H "Content-Type: application/json" \
         -d "$body" "${_DEPLOY_API}/v13/deployments${q}") || rc=$?
   tok=""   # discard

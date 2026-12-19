@@ -253,6 +253,42 @@ grep -q 'owned by the calling seat' <<<"$OUT" \
   && ok_t "9 a --message-file the caller does not own is refused" \
   || bad_t "9 a --message-file the caller does not own is refused" "$OUT"
 
+# 9r (DIVE-10951): the file changes between the path checks and the open. A stub
+# `stat` replaces it with a symlink to a root-owned file right after the owner
+# check, so the change lands every time. The verb must refuse, and the foreign
+# file must not reach a delivery.
+if [[ "$(id -u)" == 0 ]]; then
+  ok_t "9r a swap between check and read is refused (skipped: run as root, /etc/hostname is not foreign)"
+else
+  printf 'mine\n' >"$WORK/race"
+  : > "$SENT_LOG"
+  OUT=$(
+    (
+      export SUDO_USER=agent-dev SUDO_UID="$(id -u)"
+      require_root() { :; }
+      _buzz_whois() { printf 'olivia agent\n'; return 0; }
+      _buzz_bridge_a2a_send() { cat "$3" >>"$SENT_LOG" 2>/dev/null; return 0; }
+      stat() {
+        if [[ "$1" == -c && "$2" == %u ]]; then
+          command stat "$@"; local rc=$?
+          rm -f "$3"; ln -s /etc/hostname "$3"
+          return "$rc"
+        fi
+        command stat "$@"
+      }
+      _buzz_inbound --pubkey=aa --message-file="$WORK/race"
+    ) 2>&1
+  )
+  grep -q 'changed while it was being read' <<<"$OUT" \
+    && ok_t "9r a swap to a root-owned file between check and read is refused" \
+    || bad_t "9r a swap to a root-owned file between check and read is refused" "$OUT"
+  if grep -qF "$(cat /etc/hostname)" "$SENT_LOG" 2>/dev/null; then
+    bad_t "9r the foreign file never reaches a delivery" "$(cat "$SENT_LOG")"
+  else
+    ok_t "9r the foreign file never reaches a delivery"
+  fi
+fi
+
 # --- 10/11. the outbound mirror (a) was NOT carried (DIVE-6934) ------------
 # Core called _buzz_mirror_outbound from cmd_send/cmd_ask/cmd_deliver. A plugin
 # cannot hook core's send path, so the mirror did not move; this arm keeps it

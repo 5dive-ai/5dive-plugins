@@ -43,9 +43,13 @@ api_base="${FIVE_API_BASE:-https://api.5dive.com}"
 body=$(jq -nc --arg e "$event" --arg a "$agent" --arg m "$message" \
         '{event:$e, agent:$a, message:$m}' 2>/dev/null) || exit 0
 
-curl -fsS --max-time 5 -X POST "$api_base/server/push/event" \
-  -H "Authorization: Bearer $token" \
-  -H "Content-Type: application/json" \
-  --data "$body" >/dev/null 2>&1 || true
+# DIVE-10951: the bearer rides curl's STDIN (`-H @-`), never argv: a command
+# line is visible to other users on the box, a stdin is not.
+printf 'Authorization: Bearer %s\n' "$token" \
+  | curl -fsS --max-time 5 -X POST "$api_base/server/push/event" \
+      -H @- \
+      -H "Content-Type: application/json" \
+      --data "$body" >/dev/null 2>&1 || true
+token=""
 
 exit 0

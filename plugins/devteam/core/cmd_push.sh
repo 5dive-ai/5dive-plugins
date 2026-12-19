@@ -1369,8 +1369,9 @@ _push_mint_token() {
   # the operator had to re-run the call by hand to see the cause. A refusal must
   # carry what the remote actually said (DIVE-2143).
   local _tokresp _tokrc=0 _why _owner
-  _tokresp=$(curl -sS --max-time 15 -X POST \
-        -H "Authorization: Bearer ${jwt}" \
+  # DIVE-10951: the JWT rides curl's stdin (-H @-), never argv.
+  _tokresp=$(printf 'Authorization: Bearer %s\n' "$jwt" | curl -sS --max-time 15 -X POST \
+        -H @- \
         -H "Accept: application/vnd.github+json" \
         -H "X-GitHub-Api-Version: 2022-11-28" \
         -d "$body" \
@@ -1520,8 +1521,8 @@ cmd_push_do() {
   # Assigning empty rather than `|| true` is deliberate: it states the post-condition
   # the fallback branch reads, instead of leaving it to the substitution's behaviour.
   local _inst_for_repo
-  _inst_for_repo=$(curl -fsS --max-time 15 \
-        -H "Authorization: Bearer ${jwt}" \
+  _inst_for_repo=$(printf 'Authorization: Bearer %s\n' "$jwt" | curl -fsS --max-time 15 \
+        -H @- \
         -H "Accept: application/vnd.github+json" \
         -H "X-GitHub-Api-Version: 2022-11-28" \
         "https://api.github.com/repos/${slug}/installation" 2>/dev/null \
