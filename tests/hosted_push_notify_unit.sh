@@ -26,7 +26,8 @@ chmod 755 "$TMP"
 
 SRC=plugins/hosted/lib/push-notify.sh
 GRANTED=/usr/local/lib/5dive/push-notify.sh
-CORE_SHA=ba9a2bc894cfdd89cdbe63fbcbefba9b665d719330d41d9bdbbdadf6e95be508
+# DIVE-10951: re-pinned after the bearer moved to curl stdin.
+CORE_SHA=4c710bf6f02262f75a8873d52bb3cb50b5f8c97e43a21dc6742249b3db8896e0
 
 pass=0; fail=0
 ok_t()  { pass=$((pass+1)); printf 'ok   - %s\n' "$1"; }
@@ -48,6 +49,7 @@ STUB
 cat > "$TMP/bin/curl" <<'STUB'
 #!/bin/sh
 printf '%s\n' "$@" > "$CURL_LOG"
+cat > "$CURL_LOG.stdin"
 exit "${STUB_RC:-0}"
 STUB
 chmod 755 "$TMP/bin" "$TMP/bin/sudo" "$TMP/bin/curl"
@@ -95,17 +97,21 @@ fi
 rm -f "$TMP/locked.env"; printf 'CONNECTORD_TOKEN=tok-9327\n' > "$TMP/locked.env"; chmod 600 "$TMP/locked.env"
 : > "$CURL_LOG"; : > "$SUDO_LOG"
 seat_env FIVE_API_BASE=https://api.test bash "$HOOK" blocked "needs you" seat_b; rc=$?
-argv=$(cat "$CURL_LOG")
+argv=$(cat "$CURL_LOG"); stdin=$(cat "$CURL_LOG.stdin" 2>/dev/null)
 body=$(awk 'p{print; exit} $0=="--data"{p=1}' "$CURL_LOG")
-if [[ $rc -eq 0 && "$argv" == *$'\nhttps://api.test/server/push/event\n'* && "$argv" == *"Authorization: Bearer tok-9327"* \
+if [[ $rc -eq 0 && "$argv" == *$'\nhttps://api.test/server/push/event\n'* && "$argv" == *$'\n-H\n@-\n'* && "$stdin" == "Authorization: Bearer tok-9327" \
       && "$(jq -c . <<<"$body" 2>/dev/null)" == '{"event":"blocked","agent":"seat_b","message":"needs you"}' && ! -s "$SUDO_LOG" ]]; then
   ok_t "P4 readable token -> one POST to <api>/server/push/event with the event JSON"
-else bad_t "P4 the POST" "rc=$rc argv=$argv"; fi
+else bad_t "P4 the POST" "rc=$rc argv=$argv stdin=$stdin"; fi
+# P4s (DIVE-10951): the box token never rides curl's argv, only its stdin.
+[[ "$argv" != *tok-9327* ]] \
+  && ok_t "P4s the token is on curl's stdin only, never in its argv" \
+  || bad_t "P4s the token is on curl's argv" "$argv"
 seat_env FIVE_API_BASE=https://api.test STUB_RC=7 bash "$HOOK" error x seat_b; rc=$?
 [[ $rc -eq 0 ]] && ok_t "P5 API unreachable -> still exit 0" || bad_t "P5 never fails its caller" "rc=$rc"
 
 [[ -x "$SRC" && "$(sha256sum < "$SRC" | cut -d' ' -f1)" == "$CORE_SHA" ]] \
-  && ok_t "W1 lib/push-notify.sh is executable and is the CLI's hooks/push-notify.sh @ 3a1c941c, byte for byte" \
+  && ok_t "W1 lib/push-notify.sh is executable and is the pinned copy (carried from the CLI @ 3a1c941c; DIVE-10951 moved the bearer to stdin)" \
   || bad_t "W1 carried verbatim" "x=$([[ -x "$SRC" ]] && echo y || echo n) sha=$(sha256sum < "$SRC")"
 [[ "$(grep -c "exec sudo -n $GRANTED " "$SRC")" == 1 ]] \
   && ok_t "W2 it re-runs itself through the granted path $GRANTED" || bad_t "W2 granted path" "$(grep -n 'sudo' "$SRC")"

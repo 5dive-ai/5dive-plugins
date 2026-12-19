@@ -173,8 +173,20 @@ _buzz_inbound() {
   local caller_uid="${SUDO_UID:-}"
   [[ -n "$caller_uid" && "$owner_uid" == "$caller_uid" ]] \
     || fail "$E_PERMISSION" "--message-file must be owned by the calling seat (root will read it into that seat's pane; a file it does not own is a file it should not be able to make root read)"
-  local body
-  body=$(<"$msg_file")
+  # DIVE-10951: the checks above test a PATH, and a path can change between a
+  # check and a read. Open it ONCE, then judge the inode that was actually opened
+  # (fstat through /dev/fd), and read only from that fd: what root reads is
+  # exactly the regular file the caller owns, or nothing.
+  local body fd fd_meta
+  exec {fd}<"$msg_file" \
+    || fail "$E_VALIDATION" "--message-file could not be opened"
+  fd_meta=$(stat -L -c '%u:%F' "/dev/fd/$fd" 2>/dev/null) || fd_meta=""
+  if [[ "$fd_meta" != "${caller_uid}:regular file" && "$fd_meta" != "${caller_uid}:regular empty file" ]]; then
+    exec {fd}<&-
+    fail "$E_PERMISSION" "--message-file changed while it was being read (it must stay a regular file the calling seat owns)"
+  fi
+  body=$(cat <&"$fd")
+  exec {fd}<&-
   [[ -n "$body" ]] || fail "$E_VALIDATION" "--message-file is empty"
 
   # THE CLASSIFICATION, re-derived HERE from the key. The plugin reports a key; it
