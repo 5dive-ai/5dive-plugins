@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Fixed — hosted 0.6.3, dashboard 0.5.58, browser 1.118.1 mirror: the server calls 5dive's API with its own API key (DIVE-11001)
+
+- A 5dive server now has a key just for calling 5dive's API, `/etc/5dive/box-api.env` (`BOX_API_TOKEN`), next to `connectord.env`. Every hosted verb (`partner`, `first-job`, `calls`, `handover`, `premium-team`), the native-push helper, the dashboard channel and the browser's app-chat asks read it first, and fall back to the `connectord.env` key only while the file is absent or holds no key. One this login cannot read is treated like an unreadable `connectord.env` (the root path), never a reason to fall back.
+- The dashboard channel re-reads it on a rejection, as it does `connectord.env` (DIVE-3810).
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch `dive-11001-box-api-env` (1.118.1); that PR merges first.
+- Harnesses: `hosted_push_notify_unit.sh` P4k (two arms), `test/dashboard-token-rotation.test.ts` (a control plane that takes only the API key, and a rotation of it), browser `browser_connect_app_unit.sh` A2k. W1/W4 pins re-taken for the hosted bump and the changed bodies.
+
 ### Fixed — devteam 0.4.11: a graded merge left to a seat is stamped the moment it goes green, and the merge tick's log lines reach the log (DIVE-10982)
 
 - DIVE-10940's homepage pull request was graded, then waited 45 minutes after its last check went green: the merge tick cannot merge a page no seat looked at, and nothing told the merge seat. The tick now stamps `merge_ready_<id>` (task_prefs) the first time such a row reads green and CLEAN at the graded sha, and clears it when that stops being true or the row leaves graded->merge. 5dive's heartbeat (same DIVE) wakes the merge seat early for a stamp newer than its last wake and hands it that row first.

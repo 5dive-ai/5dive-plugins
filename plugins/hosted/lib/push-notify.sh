@@ -22,7 +22,11 @@ agent="${3:-}"
 # A standard seat re-runs this script as root through its exact-path sudoers
 # grant (`sudo -l` asks first, so a seat without the grant stays a silent
 # no-op). The token never reaches the seat. Root does not re-enter this branch.
+# DIVE-11001: box-api.env holds the box's key for the API; connectord.env is read
+# only while that file is absent (or holds no key).
+key_file="${FIVE_BOX_API_ENV:-/etc/5dive/box-api.env}"
 token_file="/etc/5dive/connectord.env"
+[ -e "$key_file" ] && token_file="$key_file"
 if [ ! -r "$token_file" ]; then
   if [ -e "$token_file" ] && [ "$(id -u)" != 0 ] \
      && sudo -n -l /usr/local/lib/5dive/push-notify.sh "$event" "$message" "$agent" >/dev/null 2>&1; then
@@ -30,7 +34,12 @@ if [ ! -r "$token_file" ]; then
   fi
   exit 0
 fi
-token=$(sed -n 's/^CONNECTORD_TOKEN=//p' "$token_file" 2>/dev/null | head -1)
+if [ "$token_file" = "$key_file" ]; then
+  token=$(sed -n 's/^BOX_API_TOKEN=//p' "$token_file" 2>/dev/null | head -1)
+  [ -n "$token" ] || token=$(sed -n 's/^CONNECTORD_TOKEN=//p' /etc/5dive/connectord.env 2>/dev/null | head -1)
+else
+  token=$(sed -n 's/^CONNECTORD_TOKEN=//p' "$token_file" 2>/dev/null | head -1)
+fi
 [ -n "$token" ] || exit 0
 
 # Best-effort agent label when the caller didn't pass one.

@@ -218,8 +218,8 @@ awk '/^# =+ carried: core src\/cmd_partner.sh/{on=1; next} /^# =+ end of carried
 if [[ -s "$CARRIED" ]] && ! grep -nE '(^|[^_])(require_root|sudo )|EUID' "$CARRIED" >/dev/null; then
   ok_t "W3 the carried body never requires root and never sudos"
 else bad_t "W3 the carried body never requires root and never sudos" "$(grep -nE '(^|[^_])(require_root|sudo )|EUID' "$CARRIED")"; fi
-[[ "$(sha256sum <"$CARRIED" | cut -d' ' -f1)" == 89ba2d1c33db8a1d227ddd96e2bdb77c61c4a86013a04af80d8a17f8759681a0 ]] \
-  && ok_t "W4 the carried body is core's src/cmd_partner.sh @ 3a1c941c, byte for byte" \
+[[ "$(sha256sum <"$CARRIED" | cut -d' ' -f1)" == 940af407b4642200c50edfeebc62d577e923b966e60c064cc0a8024b2319197f ]] \
+  && ok_t "W4 the carried body is core's src/cmd_partner.sh @ 3a1c941c (+ DIVE-11001 box-api.env read), byte for byte" \
   || bad_t "W4 the carried body is core's src/cmd_partner.sh @ 3a1c941c" "sha=$(sha256sum <"$CARRIED")"
 [[ "$(jq -r '.plugins[] | select(.name=="hosted") | .source' .claude-plugin/marketplace.json)" == ./plugins/hosted ]] \
   && ok_t "W5 the marketplace lists hosted at ./plugins/hosted" || bad_t "W5 marketplace entry"
