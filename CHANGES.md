@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Fixed — telegram 0.5.165, telegram-grok 0.5.50, telegram-agy 0.5.50, telegram-codex 0.5.76, telegram-pi 0.1.20, telegram-opencode 0.5.22: every skipped inbound is logged with its reason, and a stray "yes abcde" is chat (DIVE-11011)
+
+- Box report 4040: an owner message to a teammate bot was consumed and reached neither the session, the msglog nor the plugin log. Every return before the relay point was silent (only an unknown group logged). `gate()` now names a reason on every drop (`{ action: 'drop', reason }`; in the bridges `{ allowed: false, reason }`), and the caller writes one line `telegram channel: dropped <chat> from <sender>: <reason>` plus a msglog row marked `dropped` so `recent_messages` shows it. Rate-limited per chat + sender + reason (10 min). The msglog row carries the reason only, never the message text. A group message that does not call the bot is normal and stays unlogged.
+- The permission-reply intercept (`^(y|yes|n|no) [a-km-z]{5}$`) took any matching owner text as a permission answer, even with nothing pending. It now answers only a request Claude Code actually sent (`pendingPermissions`), and drops it from the map once answered; otherwise the text relays as chat. A consumed /login code and a real permission answer are noted the same way (no value logged).
+- New pure `droplog.ts`, byte-identical in all six plugins (generator `COPY_FILES` for grok/agy; telegram-codex `files`). telegram-codex's `groupVerdict` takes an optional `onDrop` so its group drops carry reasons too. The old `logUnknownGroupDrop` is folded in.
+- `test/dive11011-drop-log.test.ts`: one arm per drop reason (exactly one line, silent inside the window, again after it), the msglog round trip, the pending-only permission match, codex group reasons, and source pins on every bridge with negative controls on the pre-fix shapes.
+
 ### Fixed — devteam 0.4.11: a graded merge left to a seat is stamped the moment it goes green, and the merge tick's log lines reach the log (DIVE-10982)
 
 - DIVE-10940's homepage pull request was graded, then waited 45 minutes after its last check went green: the merge tick cannot merge a page no seat looked at, and nothing told the merge seat. The tick now stamps `merge_ready_<id>` (task_prefs) the first time such a row reads green and CLEAN at the graded sha, and clears it when that stops being true or the row leaves graded->merge. 5dive's heartbeat (same DIVE) wakes the merge seat early for a stamp newer than its last wake and hands it that row first.
