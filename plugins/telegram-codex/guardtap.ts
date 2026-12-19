@@ -2,11 +2,13 @@
 //
 // `5dive guard block` sent the owner a card through this agent's bot with two
 // buttons, `gu:<id>:<nonce32>` (Undo) and `gk:<id>:<nonce32>` (Keep); `5dive
-// guard ask` sent a `gon:<rid>:<nonce32>` (Turn on). Each carries ITS OWN nonce
+// guard ask` sent a `gon:<rid>:<nonce32>` (Turn on); `5dive guard fix` (DIVE-11019)
+// sent a `gfx:<rid>:<nonce32>` (Apply the fix). Each carries ITS OWN nonce
 // minted by root. A tap lands here and is relayed to
 //   5dive guard undo <id> --proof=<nonce> --by=telegram:<uid> --json
 //   5dive guard keep <id> --proof=<nonce> --by=telegram:<uid> --json
 //   5dive guard on --request=<rid> --proof=<nonce> --by=telegram:<uid> --json
+//   5dive guard fix --request=<rid> --proof=<nonce> --by=telegram:<uid> --json
 // only when the tapper is in this bot's owners record (the knocktap.ts stance:
 // who MAY DM is not who decides). The CLI checks the proof against the hash for
 // THAT button, so a nonce never answers another one. Unlike knocktap.ts there is
@@ -19,13 +21,14 @@
 export const GU_RE = /^gu:(\d{1,12}):([0-9a-f]{32})$/
 export const GK_RE = /^gk:(\d{1,12}):([0-9a-f]{32})$/
 export const GON_RE = /^gon:(\d{1,12}):([0-9a-f]{32})$/
-// Ours even when malformed: a gu:/gk:/gon: that reached the generic
+export const GFX_RE = /^gfx:(\d{1,12}):([0-9a-f]{32})$/
+// Ours even when malformed: a gu:/gk:/gon:/gfx: that reached the generic
 // agent-keyboard bridge would hand its nonce into the agent's session.
-const GUARD_PREFIX_RE = /^(?:gu|gk|gon):/
+const GUARD_PREFIX_RE = /^(?:gu|gk|gon|gfx):/
 const TAP_UID_RE = /^\d{1,20}$/
 const MAX_TOAST = 190
 
-export type GuardOp = 'undo' | 'keep' | 'on'
+export type GuardOp = 'undo' | 'keep' | 'on' | 'fix'
 export type GuardTap = { op: GuardOp; id: string; nonce: string }
 
 export type GuardIO = {
@@ -52,6 +55,8 @@ export function parseGuardTap(data: string): GuardTap | 'malformed' | null {
   if (k) return { op: 'keep', id: k[1]!, nonce: k[2]! }
   const o = GON_RE.exec(data)
   if (o) return { op: 'on', id: o[1]!, nonce: o[2]! }
+  const f = GFX_RE.exec(data)
+  if (f) return { op: 'fix', id: f[1]!, nonce: f[2]! }
   return 'malformed'
 }
 
@@ -62,6 +67,7 @@ export function guardArgs(tap: GuardTap, tapUid: string): string[] | null {
   if (!TAP_UID_RE.test(tapUid)) return null
   const tail = [`--proof=${tap.nonce}`, `--by=telegram:${tapUid}`, '--json']
   if (tap.op === 'on') return ['guard', 'on', `--request=${tap.id}`, ...tail]
+  if (tap.op === 'fix') return ['guard', 'fix', `--request=${tap.id}`, ...tail]
   return ['guard', tap.op, tap.id, ...tail]
 }
 
@@ -83,6 +89,7 @@ export function guardOutcome(op: GuardOp, stdout: string): GuardOutcome {
     const target = typeof r.data?.target === 'string' ? oneLine(r.data.target).slice(0, 80) : ''
     if (op === 'undo') return { applied: true, text: target ? `✅ Undone: ${target} can reach the server again.` : '✅ Undone.' }
     if (op === 'keep') return { applied: true, text: '✅ Kept.' }
+    if (op === 'fix') return { applied: true, text: target ? `✅ Fixed: ${target} is blocked until you tap Undo.` : '✅ Fixed.' }
     return { applied: true, text: '✅ Turned on.' }
   }
   const msg = r?.ok === false && r.error?.message ? oneLine(String(r.error.message)) : ''

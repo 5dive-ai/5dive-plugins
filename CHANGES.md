@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Added — telegram 0.5.166, telegram-codex 0.5.77: the owner's "Apply the fix" tap for a fix Root offered (DIVE-11019)
+
+- `5dive guard fix <step> <target> --why=…` (CLI, same DIVE) sends the owner one card: what Root found, the fix, and an Apply button `gfx:<rid>:<nonce32>`. The tap lands in `guardtap.ts` beside `gu:`/`gk:`/`gon:` and runs `5dive guard fix --request=<rid> --proof=<nonce> --by=telegram:<uid> --json`, owners only, no sudo. The card is edited to "✅ Fixed: <target> is blocked until you tap Undo."; a refusal shows the CLI's one line.
+- telegram-codex: `gfx:` joins `OWNED_RE` (owner-taps.ts) and `SYSTEM_TAP_RE` (taps.ts), so the nonce never reaches the session. `guardtap.ts` stays byte-identical in both plugins.
+- `test/dive11019-guard-fix-tap.test.ts`: shape, argv, outcome text, the owner and guest relay, and the codex routers.
+
 ### Fixed — hosted 0.6.3, dashboard 0.5.58, browser 1.118.1 mirror: the server calls 5dive's API with its own API key (DIVE-11001)
 
 - A 5dive server now has a key just for calling 5dive's API, `/etc/5dive/box-api.env` (`BOX_API_TOKEN`), next to `connectord.env`. Every hosted verb (`partner`, `first-job`, `calls`, `handover`, `premium-team`), the native-push helper, the dashboard channel and the browser's app-chat asks read it first, and fall back to the `connectord.env` key only while the file is absent or holds no key. One this login cannot read is treated like an unreadable `connectord.env` (the root path), never a reason to fall back.
