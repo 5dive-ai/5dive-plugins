@@ -31,7 +31,7 @@ import { readFileSync, mkdirSync, readdirSync, unlinkSync, watch, chmodSync, cop
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { homedir, userInfo } from 'os'
-import { join } from 'path'
+import { dirname, join } from 'path'
 import { randomUUID } from 'crypto'
 import { installLifecycle, recordLifecycle } from './lifecycle.ts'
 import { makeSeatGuard } from './seatguard.ts'
@@ -223,6 +223,7 @@ const LONG_POLL_BACKOFF_MS = (() => {
 // re-read on rejection. shelld itself already treats it this way
 // (`let TOKEN` + rotate-in-place); this plugin was the reader that did not.
 const TOKEN_FILE = process.env.CONNECTORD_ENV_FILE ?? '/etc/5dive/connectord.env'
+const BOX_API_FILE = process.env.BOX_API_ENV_FILE ?? join(dirname(TOKEN_FILE), 'box-api.env')
 function loadConnectordToken(): string {
   // An explicit env override stays authoritative and is never reloaded: it is
   // set by a test or an off-box run, and nothing rotates it.
@@ -239,7 +240,21 @@ function loadConnectordToken(): string {
   // this branch is only ever taken by a test or a deliberate off-box run.
   // Fixing it means deciding that the .env copy is rotatable too, which is a
   // different question from this one.
+  if (process.env.BOX_API_TOKEN) return process.env.BOX_API_TOKEN
   if (process.env.CONNECTORD_TOKEN) return process.env.CONNECTORD_TOKEN
+  // DIVE-11001: box-api.env, next to connectord.env, holds the box's key for the
+  // API. connectord.env's key is read only while that file is absent or holds
+  // none; one this seat cannot read leaves the token empty (the root relay below).
+  let keyFileThere = false
+  try { statSync(BOX_API_FILE); keyFileThere = true } catch {}
+  if (keyFileThere) {
+    try {
+      for (const line of readFileSync(BOX_API_FILE, 'utf8').split('\n')) {
+        const m = line.match(/^BOX_API_TOKEN=(.+)$/)
+        if (m && m[1].trim()) return m[1].trim()
+      }
+    } catch { return '' }
+  }
   try {
     for (const line of readFileSync(TOKEN_FILE, 'utf8').split('\n')) {
       const m = line.match(/^CONNECTORD_TOKEN=(.+)$/)

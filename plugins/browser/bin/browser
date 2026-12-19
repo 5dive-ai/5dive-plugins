@@ -13201,6 +13201,18 @@ CONNECT_REASON_MAX=200
 CONNECT_URL_MAX=1000
 CONNECT_CONNECTORS_DIR=/etc/5dive/connectors
 CONNECT_CONNECTORD_ENV=/etc/5dive/connectord.env
+# DIVE-11001: the box's key for the 5dive API (box-api.env, next to connectord.env).
+# _connect_api_key prints it; connectord.env's key only while that file is absent
+# or empty. The local box call below (viewer bind) still presents connectord.env's.
+_connect_api_key() {
+  local k="${CONNECT_CONNECTORD_ENV%/*}/box-api.env" t=""
+  if [[ -e "$k" ]]; then
+    [[ -r "$k" ]] || return 0
+    t=$(sed -n 's/^BOX_API_TOKEN=//p' "$k" 2>/dev/null | head -1)
+  fi
+  [[ -n "$t" ]] || t=$(sed -n 's/^CONNECTORD_TOKEN=//p' "$CONNECT_CONNECTORD_ENV" 2>/dev/null | head -1)
+  printf '%s' "$t"
+}
 CONNECT_PROVISIONING_ENV=/etc/5dive/provisioning.env
 CONNECT_SHELLD_URL=http://127.0.0.1:3101
 CONNECT_TG_API=https://api.telegram.org
@@ -14580,7 +14592,7 @@ _connect_app_hosted() {  # <caller>
   _connect_has_front || return 1
   [[ "$1" =~ ^agent-[a-z][a-z0-9-]{0,15}$ ]] || return 1   # the chat's agent-name rule
   _connect_tg_ready "$1" && ! _connect_app_talking "$1" && return 1
-  tok=$(sed -n 's/^CONNECTORD_TOKEN=//p' "$CONNECT_CONNECTORD_ENV" 2>/dev/null | head -1)
+  tok=$(_connect_api_key)
   [[ -n "$tok" ]] || return 1
   [[ -r "$CONNECT_API_BASE_FILE" ]] && IFS= read -r api <"$CONNECT_API_BASE_FILE" 2>/dev/null
   [[ "$api" =~ ^https?://[A-Za-z0-9.:-]+(/[A-Za-z0-9._/-]*)?$ ]] || api=https://api.5dive.com
@@ -14614,7 +14626,7 @@ _connect_app_linked() {  # <caller>
   [[ "$1" =~ ^agent-[a-z][a-z0-9-]{0,15}$ ]] || return 1   # the chat's agent-name rule
   api=$(sed -n 's/^API=//p' "$CONNECT_CHATONLY_MARK" 2>/dev/null | head -1)
   [[ "$api" =~ ^https?://[A-Za-z0-9.:-]+(/[A-Za-z0-9._/-]*)?$ ]] || return 1
-  tok=$(sed -n 's/^CONNECTORD_TOKEN=//p' "$CONNECT_CONNECTORD_ENV" 2>/dev/null | head -1)
+  tok=$(_connect_api_key)
   [[ -n "$tok" ]] || return 1
   CONNECT_APP_API="${api%/}"
 }
@@ -14626,7 +14638,7 @@ _connect_app_post() {  # <caller> <text> <metadata json>
   mkdir -p "$CONNECT_DIR" && chmod 700 "$CONNECT_DIR" || return 1
   f="$CONNECT_DIR/.app-post.$$"
   ( umask 077; jq -nc --arg a "${1#agent-}" --arg b "$2" --argjson m "$3" '{agent:$a, body:$b, metadata:$m}' > "$f" ) || { rm -f "$f"; return 1; }
-  tok=$(sed -n 's/^CONNECTORD_TOKEN=//p' "$CONNECT_CONNECTORD_ENV" 2>/dev/null | head -1)
+  tok=$(_connect_api_key)
   local resp="$f.resp" code
   code=$(printf 'header = "authorization: Bearer %s"\n' "$tok" \
     | curl -sS -4 -o "$resp" -w '%{http_code}' --max-time 15 --config - -X POST -H 'content-type: application/json' \

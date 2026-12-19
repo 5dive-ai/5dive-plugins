@@ -6,6 +6,13 @@
 - telegram-codex: `gfx:` joins `OWNED_RE` (owner-taps.ts) and `SYSTEM_TAP_RE` (taps.ts), so the nonce never reaches the session. `guardtap.ts` stays byte-identical in both plugins.
 - `test/dive11019-guard-fix-tap.test.ts`: shape, argv, outcome text, the owner and guest relay, and the codex routers.
 
+### Fixed — hosted 0.6.3, dashboard 0.5.58, browser 1.118.1 mirror: the server calls 5dive's API with its own API key (DIVE-11001)
+
+- A 5dive server now has a key just for calling 5dive's API, `/etc/5dive/box-api.env` (`BOX_API_TOKEN`), next to `connectord.env`. Every hosted verb (`partner`, `first-job`, `calls`, `handover`, `premium-team`), the native-push helper, the dashboard channel and the browser's app-chat asks read it first, and fall back to the `connectord.env` key only while the file is absent or holds no key. One this login cannot read is treated like an unreadable `connectord.env` (the root path), never a reason to fall back.
+- The dashboard channel re-reads it on a rejection, as it does `connectord.env` (DIVE-3810).
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch `dive-11001-box-api-env` (1.118.1); that PR merges first.
+- Harnesses: `hosted_push_notify_unit.sh` P4k (two arms), `test/dashboard-token-rotation.test.ts` (a control plane that takes only the API key, and a rotation of it), browser `browser_connect_app_unit.sh` A2k. W1/W4 pins re-taken for the hosted bump and the changed bodies.
+
 ### Fixed — telegram 0.5.165, telegram-grok 0.5.50, telegram-agy 0.5.50, telegram-codex 0.5.76, telegram-pi 0.1.20, telegram-opencode 0.5.22: every skipped inbound is logged with its reason, and a stray "yes abcde" is chat (DIVE-11011)
 
 - Box report 4040: an owner message to a teammate bot was consumed and reached neither the session, the msglog nor the plugin log. Every return before the relay point was silent (only an unknown group logged). `gate()` now names a reason on every drop (`{ action: 'drop', reason }`; in the bridges `{ allowed: false, reason }`), and the caller writes one line `telegram channel: dropped <chat> from <sender>: <reason>` plus a msglog row marked `dropped` so `recent_messages` shows it. Rate-limited per chat + sender + reason (10 min). The msglog row carries the reason only, never the message text. A group message that does not call the bot is normal and stays unlogged.
@@ -23,6 +30,11 @@
 
 - Report 3962 (Claude Code 2.1.326): the sign-in watch counted only `notifications/claude/channel (<n> chars)` debug lines (the 2.1.337 format) as delivered, so on a build that logs `notifications/claude/channel: <text>` every message read as dropped and the owner got the /restart warning while every message arrived. `channelDeliveries` now counts both forms (`isChannelDeliveryLine`); `notifications/claude/channel/permission…` lines still never count. The dashboard and teams copies of `channelroute.ts` have no such counter.
 - `test/dive10106-signin-drop.test.ts`: new arm, both forms count 2, permission lines 0.
+
+### Added — voice 1.13.0 mirror: a video review says what it covered and checks the owner's notes (DIVE-11016)
+
+- `plugins/voice` re-synced byte for byte from 5dive-ai/5dive-voice `6b17a0b` (1.13.0). A documentary cut passed an agent's review with a table on screen at 0:18 of 0:25: the reviewer heard all the sound but saw a frame every 2 s.
+- Every `5dive-video-digest` prints a Coverage line (sound heard in full or not, how the pictures were taken and what that can miss). `--review` takes a frame at least every second and at each scene change over the whole video and prints a verdict form; `--checklist=<file>` lists the owner's standing notes to check with a time. The `watch-video` skill: never review your own cut, say up front when you cannot see or hear it, turn recurring owner notes into the project's `review-checklist.md`. 5dive-voice `tests/video-digest.test.sh`, 69 arms.
 
 ### Added — voice 1.12.0 mirror: an agent watches a video, frames and speech on one timeline (DIVE-10919)
 

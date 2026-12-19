@@ -110,6 +110,16 @@ chk "1a allowance ready" ready "$(jq -r .data.status <<<"$out")"
 chk "1b minutes left passed through" 12 "$(jq -r .data.left_minutes <<<"$out")"
 chk "1c GET /server/calls/allowance" "GET /server/calls/allowance" "$(lastreq '.method + " " + .path')"
 chk "1d box token as bearer" "Bearer box-tok-0000" "$(lastreq .auth)"
+# 1k (DIVE-11001): box-api.env next to connectord.env -> its key is the bearer;
+# every hosted verb carries the same read (structural, one line each).
+printf 'BOX_API_TOKEN=box-api-1111\n' > "$TMP/box-api.env"
+run allowance --json >/dev/null
+chk "1k box-api.env there: its key is the bearer, not the dashboard key" "Bearer box-api-1111" "$(lastreq .auth)"
+rm -f "$TMP/box-api.env"
+for v in calls first-job handover partner premium-team; do
+  chk "1k bin/$v reads box-api.env before connectord.env" 1 \
+    "$(awk '/box-api.env/{k=NR} /s\/\^CONNECTORD_TOKEN=/{c=NR} END{print (k && c && k < c) ? 1 : 0}' "plugins/hosted/bin/$v")"
+done
 answer 200 '{"included":false,"ready":true,"limit_minutes":30,"used_minutes":0,"left_minutes":30,"left_seconds":1800,"resets_at":"x"}'
 chk "1e not_included" not_included "$(run allowance --json | jq -r .data.status)"
 answer 200 '{"included":true,"ready":false,"limit_minutes":30,"used_minutes":0,"left_minutes":30,"left_seconds":1800,"resets_at":"x"}'
