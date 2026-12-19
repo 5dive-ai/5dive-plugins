@@ -23,6 +23,7 @@
  */
 
 import { Bot, GrammyError, InlineKeyboard, InputFile, type Context } from 'grammy'
+import { createDropLogger, DROP_REASONS } from './droplog.ts'
 import type { ReactionTypeEmoji } from 'grammy/types'
 import { TNA_RE, resolveTnaAnswer, OPT_RE, optionChoices, parseOptions, tapEvidenceArgs , yesNoChoice, describeTapError, tapLanding, tapFailureCopy, type TapLanding} from './tna'
 // DIVE-2846: aliased so the durable tap-failure record needs no surgery on
@@ -236,15 +237,33 @@ function assertInStateDir(path: string) {
   }
 }
 
+// DIVE-11011: a skipped inbound says so — one stderr line (and, where this
+// runtime keeps a msglog, one row marked dropped: the reason, never the text),
+// rate-limited per chat+sender+reason (droplog.ts).
+const logDrop = createDropLogger({
+  write: line => process.stderr.write(line),
+})
+function noteDropped(ctx: Context, reason: string): void {
+  const from = ctx.from
+  logDrop({
+    chatId: ctx.chat ? String(ctx.chat.id) : '',
+    senderId: from ? String(from.id) : '',
+    reason,
+    user: from?.username ?? from?.first_name,
+    messageId: ctx.message?.message_id != null ? String(ctx.message.message_id) : undefined,
+    threadId: ctx.message?.message_thread_id != null ? String(ctx.message.message_thread_id) : undefined,
+  })
+}
+
 type GateResult =
   | { allowed: true; access: AccessJson }
-  | { allowed: false }
+  | { allowed: false; reason?: string }
   | { allowed: false; pair: { code: string; chatId: string; isResend: boolean } }
 
 function gate(ctx: Context): GateResult {
   const access = loadAccess()
   const chat = ctx.chat, from = ctx.from
-  if (!chat || !from) return { allowed: false }
+  if (!chat || !from) return { allowed: false, reason: from ? DROP_REASONS.noChat : DROP_REASONS.noSender }
   const chatId = String(chat.id), senderId = String(from.id)
 
   if (chat.type === 'private') {
@@ -253,13 +272,13 @@ function gate(ctx: Context): GateResult {
       if (pruneExpired(access)) saveAccess(access)
       for (const [code, p] of Object.entries(access.pending ?? {})) {
         if (p.senderId === senderId) {
-          if ((p.replies ?? 1) >= 2) return { allowed: false }
+          if ((p.replies ?? 1) >= 2) return { allowed: false, reason: DROP_REASONS.pairingReplyCap }
           p.replies = (p.replies ?? 1) + 1
           saveAccess(access)
           return { allowed: false, pair: { code, chatId, isResend: true } }
         }
       }
-      if (Object.keys(access.pending ?? {}).length >= 3) return { allowed: false }
+      if (Object.keys(access.pending ?? {}).length >= 3) return { allowed: false, reason: DROP_REASONS.pairingPendingCap }
       const code = randomBytes(3).toString('hex')
       const now = Date.now()
       access.pending = access.pending ?? {}
@@ -267,14 +286,14 @@ function gate(ctx: Context): GateResult {
       saveAccess(access)
       return { allowed: false, pair: { code, chatId, isResend: false } }
     }
-    return { allowed: false }
+    return { allowed: false, reason: access.dmPolicy === 'allowlist' ? DROP_REASONS.notInAllowFrom : DROP_REASONS.dmPolicyNotPairing }
   }
 
   const policy = access.groups[chatId]
-  if (!policy) return { allowed: false }
+  if (!policy) return { allowed: false, reason: DROP_REASONS.unknownGroup }
   const senderOk = policy.allowFrom.length === 0
     ? access.allowFrom.includes(senderId) : policy.allowFrom.includes(senderId)
-  if (!senderOk) return { allowed: false }
+  if (!senderOk) return { allowed: false, reason: DROP_REASONS.groupSenderNotAllowed }
   if (policy.requireMention && !isMentioned(ctx)) return { allowed: false }
   return { allowed: true, access }
 }
@@ -1439,6 +1458,9 @@ async function handleSlashCommand(ctx: Context, text: string): Promise<boolean> 
 async function ingest(ctx: Context, text: string): Promise<void> {
   const verdict = gate(ctx)
   if (!verdict.allowed) {
+    // DIVE-11011: never silent. A group message that does not call the bot has
+    // no reason: that is normal, not a drop.
+    if ('reason' in verdict && verdict.reason) noteDropped(ctx, verdict.reason)
     if ('pair' in verdict && verdict.pair) {
       const { code, chatId, isResend } = verdict.pair
       const lead = isResend ? 'Still pending' : 'Pairing required'

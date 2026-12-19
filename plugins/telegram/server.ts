@@ -119,6 +119,7 @@ import {
   mostRecentChatId as msglogMostRecent,
   MSGLOG_MAX_PER_CHAT,
 } from './msglog'
+import { createDropLogger, permissionReplyFor, DROP_REASONS, type DropReason } from './droplog.ts'
 import {
   appendGroupLine,
   foldEdits,
@@ -270,6 +271,23 @@ const INBOX_DIR = join(STATE_DIR, 'inbox')
 // context after a restart (the Bot API has no history/search). Bounded +
 // local-only; see msglog.ts for the privacy posture.
 const MSGLOG_DIR = join(STATE_DIR, 'msglog')
+// DIVE-11011: a skipped inbound says so — one stderr line and one msglog row
+// marked dropped (the reason, never the text), rate-limited per chat+sender+reason.
+const logDrop = createDropLogger({
+  write: line => process.stderr.write(line),
+  record: (chat, entry) => msglogAppend(MSGLOG_DIR, chat, entry),
+})
+function noteDropped(ctx: Context, reason: string): void {
+  const from = ctx.from
+  logDrop({
+    chatId: ctx.chat ? String(ctx.chat.id) : '',
+    senderId: from ? String(from.id) : '',
+    reason,
+    user: from?.username ?? from?.first_name,
+    messageId: ctx.message?.message_id != null ? String(ctx.message.message_id) : undefined,
+    threadId: ctx.message?.message_thread_id != null ? String(ctx.message.message_thread_id) : undefined,
+  })
+}
 // DIVE-6673: each allowed group's whole chat, append-only and never pruned (grouplog.ts).
 const GROUPLOG_DIR = join(STATE_DIR, 'grouplog')
 const isGroupChat = (id: string) => String(id).startsWith('-')
@@ -424,7 +442,8 @@ process.on('uncaughtException', err => {
 // src/services/mcp/channelPermissions.ts — inlined (no CC repo dep).
 // 5 lowercase letters a-z minus 'l'. Case-insensitive for phone autocorrect.
 // Strict: no bare yes/no (conversational), no prefix/suffix chatter.
-const PERMISSION_REPLY_RE = /^\s*(y|yes|n|no)\s+([a-km-z]{5})\s*$/i
+// DIVE-11011: PERMISSION_REPLY_RE and the pending check live in droplog.ts
+// (permissionReplyFor), so a lookalike text with no request pending is chat.
 
 const bot = new Bot(TOKEN)
 // DIVE-7825: bound the long poll (the client's 500 s default left the channel deaf
@@ -801,19 +820,9 @@ function recordGroupPrivacy(canRead: boolean | undefined): void {
   } catch {}
 }
 
-// DIVE-243: an unconfigured group used to drop with zero trace. Log it so
-// "bot is deaf in group X" is greppable in stderr; rate-limited per chat so a
-// busy unapproved group can't flood the log.
-const unknownGroupLoggedAt = new Map<string, number>()
-function logUnknownGroupDrop(chatId: string): void {
-  const now = Date.now()
-  if (now - (unknownGroupLoggedAt.get(chatId) ?? 0) < 10 * 60 * 1000) return
-  unknownGroupLoggedAt.set(chatId, now)
-  process.stderr.write(
-    `telegram channel: dropping message from group ${chatId} — no groups entry in access.json ` +
-      `(if Topics were just enabled the group id changed; re-approve via /telegram:access)\n`,
-  )
-}
+// DIVE-243: an unconfigured group used to drop with zero trace. DIVE-11011
+// widened that to every drop: gate() names a reason and handleInbound logs it
+// once per chat + sender + reason per 10 min (droplog.ts).
 
 // Silence-watchdog state shared with hooks/silence-watchdog.sh. Both sides
 // merge-and-write — the hook bumps toolCallsSinceReply on every tool call;
@@ -1211,20 +1220,23 @@ function pruneExpired(a: Access): boolean {
 
 type GateResult =
   | { action: 'deliver'; access: Access }
-  | { action: 'drop' }
+  | { action: 'drop'; reason: DropReason }
   // DIVE-6673: an allowed group message that does not call her — logged as context, never a turn.
   | { action: 'listen' }
   | { action: 'pair'; code: string; isResend: boolean }
+
+// DIVE-11011: every drop names its reason; handleInbound logs it (droplog.ts).
+const drop = (reason: DropReason): GateResult => ({ action: 'drop', reason })
 
 function gate(ctx: Context): GateResult {
   const access = loadAccess()
   const pruned = pruneExpired(access)
   if (pruned) saveAccess(access)
 
-  if (access.dmPolicy === 'disabled') return { action: 'drop' }
+  if (access.dmPolicy === 'disabled') return drop(DROP_REASONS.dmPolicyDisabled)
 
   const from = ctx.from
-  if (!from) return { action: 'drop' }
+  if (!from) return drop(DROP_REASONS.noSender)
   const senderId = String(from.id)
   const chatType = ctx.chat?.type
 
@@ -1236,42 +1248,39 @@ function gate(ctx: Context): GateResult {
     const chatKey = ctx.chat ? String(ctx.chat.id) : senderId
     const senderKey = from.username ?? senderId
     const text = ctx.message?.text ?? ctx.message?.caption ?? ''
-    if (botGuardShouldDrop(access.botToBot, chatKey, senderKey, text)) return { action: 'drop' }
+    if (botGuardShouldDrop(access.botToBot, chatKey, senderKey, text)) return drop(DROP_REASONS.botLoopGuard)
     // Survived the guards. Reuse the same per-chat-type access checks below,
     // but bots never pair and must already be allowlisted for their chat.
     if (chatType === 'private') {
-      return access.allowFrom.includes(senderId) ? { action: 'deliver', access } : { action: 'drop' }
+      return access.allowFrom.includes(senderId) ? { action: 'deliver', access } : drop(DROP_REASONS.botNotAllowed)
     }
     if (chatType === 'group' || chatType === 'supergroup') {
       const policy = access.groups[String(ctx.chat!.id)]
-      if (!policy) {
-        logUnknownGroupDrop(String(ctx.chat!.id))
-        return { action: 'drop' }
-      }
+      if (!policy) return drop(DROP_REASONS.unknownGroup)
       const groupAllowFrom = policy.allowFrom ?? []
-      if (groupAllowFrom.length > 0 && !groupAllowFrom.includes(senderId)) return { action: 'drop' }
-      if (ownerOnlyDrops(access, senderId)) return { action: 'drop' }
+      if (groupAllowFrom.length > 0 && !groupAllowFrom.includes(senderId)) return drop(DROP_REASONS.groupSenderNotAllowed)
+      if (ownerOnlyDrops(access, senderId)) return drop(DROP_REASONS.ownerOnly)
       return { action: 'deliver', access }
     }
-    return { action: 'drop' }
+    return drop(DROP_REASONS.botOtherChatType)
   }
 
   if (chatType === 'private') {
     if (access.allowFrom.includes(senderId)) return { action: 'deliver', access }
-    if (access.dmPolicy === 'allowlist') return { action: 'drop' }
+    if (access.dmPolicy === 'allowlist') return drop(DROP_REASONS.notInAllowFrom)
 
     // pairing mode — check for existing non-expired code for this sender
     for (const [code, p] of Object.entries(access.pending)) {
       if (p.senderId === senderId) {
         // Reply twice max (initial + one reminder), then go silent.
-        if ((p.replies ?? 1) >= 2) return { action: 'drop' }
+        if ((p.replies ?? 1) >= 2) return drop(DROP_REASONS.pairingReplyCap)
         p.replies = (p.replies ?? 1) + 1
         saveAccess(access)
         return { action: 'pair', code, isResend: true }
       }
     }
     // Cap pending at 3. Extra attempts are silently dropped.
-    if (Object.keys(access.pending).length >= 3) return { action: 'drop' }
+    if (Object.keys(access.pending).length >= 3) return drop(DROP_REASONS.pairingPendingCap)
 
     const code = randomBytes(3).toString('hex') // 6 hex chars
     const now = Date.now()
@@ -1292,10 +1301,7 @@ function gate(ctx: Context): GateResult {
   if (chatType === 'group' || chatType === 'supergroup') {
     const groupId = String(ctx.chat!.id)
     const policy = access.groups[groupId]
-    if (!policy) {
-      logUnknownGroupDrop(groupId)
-      return { action: 'drop' }
-    }
+    if (!policy) return drop(DROP_REASONS.unknownGroup)
     const groupAllowFrom = policy.allowFrom ?? []
     const requireMention = policy.requireMention ?? true
     // DIVE-159: if this group entry is bound to a forum topic, only respond IN
@@ -1304,21 +1310,21 @@ function gate(ctx: Context): GateResult {
     // and speak only in its own topic.
     if (typeof policy.message_thread_id === 'number' &&
         ctx.message?.message_thread_id !== policy.message_thread_id) {
-      return { action: 'drop' }
+      return drop(DROP_REASONS.otherTopic)
     }
     if (groupAllowFrom.length > 0 && !groupAllowFrom.includes(senderId)) {
-      return { action: 'drop' }
+      return drop(DROP_REASONS.groupSenderNotAllowed)
     }
     // DIVE-7250: owner only drops everyone else BEFORE 'listen', so their text
     // never reaches the group log the agent reads when the owner calls it.
-    if (ownerOnlyDrops(access, senderId)) return { action: 'drop' }
+    if (ownerOnlyDrops(access, senderId)) return drop(DROP_REASONS.ownerOnly)
     if (requireMention && !isMentioned(ctx, access.mentionPatterns, callNames(access.groupsCallNames), access.groupsCallNamesComplete === true)) {
       return { action: 'listen' }
     }
     return { action: 'deliver', access }
   }
 
-  return { action: 'drop' }
+  return drop(DROP_REASONS.otherChatType)
 }
 
 // Like gate() but for bot commands: no pairing side effects, just allow/drop.
@@ -7720,7 +7726,11 @@ async function handleInbound(
 ): Promise<void> {
   const result = gate(ctx)
 
-  if (result.action === 'drop') return
+  // DIVE-11011: never silent — box report 4040's owner message vanished here.
+  if (result.action === 'drop') {
+    noteDropped(ctx, result.reason)
+    return
+  }
 
   // DIVE-6673: kept for the next message that calls her. No turn, no typing, no
   // reaction, no download: a message that does not call her never wakes the seat.
@@ -7914,17 +7924,18 @@ async function handleInbound(
   // pending permission request, emit the structured event instead of
   // relaying as chat. The sender is already gate()-approved at this point
   // (non-allowlisted senders were dropped above), so we trust the reply.
-  const permMatch = PERMISSION_REPLY_RE.exec(text)
-  if (permMatch) {
+  // DIVE-11011: only when Claude Code really asked for that request id. With
+  // nothing pending, "yes abcde" is ordinary chat and relays as chat.
+  const permReply = permissionReplyFor(text, pendingPermissions)
+  if (permReply) {
+    pendingPermissions.delete(permReply.request_id)
     void mcp.notification({
       method: 'notifications/claude/channel/permission',
-      params: {
-        request_id: permMatch[2]!.toLowerCase(),
-        behavior: permMatch[1]!.toLowerCase().startsWith('y') ? 'allow' : 'deny',
-      },
+      params: permReply,
     })
+    noteDropped(ctx, `taken as the answer to permission request ${permReply.request_id}`)
     if (msgId != null) {
-      const emoji = permMatch[1]!.toLowerCase().startsWith('y') ? '✅' : '❌'
+      const emoji = permReply.behavior === 'allow' ? '✅' : '❌'
       void bot.api.setMessageReaction(chat_id, msgId, [
         { type: 'emoji', emoji: emoji as ReactionTypeEmoji['emoji'] },
       ]).catch(() => {})
@@ -7942,6 +7953,8 @@ async function handleInbound(
       armedLogins.delete(String(from.id)) // stale — treat this as ordinary chat
     } else {
       const code = text.trim()
+      // DIVE-11011: say it was consumed, never what it was (droplog keeps no text).
+      noteDropped(ctx, 'taken as a /login code')
       if (!loginCodeValid(armed.type, code)) {
         // Keep the arm so a typo is recoverable within the TTL; never submit garbage.
         await ctx
