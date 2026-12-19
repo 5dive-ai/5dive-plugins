@@ -81,8 +81,18 @@ _box_connectord_env() { printf '%s' "${FIVE_CONNECTORD_ENV:-/etc/5dive/connector
 _box_api_base() { five_api_base; }
 _box_token() {
   local f t=""
+  if [[ -n "${BOX_API_TOKEN:-}" ]]; then printf '%s' "$BOX_API_TOKEN"; return 0; fi
   if [[ -n "${CONNECTORD_TOKEN:-}" ]]; then printf '%s' "$CONNECTORD_TOKEN"; return 0; fi
   f=$(_box_connectord_env)
+  # DIVE-11001: box-api.env, next to connectord.env, holds the box's key for the
+  # API; the dashboard key below is read only while that file is absent or empty.
+  local k="${FIVE_BOX_API_ENV:-${f%/*}/box-api.env}"
+  if [[ -e "$k" ]]; then
+    [[ -r "$k" ]] || return 1
+    t=$(sed -n 's/^BOX_API_TOKEN=//p' "$k" 2>/dev/null | head -n 1) || t=""
+    t="${t%$'\r'}"; t="${t#\"}"; t="${t%\"}"; t="${t#\'}"; t="${t%\'}"
+    if [[ -n "$t" ]]; then printf '%s' "$t"; return 0; fi
+  fi
   if [[ -e "$f" && ! -r "$f" ]]; then return 1; fi
   [[ -r "$f" ]] || return 2
   t=$(sed -n 's/^CONNECTORD_TOKEN=//p' "$f" 2>/dev/null | head -n 1) || t=""

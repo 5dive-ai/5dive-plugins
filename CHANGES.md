@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Fixed — hosted 0.6.3, dashboard 0.5.58, browser 1.118.1 mirror: the server calls 5dive's API with its own API key (DIVE-11001)
+
+- A 5dive server now has a key just for calling 5dive's API, `/etc/5dive/box-api.env` (`BOX_API_TOKEN`), next to `connectord.env`. Every hosted verb (`partner`, `first-job`, `calls`, `handover`, `premium-team`), the native-push helper, the dashboard channel and the browser's app-chat asks read it first, and fall back to the `connectord.env` key only while the file is absent or holds no key. One this login cannot read is treated like an unreadable `connectord.env` (the root path), never a reason to fall back.
+- The dashboard channel re-reads it on a rejection, as it does `connectord.env` (DIVE-3810).
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser branch `dive-11001-box-api-env` (1.118.1); that PR merges first.
+- Harnesses: `hosted_push_notify_unit.sh` P4k (two arms), `test/dashboard-token-rotation.test.ts` (a control plane that takes only the API key, and a rotation of it), browser `browser_connect_app_unit.sh` A2k. W1/W4 pins re-taken for the hosted bump and the changed bodies.
+
 ### Fixed — telegram 0.5.165, telegram-grok 0.5.50, telegram-agy 0.5.50, telegram-codex 0.5.76, telegram-pi 0.1.20, telegram-opencode 0.5.22: every skipped inbound is logged with its reason, and a stray "yes abcde" is chat (DIVE-11011)
 
 - Box report 4040: an owner message to a teammate bot was consumed and reached neither the session, the msglog nor the plugin log. Every return before the relay point was silent (only an unknown group logged). `gate()` now names a reason on every drop (`{ action: 'drop', reason }`; in the bridges `{ allowed: false, reason }`), and the caller writes one line `telegram channel: dropped <chat> from <sender>: <reason>` plus a msglog row marked `dropped` so `recent_messages` shows it. Rate-limited per chat + sender + reason (10 min). The msglog row carries the reason only, never the message text. A group message that does not call the bot is normal and stays unlogged.

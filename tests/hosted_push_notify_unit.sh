@@ -27,7 +27,7 @@ chmod 755 "$TMP"
 SRC=plugins/hosted/lib/push-notify.sh
 GRANTED=/usr/local/lib/5dive/push-notify.sh
 # DIVE-10951: re-pinned after the bearer moved to curl stdin.
-CORE_SHA=4c710bf6f02262f75a8873d52bb3cb50b5f8c97e43a21dc6742249b3db8896e0
+CORE_SHA=e6855b2ba1ecf5bc0fcbd1deb6a5dd43615cce3ed895a2a26764cd8520475cb5
 
 pass=0; fail=0
 ok_t()  { pass=$((pass+1)); printf 'ok   - %s\n' "$1"; }
@@ -107,11 +107,23 @@ else bad_t "P4 the POST" "rc=$rc argv=$argv stdin=$stdin"; fi
 [[ "$argv" != *tok-9327* ]] \
   && ok_t "P4s the token is on curl's stdin only, never in its argv" \
   || bad_t "P4s the token is on curl's argv" "$argv"
+# P4k (DIVE-11001): box-api.env there -> its key is the bearer; empty -> connectord.env's.
+printf 'BOX_API_TOKEN=api-9327\n' > "$TMP/box-api.env"; : > "$CURL_LOG"
+seat_env FIVE_API_BASE=https://api.test FIVE_BOX_API_ENV="$TMP/box-api.env" bash "$HOOK" blocked "needs you" seat_b
+[[ "$(cat "$CURL_LOG.stdin" 2>/dev/null | tail -1)" == "Authorization: Bearer api-9327" ]] \
+  && ok_t "P4k box-api.env there: its key is the bearer, not connectord.env's" \
+  || bad_t "P4k box-api.env key" "stdin=$(cat "$CURL_LOG.stdin" 2>/dev/null)"
+printf 'BOX_API_TOKEN=\n' > "$TMP/box-api.env"; : > "$CURL_LOG"; : > "$CURL_LOG.stdin"
+seat_env FIVE_API_BASE=https://api.test FIVE_BOX_API_ENV="$TMP/box-api.env" bash "$HOOK" blocked "needs you" seat_b
+[[ "$(cat "$CURL_LOG.stdin" 2>/dev/null | tail -1)" == "Authorization: Bearer tok-9327" ]] \
+  && ok_t "P4k an empty box-api.env: connectord.env's key, so the push still goes" \
+  || bad_t "P4k empty box-api.env" "stdin=$(cat "$CURL_LOG.stdin" 2>/dev/null)"
+rm -f "$TMP/box-api.env"
 seat_env FIVE_API_BASE=https://api.test STUB_RC=7 bash "$HOOK" error x seat_b; rc=$?
 [[ $rc -eq 0 ]] && ok_t "P5 API unreachable -> still exit 0" || bad_t "P5 never fails its caller" "rc=$rc"
 
 [[ -x "$SRC" && "$(sha256sum < "$SRC" | cut -d' ' -f1)" == "$CORE_SHA" ]] \
-  && ok_t "W1 lib/push-notify.sh is executable and is the pinned copy (carried from the CLI @ 3a1c941c; DIVE-10951 moved the bearer to stdin)" \
+  && ok_t "W1 lib/push-notify.sh is executable and is the pinned copy (carried from the CLI @ 3a1c941c; DIVE-10951 moved the bearer to stdin; DIVE-11001 reads box-api.env first)" \
   || bad_t "W1 carried verbatim" "x=$([[ -x "$SRC" ]] && echo y || echo n) sha=$(sha256sum < "$SRC")"
 [[ "$(grep -c "exec sudo -n $GRANTED " "$SRC")" == 1 ]] \
   && ok_t "W2 it re-runs itself through the granted path $GRANTED" || bad_t "W2 granted path" "$(grep -n 'sudo' "$SRC")"

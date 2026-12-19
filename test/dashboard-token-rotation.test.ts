@@ -35,17 +35,22 @@ type Harness = {
   nudge: () => void
   enqueue: (msgs: Array<{ id: number; text: string }>) => void
   rotate: (next: string) => void
+  rotateApiKey: (next: string) => void
   reply: (text: string) => void
   lifecycleLines: () => string[]
   waitFor: (pred: () => boolean, ms: number) => Promise<boolean>
 }
 
-async function start(pending: Array<{ id: number; text: string }>): Promise<Harness> {
+// apiKey: DIVE-11001, the box also has box-api.env (next to connectord.env), and
+// the control plane is given that key instead of the dashboard key.
+async function start(pending: Array<{ id: number; text: string }>, apiKey?: string): Promise<Harness> {
   const dir = mkdtempSync(join(tmpdir(), 'token-rotation-'))
   const envFile = join(dir, 'connectord.env')
+  const apiFile = join(dir, 'box-api.env')
   writeFileSync(envFile, `CONNECTORD_TOKEN=${OLD_TOKEN}\nOTHER=keep-me\n`)
+  if (apiKey) writeFileSync(apiFile, `BOX_API_TOKEN=${apiKey}\n`)
 
-  let accepted = OLD_TOKEN
+  let accepted = apiKey ?? OLD_TOKEN
   let queue = [...pending]
   const delivered: string[] = []
   const events: Array<{ body: string }> = []
@@ -89,6 +94,8 @@ async function start(pending: Array<{ id: number; text: string }>): Promise<Harn
       // path the rotation cannot reach.
       CONNECTORD_ENV_FILE: envFile,
       CONNECTORD_TOKEN: undefined as unknown as string,
+      BOX_API_TOKEN: undefined as unknown as string,
+      BOX_API_ENV_FILE: undefined as unknown as string,
       USER: 'agent-dev',
     },
     stdin: 'pipe',
@@ -163,6 +170,11 @@ async function start(pending: Array<{ id: number; text: string }>): Promise<Harn
         .split('\n')
         .filter(l => l && !l.startsWith('CONNECTORD_TOKEN='))
       writeFileSync(envFile, [`CONNECTORD_TOKEN=${next}`, ...kept].join('\n') + '\n')
+      accepted = next
+    },
+    // shelld rewrites box-api.env on the same rotation (DIVE-10972).
+    rotateApiKey: next => {
+      writeFileSync(apiFile, `BOX_API_TOKEN=${next}\n`)
       accepted = next
     },
     reply: text => {
@@ -277,6 +289,26 @@ describe('dashboard token rotation (DIVE-3810)', () => {
       h.stop()
     }
   }, 60_000)
+
+  test('DIVE-11001: with box-api.env there, the control plane gets its key, and a rotation of it is picked up', async () => {
+    const API_OLD = 'api-old-0123456789abcdef'
+    const API_NEW = 'api-new-fedcba9876543210'
+    const h = await start([{ id: 1, text: 'with the api key' }], API_OLD)
+    try {
+      // The control plane accepts ONLY the api key, so this arrives only if the
+      // plugin presents it and not the dashboard key in connectord.env.
+      expect(await h.waitFor(() => h.delivered.includes('with the api key'), BOOT_MS + 8_000)).toBe(true)
+      expect(h.rejected).toBe(0)
+      h.rotateApiKey(API_NEW)
+      h.enqueue([{ id: 2, text: 'after the api key rotated' }])
+      h.nudge()
+      expect(await h.waitFor(() => h.delivered.includes('after the api key rotated'), 15_000)).toBe(true)
+      h.reply('still here')
+      expect(await h.waitFor(() => h.events.length >= 1, 15_000)).toBe(true)
+    } finally {
+      h.stop()
+    }
+  }, 40_000)
 
   test('ALL THREE control-plane calls go through the reloading path, not just the one driven above', () => {
     // Arming one call site is not arming the caller: collect, ack and the
