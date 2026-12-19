@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Fixed — devteam 0.4.11: a graded merge left to a seat is stamped the moment it goes green, and the merge tick's log lines reach the log (DIVE-10982)
+
+- DIVE-10940's homepage pull request was graded, then waited 45 minutes after its last check went green: the merge tick cannot merge a page no seat looked at, and nothing told the merge seat. The tick now stamps `merge_ready_<id>` (task_prefs) the first time such a row reads green and CLEAN at the graded sha, and clears it when that stops being true or the row leaves graded->merge. 5dive's heartbeat (same DIVE) wakes the merge seat early for a stamp newer than its last wake and hands it that row first.
+- Every `[merge-tick]` line was `_hb_log … 2>/dev/null`, and `_hb_log` writes to stderr, so none ever reached the heartbeat log. They do now.
+- `tests/devteam/merge_tick_ready_stamp_unit.sh`: arms S1–L1, 8 of them fail on the old `delivery.sh`.
+
 ### Fixed — telegram 0.5.164: no false "I can't hear your messages" warning on Claude Code builds that log `notifications/claude/channel: <text>` (DIVE-10921)
 
 - Report 3962 (Claude Code 2.1.326): the sign-in watch counted only `notifications/claude/channel (<n> chars)` debug lines (the 2.1.337 format) as delivered, so on a build that logs `notifications/claude/channel: <text>` every message read as dropped and the owner got the /restart warning while every message arrived. `channelDeliveries` now counts both forms (`isChannelDeliveryLine`); `notifications/claude/channel/permission…` lines still never count. The dashboard and teams copies of `channelroute.ts` have no such counter.

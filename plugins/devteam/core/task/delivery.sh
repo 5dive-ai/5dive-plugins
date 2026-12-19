@@ -4561,6 +4561,76 @@ _merge_tick_note() {
 
 _merge_tick_is_root() { [[ $EUID -eq 0 ]]; }
 
+# _merge_tick_log <line> — into the heartbeat's log. Every call here used to be
+# `_hb_log … 2>/dev/null`, and _hb_log WRITES to stderr, so every decision this
+# tick ever made was thrown away: on 2026-12-19 not one [merge-tick] line had
+# ever reached /var/log/5dive-heartbeat.log, and why DIVE-10940 waited 45 minutes
+# had to be re-derived by hand (DIVE-10982). By hand (`task merge-tick`), where
+# no _hb_log exists, the line goes to stderr.
+_merge_tick_log() {
+  if declare -F _hb_log >/dev/null 2>&1; then _hb_log "$1"
+  else printf '%s\n' "$1" >&2; fi
+  return 0
+}
+
+# ── DIVE-10982 — A GREEN MERGE LEFT TO A SEAT IS STAMPED, SO THE SEAT IS WOKEN ──
+#
+# THE DEFECT, measured 2026-12-19: DIVE-10940 (lodar/5dive-frontend#1773) was
+# CI-graded at 07:06:54Z, merge_owner=ops. Its last required check went green at
+# 07:38:55Z and it read CLEAN, but it changes a page, so this tick could not
+# merge it (skip:user-facing-surface-unseen) and left it to ops. Nothing told
+# ops the checks had gone green: the heartbeat only woke it on its 30-minute
+# cadence, behind three urgent rows, and it merged at 08:23:47Z after a forced
+# wake.
+#
+# This tick is the one place that READS the forge for every graded row, so it is
+# the place that knows the moment a row becomes mergeable-but-for-a-seat. It
+# stamps task_prefs merge_ready_<id> with the epoch it first read that way, and
+# deletes the stamp when it stops reading that way (a red check, a moved head, a
+# conflict, the row leaving the stage), so the next green is a new transition
+# with a new stamp. The core heartbeat (DIVE-10982, cmd_heartbeat.sh
+# _hb_merge_ready_sql) wakes the merge owner early for a stamp newer than its
+# last wake and picks that row first. A core older than that reads nothing.
+#
+# _merge_tick_seat_ready <decision> <mergeable> <state> <head> <graded>
+#   <pr_state> <gate_pending 0|1> <red> <pending 0|1> — PURE. rc 0 when the only
+# thing between the row and its merge is a seat: the tick declined for a reason
+# a seat's judgement settles, and every forge fact reads mergeable at the graded
+# sha. Anything else, unknowns included, is rc 1 (no stamp, no wake): waking a
+# seat onto a pull request that cannot merge yet is the wasted session the
+# cadence exists to prevent.
+readonly _MERGE_TICK_SEAT_REASONS_RX='^skip:(user-facing-surface-unseen|codeowners-path|schema-path|title-not-conventional|repo-not-on-allowlist)$|^merge-refused$'
+_merge_tick_seat_ready() {
+  local d="${1:-}" mergeable="${2^^}" state="${3^^}" head="${4,,}" graded="${5,,}"
+  local prstate="${6^^}" gate="${7:-1}" red="${8:-}" pending="${9:-1}"
+  [[ "$d" =~ $_MERGE_TICK_SEAT_REASONS_RX ]] || return 1
+  [[ "$prstate" == "OPEN" && "$gate" == "0" && -z "$red" && "$pending" == "0" ]] || return 1
+  [[ -n "$head" && -n "$graded" ]] || return 1
+  [[ "$head" == "$graded"* || "$graded" == "$head"* ]] || return 1
+  [[ "$mergeable" == "MERGEABLE" ]] || return 1
+  [[ "$state" == "CLEAN" || "$state" == "HAS_HOOKS" ]] || return 1
+  return 0
+}
+
+# _merge_tick_ready_mark <id> <ident> <1|0> <why> — stamp on the transition into
+# ready (INSERT OR IGNORE: the epoch is the FIRST green read, never refreshed, so
+# the heartbeat's newer-than-the-last-wake test gives one early wake per green),
+# delete on the way out. rc 0 only when a NEW stamp was written.
+_merge_tick_ready_mark() {
+  local id="$1" ident="$2" on="$3" why="${4:-}" key n owner
+  key="merge_ready_${id}"
+  if [[ "$on" != "1" ]]; then
+    db "DELETE FROM task_prefs WHERE key=$(sqlq "$key");" 2>/dev/null || true
+    return 1
+  fi
+  n=$(db "INSERT OR IGNORE INTO task_prefs (key,value) VALUES ($(sqlq "$key"), $(sqlq "$(date +%s)"));
+          SELECT changes();" 2>/dev/null || printf 0)
+  [[ "$n" == "1" ]] || return 1
+  owner=$(db "SELECT $(_tasks_merge_owner_sql) FROM tasks WHERE id=${id};" 2>/dev/null || printf '?')
+  _merge_tick_log "[merge-tick] ${ident} — required checks GREEN and the pull request CLEAN at the graded sha; left to the merge seat ${owner:-?} (${why#skip:}), which the heartbeat wakes next (DIVE-10982)"
+  return 0
+}
+
 # _merge_tick_sweep [--dry-run] — one pass over the graded->merge stage. Called by
 # the heartbeat as root; `5dive task merge-tick` runs the same pass by hand.
 # --dry-run reads and decides and writes NOTHING (no merge, no reject, no note).
@@ -4572,9 +4642,15 @@ _merge_tick_sweep() {
     printf 'merge-tick: a live pass merges with the machine account and runs as root (the heartbeat). Use --dry-run to see what it would do.\n' >&2
     return 1
   fi
-  local row id ident dref result maker vfier gby need ans comp rec d
+  local row id ident dref result maker vfier gby need ans comp rec d ready
   local mergeable state head url prstate title red pending files repo graded seen fb disp
   local n_rows=0 n_merged=0 n_rejected=0 n_skipped=0
+  # DIVE-10982: a stamp outlives nothing. A row that left graded->merge (merged,
+  # re-delivered, rejected) loses its stamp here, so if it comes back its next
+  # green is a new transition and is stamped again.
+  (( dry )) || db "DELETE FROM task_prefs WHERE substr(key, 1, 12) = 'merge_ready_'
+                     AND CAST(substr(key, 13) AS INTEGER) NOT IN
+                         (SELECT id FROM tasks WHERE (${_TASKS_TFV_SQL}));" 2>/dev/null || true
   while IFS= read -r row; do
     [[ -n "$row" ]] || continue
     IFS=$'\x1f' read -r id ident dref maker vfier gby need ans <<<"$row"
@@ -4584,7 +4660,7 @@ _merge_tick_sweep() {
     graded=$(_gate_graded_sha "$result")
     # A row binding companions merges in an order only a seat knows (DIVE-7080:
     # CLI, then a release, then the marketplace) — the merge seat keeps it.
-    comp=""
+    comp=""; ready=""
     declare -F _task_companion_refs >/dev/null 2>&1 && comp=$(_task_companion_refs "$id" 2>/dev/null || printf '')
     if [[ -n "$comp" ]]; then
       d="skip:binds-companion-prs"
@@ -4604,7 +4680,14 @@ _merge_tick_sweep() {
       # The bounce needs a maker to bounce to. A row with none stays with the
       # merge seat, which can route it by hand.
       [[ "$d" == reject:* && -z "$maker" ]] && d="skip:${d#reject:}-but-no-maker"
+      # DIVE-10982: read here, where this row's forge facts are in hand. An
+      # unreadable row leaves ready empty and its stamp untouched: an unread
+      # check is neither green nor red.
+      ready=0
+      _merge_tick_seat_ready "$d" "$mergeable" "$state" "$head" "$graded" "$prstate" \
+        "$([[ -n "$need" && -z "$ans" ]] && printf 1 || printf 0)" "$red" "$pending" && ready=1
     fi
+    [[ -n "$comp" ]] && ready=0
     if (( dry )); then
       printf '%s\t%s\t%s\n' "$ident" "$d" "$dref"
       continue
@@ -4621,42 +4704,46 @@ _merge_tick_sweep() {
               local moved="" asgn
               asgn=$(db "SELECT COALESCE(assignee,'') FROM tasks WHERE id=${id};" 2>/dev/null || printf '')
               moved=$(_task_merge_landed_handoff "$id" "$ident" "$asgn" "$vfier" 2>/dev/null || printf '')
-              _hb_log "[merge-tick] ${ident} — MERGED ${dref} at the graded sha ${graded:0:12} with no seat turn; landing recorded. NOT closed — the close stays a seat's (DIVE-4520).${moved}" 2>/dev/null || true
+              _merge_tick_log "[merge-tick] ${ident} — MERGED ${dref} at the graded sha ${graded:0:12} with no seat turn; landing recorded. NOT closed — the close stays a seat's (DIVE-4520).${moved}"
             fi
           else
             # Enqueued: the queue lands it or ejects it, and the forge poll
             # records the landing when it happens.
-            _hb_log "[merge-tick] ${ident} — ENQUEUED ${dref} at the graded sha ${graded:0:12}; the forge poll records the landing" 2>/dev/null || true
+            _merge_tick_log "[merge-tick] ${ident} — ENQUEUED ${dref} at the graded sha ${graded:0:12}; the forge poll records the landing"
           fi
           _task_store_audit_log "task.merge-tick" ok 0 -- "task=${ident}" "ref=${dref}" "sha=${graded}" "disposition=${disp}" "actor=${_MERGE_TICK_ACTOR}" 2>/dev/null || true
         else
           n_skipped=$((n_skipped+1))
+          # Read as mergeable and refused (the machine account cannot press
+          # it): the seat is the merge now, and it is green.
+          _merge_tick_ready_mark "$id" "$ident" 1 "merge-refused" || true
           _merge_tick_note "$id" "merge-refused" \
-            && _hb_log "[merge-tick] ${ident} — read as mergeable but the merge was REFUSED; left to the merge seat. $(tail -n 2 <<<"${_MERGE_TICK_LAST_OUT:-}" | tr '\n' ' ')" 2>/dev/null || true
+            && _merge_tick_log "[merge-tick] ${ident} — read as mergeable but the merge was REFUSED; left to the merge seat. $(tail -n 2 <<<"${_MERGE_TICK_LAST_OUT:-}" | tr '\n' ' ')"
         fi ;;
       reject:*)
         fb=$(_merge_tick_feedback "$d" "$dref" "$head" "main")
         if _merge_tick_reject "$ident" "$d" "$fb"; then
           n_rejected=$((n_rejected+1))
           _task_store_audit_log "task.merge-tick" ok 0 -- "task=${ident}" "ref=${dref}" "disposition=${d}" "actor=${_MERGE_TICK_ACTOR}" 2>/dev/null || true
-          _hb_log "[merge-tick] ${ident} — ${d#reject:} at the graded head; REJECTED to the maker ${maker}" 2>/dev/null || true
+          _merge_tick_log "[merge-tick] ${ident} — ${d#reject:} at the graded head; REJECTED to the maker ${maker}"
         else
           n_skipped=$((n_skipped+1))
           _merge_tick_note "$id" "${d}-reject-refused" \
-            && _hb_log "[merge-tick] ${ident} — ${d#reject:}, but the reject was refused; left to the merge seat" 2>/dev/null || true
+            && _merge_tick_log "[merge-tick] ${ident} — ${d#reject:}, but the reject was refused; left to the merge seat"
         fi ;;
       merged) : ;;
       *)
         n_skipped=$((n_skipped+1))
+        [[ -n "$ready" ]] && { _merge_tick_ready_mark "$id" "$ident" "$ready" "$d" || true; }
         _merge_tick_note "$id" "$d" \
-          && _hb_log "[merge-tick] ${ident} — left to the merge seat: ${d#skip:}" 2>/dev/null || true ;;
+          && _merge_tick_log "[merge-tick] ${ident} — left to the merge seat: ${d#skip:}" ;;
     esac
   done < <(db "SELECT id||x'1f'||COALESCE(ident,'DIVE-'||id)||x'1f'||COALESCE(delivery_ref,'')||x'1f'||
                       COALESCE(maker_agent,'')||x'1f'||COALESCE(verifier,'')||x'1f'||COALESCE(graded_by,'')||x'1f'||
                       COALESCE(need_type,'')||x'1f'||COALESCE(need_answered_at,'')
                  FROM tasks WHERE (${_TASKS_TFV_SQL});" 2>/dev/null)
   (( dry )) || (( n_merged + n_rejected == 0 )) \
-    || _hb_log "[merge-tick] pass done — ${n_rows} graded row(s) read, ${n_merged} merged, ${n_rejected} rejected to the maker, ${n_skipped} left to the merge seat" 2>/dev/null || true
+    || _merge_tick_log "[merge-tick] pass done — ${n_rows} graded row(s) read, ${n_merged} merged, ${n_rejected} rejected to the maker, ${n_skipped} left to the merge seat"
   return 0
 }
 
