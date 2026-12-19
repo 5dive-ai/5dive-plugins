@@ -34,24 +34,35 @@
 #                   or a new folder under /tmp when that is not writable
 #   --lang          the speech's language, passed to 5dive-transcribe
 #   --no-speech     keep the audio file, do not transcribe it
+#   --review        for checking a cut, not summing it up: a frame at least
+#                   every second (or --every) AND at each scene change, across
+#                   the whole video, plus a verdict form to fill in (DIVE-11016)
+#   --checklist=<f> the owner's standing notes for this project, one per line:
+#                   printed under the timeline, each to be checked with a time
+#
+# The header always carries a Coverage line: what was heard in full, how the
+# pictures were sampled and what that can miss. A review quotes it (DIVE-11016:
+# a cut passed review with a table on screen at 0:18 of 0:25 that no frame hit).
 #
 # stdout: timeline.md (the folder and every frame path are absolute).
 # Exit: 0 digest made · 2 bad call · 1 not a video ffmpeg can read.
 set -uo pipefail
 
-USAGE="usage: 5dive-video-digest <video> [--every=<seconds>|--scenes] [--max-frames=<n>] [--out=<dir>] [--lang=<code>] [--no-speech]"
+USAGE="usage: 5dive-video-digest <video> [--every=<seconds>|--scenes|--review] [--max-frames=<n>] [--out=<dir>] [--lang=<code>] [--no-speech] [--checklist=<file>]"
 TRANSCRIBE="${VOICE_TRANSCRIBE_BIN:-5dive-transcribe}"
 CHUNK="${VIDEO_DIGEST_CHUNK:-30}"
 SCENE_THRESHOLD="${VIDEO_DIGEST_SCENE:-0.3}"
 GAP="${VIDEO_DIGEST_GAP:-1.5}"          # a pause this long starts a new piece
 SILENCE_DB="${VIDEO_DIGEST_SILENCE_DB:--35}"
 
-EVERY="" SCENES=0 MAX_FRAMES=60 OUT="" LANG_ARG="" SPEECH=1 SRC=""
+EVERY="" SCENES=0 MAX_FRAMES=60 OUT="" LANG_ARG="" SPEECH=1 SRC="" REVIEW=0 CHECKLIST="" MAX_GIVEN=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --every=*)      EVERY="${1#*=}" ;;
     --scenes)       SCENES=1 ;;
-    --max-frames=*) MAX_FRAMES="${1#*=}" ;;
+    --max-frames=*) MAX_FRAMES="${1#*=}"; MAX_GIVEN=1 ;;
+    --review)       REVIEW=1 ;;
+    --checklist=*)  CHECKLIST="${1#*=}" ;;
     --out=*)        OUT="${1#*=}" ;;
     --lang=*)       LANG_ARG="${1#*=}" ;;
     --no-speech)    SPEECH=0 ;;
@@ -63,7 +74,7 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-die()  { echo "5dive video: $*" >&2; exit "${2:-1}"; }
+die()  { echo "5dive video: $1" >&2; exit "${2:-1}"; }
 [[ -n "$SRC" && -f "$SRC" ]] || { echo "$USAGE" >&2; exit 2; }
 EVERY_GIVEN=0
 if [[ -n "$EVERY" ]]; then
@@ -74,6 +85,11 @@ fi
 [[ "$MAX_FRAMES" =~ ^[1-9][0-9]*$ ]] || die "--max-frames takes a whole number above 0" 2
 [[ -z "$LANG_ARG" || "$LANG_ARG" =~ ^(auto|[a-z]{2,3})$ ]] || die "--lang takes a code such as ru or en, or auto" 2
 (( SCENES )) && [[ -n "$EVERY" ]] && die "use --every or --scenes, not both" 2
+(( SCENES && REVIEW )) && die "--review already takes a frame at each scene change; drop --scenes" 2
+if [[ -n "$CHECKLIST" ]]; then
+  [[ -f "$CHECKLIST" && -r "$CHECKLIST" ]] || die "cannot read the checklist $CHECKLIST" 2
+  CHECKLIST="$(realpath -- "$CHECKLIST")"
+fi
 for c in ffmpeg ffprobe jq awk; do
   command -v "$c" >/dev/null 2>&1 \
     || die "$c is missing on this box. ffmpeg comes with voice setup: sudo 5dive voice setup" 1
@@ -118,7 +134,16 @@ if [[ -n "$VSTREAM" ]]; then
   FDIR="$OUT/.frames"; rm -rf -- "$FDIR"; mkdir -p -- "$FDIR"
   scale="scale='min(1280,iw)':-2"
   stamp="drawtext=text='%{pts\\:hms}':x=8:y=8:fontsize=h/20:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=6"
-  if (( SCENES )); then
+  if (( REVIEW )); then
+    # A frame at least every EVERY s AND at each scene change, so a shot that
+    # comes and goes between two ticks (a table cut in for a second) still gets
+    # one. Never thinned for length: a review covers the whole video, so the
+    # cap grows to fit it unless --max-frames was given.
+    [[ -n "$EVERY" ]] || EVERY=1
+    FRAME_MODE="every ${EVERY}s and at each scene change"
+    (( MAX_GIVEN )) || MAX_FRAMES=$(awk -v d="$DURATION" -v e="$EVERY" 'BEGIN{ n = int(d/e) + 1; n = n*2 + 10; if (n > 1200) n = 1200; print n }')
+    vf_core="select='isnan(prev_selected_t)+gte(t-prev_selected_t\\,${EVERY})+gt(scene\\,${SCENE_THRESHOLD})',showinfo"
+  elif (( SCENES )); then
     FRAME_MODE="at each scene change"
     vf_core="select='eq(n\\,0)+gt(scene\\,${SCENE_THRESHOLD})',showinfo"
   else
@@ -157,7 +182,9 @@ if [[ -n "$VSTREAM" ]]; then
   FRAME_COUNT=$i
   rm -rf -- "$FDIR"
   (( FRAME_COUNT )) || NOTES+=("ffmpeg found a video track but could not take any frame from it.")
-  (( FRAME_COUNT == MAX_FRAMES )) && (( SCENES || EVERY_GIVEN )) \
+  FRAMES_CUT=0
+  (( FRAME_COUNT == MAX_FRAMES )) && (( SCENES || EVERY_GIVEN || REVIEW )) && FRAMES_CUT=1
+  (( FRAMES_CUT )) \
     && NOTES+=("Stopped at ${MAX_FRAMES} frames, so the end of the video may have none. Run again with --max-frames=<more> if you need them.")
 fi
 
@@ -282,6 +309,22 @@ vdesc="no video track"
 adesc="no audio track"
 [[ -n "$ASTREAM" ]] && adesc="yes ($(jq -r '"\(.codec_name), \(.channels // "?") ch"' <<<"$ASTREAM"))"
 
+# The Coverage line: what this digest can and cannot vouch for. A review that
+# leaves it out reads as a full watch, and it is not one.
+if [[ -z "$ASTREAM" ]]; then cov_sound="no sound: the file has no audio track"
+elif (( SPEECH_COUNT )) || [[ "$SPEECH_LINE" == "no speech heard"* ]]; then cov_sound="sound heard in full"
+else
+  why="${SPEECH_LINE#not transcribed}"; why="${why#: }"; why="${why# }"
+  cov_sound="sound NOT heard: ${why}"
+fi
+if [[ -z "$VSTREAM" ]]; then cov_pics="no pictures: the file has no video track"
+elif (( FRAME_COUNT == 0 )); then cov_pics="pictures NOT seen (no frame could be taken)"
+elif (( SCENES )); then cov_pics="pictures only at scene changes (${FRAME_COUNT} frames): a change inside one shot can be missed"
+elif (( REVIEW )); then cov_pics="pictures every ${EVERY}s and at each scene change (${FRAME_COUNT} frames)"
+else cov_pics="pictures sampled every ${EVERY}s (${FRAME_COUNT} frames): anything on screen for less than ${EVERY}s can be missed"; fi
+(( ${FRAMES_CUT:-0} )) && cov_pics="${cov_pics}; stopped at ${MAX_FRAMES} frames, so the end has none"
+COVERAGE="${cov_sound}; ${cov_pics}. A digest, not a continuous watch with sound."
+
 {
   printf '# Video digest: %s\n\n' "$NAME"
   printf -- '- File: %s\n' "$SRC"
@@ -291,12 +334,33 @@ adesc="no audio track"
   [[ -n "$VSTREAM" ]] && printf -- '- Frames: %d, %s, in %s\n' "$FRAME_COUNT" "$FRAME_MODE" "$OUT"
   [[ -n "$AUDIO_FILE" ]] && printf -- '- Original audio: %s (for a model that takes sound)\n' "$AUDIO_FILE"
   [[ -n "$ASTREAM" ]] && printf -- '- Speech: %s\n' "$SPEECH_LINE"
+  printf -- '- Coverage: %s\n' "$COVERAGE"
   for n in "${NOTES[@]}"; do printf -- '- Note: %s\n' "$n"; done
   printf '\n## Timeline\n\n'
   if [[ -s "$EVENTS" ]]; then
     sort -t$'\t' -k1,1g -k2,2n "$EVENTS" | cut -f3-
   else
     printf '(nothing to show: no frames and no speech)\n'
+  fi
+  if [[ -n "$CHECKLIST" ]]; then
+    printf '\n## The owner'"'"'s checklist (%s)\n\n' "$CHECKLIST"
+    printf 'Check this cut against every line. Write pass or fail and the time you checked it at.\n\n'
+    n=0
+    while IFS= read -r item || [[ -n "$item" ]]; do
+      item="${item#"${item%%[![:space:]]*}"}"; item="${item%"${item##*[![:space:]]}"}"
+      [[ -z "$item" || "$item" == \#* ]] && continue
+      item="${item#- \[ \] }"; item="${item#- \[x\] }"; item="${item#- }"; item="${item#\* }"
+      n=$((n+1)); printf -- '- [ ] %s: pass/fail, at mm:ss\n' "$item"
+    done < "$CHECKLIST"
+    (( n )) || printf '(the file has no notes yet)\n'
+  fi
+  if (( REVIEW )) || [[ -n "$CHECKLIST" ]]; then
+    printf '\n## Your verdict (fill in and send)\n\n'
+    printf -- '- Coverage: %s\n' "$COVERAGE"
+    printf -- '- Frames I looked at: <how many> of %d\n' "$FRAME_COUNT"
+    [[ -n "$CHECKLIST" ]] && printf -- '- Checklist: each line above, pass or fail, at mm:ss\n'
+    printf -- '- Problems: each one at mm:ss, and what is wrong\n'
+    printf -- '- Verdict: ready, or needs a fix\n'
   fi
 } > "$OUT/timeline.md"
 rm -f -- "$EVENTS"
