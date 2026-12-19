@@ -118,7 +118,7 @@ function failText(prefix: string, err: unknown): string {
 }
 
 /** Every callback prefix this module owns. Anything else is not ours. */
-const OWNED_RE = /^(acc|kn|gu|gk|gon|bconn|bdone|bap|bdn|veto|cvote|gans|gresend|twake):|^gclearall$/
+const OWNED_RE = /^(acc|kn|gu|gk|gon|gfx|bconn|bdone|bap|bdn|veto|cvote|gans|gresend|twake):|^gclearall$/
 
 export function isOwnerTap(data: string): boolean {
   return OWNED_RE.test(data)

@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Added — telegram 0.5.166, telegram-codex 0.5.77: the owner's "Apply the fix" tap for a fix Root offered (DIVE-11019)
+
+- `5dive guard fix <step> <target> --why=…` (CLI, same DIVE) sends the owner one card: what Root found, the fix, and an Apply button `gfx:<rid>:<nonce32>`. The tap lands in `guardtap.ts` beside `gu:`/`gk:`/`gon:` and runs `5dive guard fix --request=<rid> --proof=<nonce> --by=telegram:<uid> --json`, owners only, no sudo. The card is edited to "✅ Fixed: <target> is blocked until you tap Undo."; a refusal shows the CLI's one line.
+- telegram-codex: `gfx:` joins `OWNED_RE` (owner-taps.ts) and `SYSTEM_TAP_RE` (taps.ts), so the nonce never reaches the session. `guardtap.ts` stays byte-identical in both plugins.
+- `test/dive11019-guard-fix-tap.test.ts`: shape, argv, outcome text, the owner and guest relay, and the codex routers.
+
 ### Fixed — telegram 0.5.165, telegram-grok 0.5.50, telegram-agy 0.5.50, telegram-codex 0.5.76, telegram-pi 0.1.20, telegram-opencode 0.5.22: every skipped inbound is logged with its reason, and a stray "yes abcde" is chat (DIVE-11011)
 
 - Box report 4040: an owner message to a teammate bot was consumed and reached neither the session, the msglog nor the plugin log. Every return before the relay point was silent (only an unknown group logged). `gate()` now names a reason on every drop (`{ action: 'drop', reason }`; in the bridges `{ allowed: false, reason }`), and the caller writes one line `telegram channel: dropped <chat> from <sender>: <reason>` plus a msglog row marked `dropped` so `recent_messages` shows it. Rate-limited per chat + sender + reason (10 min). The msglog row carries the reason only, never the message text. A group message that does not call the bot is normal and stays unlogged.
