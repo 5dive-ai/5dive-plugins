@@ -2793,9 +2793,18 @@ _lock_owner() {
 # killed is the one case where we KNOW the holder is dead, so say it in the
 # profile rather than leave the next reader to work it out. /proc, not kill -0:
 # a live process of another uid answers kill -0 with EPERM, which reads as dead.
+# _pid_alive <pid> — is that process there, whoever owns it? /proc first; on a
+# box that mounts /proc hidepid (DIVE-11063) another uid's process has no /proc
+# entry, but kill -0 still tells "not yours" (EPERM) from "gone" (ESRCH).
+_pid_alive() {
+  [[ "$1" =~ ^[1-9][0-9]*$ ]] || return 1
+  [[ -d "/proc/$1" ]] && return 0
+  kill -0 "$1" 2>/dev/null && return 0
+  [[ "$(LC_ALL=C kill -0 "$1" 2>&1)" == *"not permitted"* ]]
+}
 _lock_clear_dead() {
   local pid; pid=$(_lock_owner "$1") || return 0
-  [[ -d "/proc/$pid" ]] && return 0
+  _pid_alive "$pid" && return 0
   rm -f -- "$1/SingletonLock" "$1/SingletonSocket" "$1/SingletonCookie"
 }
 
@@ -2899,7 +2908,7 @@ _inuse_note() {  # <profile-dir> <chrome's words> [<status>] -> a sentence to ap
 _reap_stale_probe() {
   local dir="${1%/}" pid age
   pid=$(_lock_owner "$dir") || return 1
-  [[ -d "/proc/$pid" ]] || { _lock_clear_dead "$dir"; return 0; }
+  _pid_alive "$pid" || { _lock_clear_dead "$dir"; return 0; }
   pid=$(_lock_oneshot "$dir") || return 1
   local stale="${FIVEDIVE_BROWSER_PROBE_STALE_S:-600}"
   [[ "$stale" =~ ^[0-9]{1,7}$ ]] || stale=600
@@ -4375,7 +4384,7 @@ _lease_live() {  # _lease_live <profile-dir>
 _holder_live() {  # _holder_live <pid>
   local p="$1"
   [[ "$p" =~ ^[1-9][0-9]*$ ]] || return 1
-  kill -0 "$p" 2>/dev/null || [[ -d "/proc/$p" ]] || return 1
+  _pid_alive "$p" || return 1
   local st; st=$(sed -n 's/.*) \([A-Za-z]\).*/\1/p' "/proc/$p/stat" 2>/dev/null)
   [[ "$st" != Z ]]
 }

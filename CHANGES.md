@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed — browser 1.118.2 mirror: a seat never reads another seat's live browser as dead (DIVE-11063)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser main 5922272 (1.118.2, #232). Lock and lease liveness ask `/proc` first, then `kill -0`, and count "not permitted" as alive, so a seat that cannot see other users' processes no longer clears a live Chrome's lock or reaps another seat's lease.
+
 ### Fixed — telegram 0.5.167, telegram-codex 0.5.78, telegram-grok 0.5.51, telegram-agy 0.5.51: the person a gate is sent to can answer it with its button (DIVE-11054)
 
 - Report 4064: a gate routed to a named person (`task need --owner=<human>`) reached them through the filing seat's bot, where they are a guest (allowFrom, not owners). Their Approve tap got "Only the owner can do that.": DIVE-10812's router guard refused every non-owner on `tna:`/`gans:` before the handler read the row.
