@@ -253,7 +253,8 @@ describe('DIVE-9659: server.ts and dispatcher.ts wiring', () => {
     expect(ingest.indexOf('if (await liteIngest(ctx, text,')).toBeLessThan(ingest.indexOf('handleSlashCommand(ctx, text)'))
     expect(ingest).toContain('} else if (await handleSlashCommand(ctx, text)) return')
     // DIVE-10819: the owner check sits between the lite flag and the gate reply.
-    expect(ingest).toContain('if (!LITE && !attachment && ctx.chat?.type === \'private\' && ownerMayAct(loadAccess(), ctx.from ? String(ctx.from.id) : undefined) && await tryGateReply({')
+    // DIVE-11054: who may answer is asked inside tryGateReply (mayAnswerGate on the row).
+    expect(ingest).toContain('if (!LITE && !attachment && ctx.chat?.type === \'private\' && await tryGateReply({')
     expect(ingest).toContain('LITE_ASK_OWNER[liteLang(ctx.from?.language_code)]')
     expect(server).toContain("if (LITE) armNeedsBanner({ ...process.env, TELEGRAM_NEEDS_BANNER: '0' },")
     expect(server).toMatch(/bot\.hears\(\/\^\\\/task_\(\\d\+\)\\b\/, async \(ctx, next\) => \{\n[^\n]*\n  if \(LITE\) return next\(\)/)

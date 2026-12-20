@@ -80,7 +80,7 @@ import {
 // DIVE-9659: the Telegram lite profile (the partner-client bot). lite.ts and
 // local-only.ts are byte copies of the Claude plugin's; lite-door.ts is Codex's.
 import { resolveProfile, liteLang, liteRoute, liteMenu, liteAccountUrl, readAllowance, writeLiteLang, readLiteLang, recordOpsDetail, startGreeting, LITE_STRINGS, type Lang, type LiteCommand } from './lite.ts'
-import { ownerOnlyRefusal, ownerOnlyTapRefusal, ownerMayAct, FULL_OWNER_ONLY_COMMANDS, OWNER_ONLY_TEXT } from './ownercmd.ts'
+import { ownerOnlyRefusal, ownerOnlyTapRefusal, ownerMayAct, gateAnswerRefusal, FULL_OWNER_ONLY_COMMANDS, OWNER_ONLY_TEXT } from './ownercmd.ts'
 import { runLiteCommand, liteOutbound, liteSessionFromHealth, codexAllowanceEnv, makeLiteGreetClaims, typedRecs, BULK_RECS_RE, APPROVE_ONE_RE, LITE_ASK_OWNER, LITE_MCP_INSTRUCTIONS } from './lite-door.ts'
 
 const PLUGIN_VERSION = (() => {
@@ -1663,6 +1663,14 @@ function exec5dive(args: string[], timeout: number, cb: (err: any, stdout: strin
 // Run `5dive <args> --json` (unprivileged first, sudo only as a fallback — see
 // exec5dive above) and return the parsed {ok,data,error}
 // envelope. Rejects on spawn/exec failure so callers can show a clean error.
+// DIVE-11054: the box's people (`human ls --json`), for ownercmd.ts
+// gateAnswerRefusal. Throws when the CLI gives no list: the check fails closed.
+async function listGateHumans(): Promise<unknown> {
+  const j = await run5dive(['human', 'ls', '--json'], 5000)
+  if (!j?.ok) throw new Error('human ls gave no list')
+  return j.data?.humans
+}
+
 function run5dive(args: string[], timeout = 8000): Promise<{ ok: boolean; data?: any; error?: { message?: string } }> {
   return new Promise((resolve, reject) => {
     exec5dive(args, timeout,
@@ -2748,8 +2756,9 @@ async function ingest(
   // Ordinary chat that merely names a ticket falls through to the agent.
   // DIVE-9659: a lite client has no gates to answer.
   // DIVE-10819: answering the owner's gates is the owner's; a guest's
-  // «DIVE-N yes» goes to the agent like any message.
-  if (!LITE && !attachment && ctx.chat?.type === 'private' && ownerMayAct(loadAccess(), ctx.from ? String(ctx.from.id) : undefined) && await tryGateReply({
+  // «DIVE-N yes» goes to the agent like any message. DIVE-11054: so is the
+  // person the gate was sent to — tryGateReply asks mayAnswerGate on the row.
+  if (!LITE && !attachment && ctx.chat?.type === 'private' && await tryGateReply({
     text,
     chatId: String(ctx.chat.id),
     chatType: ctx.chat.type,
@@ -3997,6 +4006,12 @@ bot.on('callback_query:data', async ctx => {
     try {
       const show = await run5dive(['task', 'show', taskId, '--json'], 5000)
       const task = show.ok ? show.data?.task : undefined
+      // DIVE-11054: an owner, or the person this gate was sent to (ownercmd.ts).
+      const gateRefusal = await gateAnswerRefusal(loadAccess(), senderId, task, listGateHumans, liteLang(ctx.from?.language_code))
+      if (gateRefusal) {
+        await ctx.answerCallbackQuery({ text: gateRefusal }).catch(() => {})
+        return
+      }
       // Branch logic lives in resolveTnaAnswer (DIVE-369, byte-identical across
       // base+forks, pinned headless by test/tna-harness.test.ts). Thin I/O adapter.
       // DIVE-2846: the ident is what a human can look up; the callback carries

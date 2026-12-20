@@ -93,7 +93,7 @@ import { parseConnectTap, connectStdin, parseConnectLink, parseConnectVerdict, r
 import { relayOwnerAskTap } from './owner-ask.ts'
 import { relayKnockTap } from './knocktap.ts'
 import { relayGuardTap } from './guardtap.ts'
-import { ownerOnlyRefusal, ownerOnlyTapRefusal, questionTapRefusal, ownerMayAct, FULL_OWNER_ONLY_COMMANDS } from './ownercmd.ts'
+import { ownerOnlyRefusal, ownerOnlyTapRefusal, questionTapRefusal, ownerMayAct, mayAnswerGate, gateAnswerRefusal, FULL_OWNER_ONLY_COMMANDS } from './ownercmd.ts'
 import { parseAccessTap, resolveTarget, planTap, applyAdd, applyRemove, ownerIds, isOwner, guestIds, personLabel, agentNote, readStore, writeStore, pruneStore, findOpen, openCount, newRequestId, newPickId, ACCESS_STRINGS, REQUEST_TTL_MS, MAX_OPEN_REQUESTS, MAX_GUEST_BUTTONS, type AccessTap, type AccessRequest, type Person } from './accessreq.ts'
 import { tapContent, tapMeta, tapLogEntry } from './buttontap.ts'
 import { allowReaction, findReactedMessage, parseReaction, reactionContent, reactionMeta } from './reaction.ts'
@@ -6384,6 +6384,12 @@ bot.on('callback_query:data', async ctx => {
     try {
       const show = await read5diveJson(['--json', 'task', 'show', taskId])
       const task = show?.data?.task
+      // DIVE-11054: an owner, or the person this gate was sent to (ownercmd.ts).
+      const gateRefusal = await gateAnswerRefusal(access, senderId, task, listGateHumans, liteLang(ctx.from.language_code))
+      if (gateRefusal) {
+        await ctx.answerCallbackQuery({ text: gateRefusal }).catch(() => {})
+        return
+      }
       // All branch logic (no-gate / already-answered / invalid-token / resolve the
       // answer incl. the secret no-value path) lives in resolveTnaAnswer (DIVE-369),
       // exercised headless by test/tna-harness.test.ts. This handler is the thin
@@ -6663,6 +6669,12 @@ bot.on('callback_query:data', async ctx => {
     const taskId = gansM[1]!
     try {
       const show = await read5diveJson(['--json', 'task', 'show', taskId])
+      // DIVE-11054: an owner, or the person this gate was sent to (ownercmd.ts).
+      const gateRefusal = await gateAnswerRefusal(access, senderId, show?.data?.task, listGateHumans, liteLang(ctx.from.language_code))
+      if (gateRefusal) {
+        await ctx.answerCallbackQuery({ text: gateRefusal }).catch(() => {})
+        return
+      }
       const r = resolveCardTap(show?.data?.task, gansM[2]!, gansM[3]!)
       if (r.kind === 'stale') {
         await ctx.answerCallbackQuery({ text: r.toast }).catch(() => {})
@@ -7329,6 +7341,15 @@ bot.hears([BULK_RECS_RE, APPROVE_ONE_RE], async ctx => {
   if (reply) await ctx.reply(reply)
 })
 
+// DIVE-11054: the box's people (`human ls --json`), for mayAnswerGate: a gate
+// sent to a named person is theirs to answer as well as the owner's. Throws when
+// the CLI gives no list, so the check fails closed.
+async function listGateHumans(): Promise<unknown> {
+  const j = await read5diveJson(['human', 'ls', '--json'])
+  if (!j?.ok) throw new Error('human ls gave no list')
+  return j.data?.humans
+}
+
 // DIVE-1489: actionable /inbox. The read-only card list (buildInboxList) can't
 // mint per-gate tap buttons for tier-2 gates — the DIVE-916 human nonce isn't
 // derivable in-plugin, and an agent-readable nonce would be agent-forgeable
@@ -7808,7 +7829,14 @@ async function handleInbound(
   // down. One read, two consumers.
   const repliedMsg = ctx.message?.reply_to_message
   // DIVE-5121: a lite client is never sent a gate, so nothing it writes is a gate answer.
-  const alertIdent = LITE ? null : gateAlertIdent(repliedMsg?.from?.username, repliedMsg?.text ?? repliedMsg?.caption, botUsername, isOwner(access, String(from.id)))
+  // DIVE-11054: the reply answers the gate from an owner, or from the person
+  // the gate was sent to (they may be a guest of this bot); for anyone else it
+  // is ordinary chat. Only a non-owner's reply to an alert costs a row read.
+  let alertIdent = LITE ? null : gateAlertIdent(repliedMsg?.from?.username, repliedMsg?.text ?? repliedMsg?.caption, botUsername, true)
+  if (alertIdent && !isOwner(access, String(from.id))) {
+    const alertTask = (await read5diveJson(['--json', 'task', 'show', alertIdent]).catch(() => null))?.data?.task
+    if (!(await mayAnswerGate(access, String(from.id), alertTask, listGateHumans))) alertIdent = null
+  }
 
   // DMs only. `_gate_channel_proof_ok` takes `^[0-9]+$` and a group id is
   // negative, so no group message can ever produce a citation that attests —
@@ -7825,7 +7853,11 @@ async function handleInbound(
     try {
       const show = await sudo5dive(['5dive', '--json', 'task', 'show', gateReply.ident], { timeout: 5000 }, 'plain')
       const gate = JSON.parse(show.stdout).data?.task
-      const res = resolveGateReply(gateReply, gate, chat_id, msgId, text, gateReplyCtx)
+      // DIVE-11054: the same rule as the gate's buttons — an owner, or the
+      // person the gate was sent to. Anyone else's line is ordinary chat.
+      const res = (await mayAnswerGate(access, String(from.id), gate, listGateHumans))
+        ? resolveGateReply(gateReply, gate, chat_id, msgId, text, gateReplyCtx)
+        : ({ kind: 'nomatch' } as const)
       if (res.kind === 'answer') {
         handled = true
         try {

@@ -49,7 +49,9 @@
 //     la:                          /alerts switches
 //     login:                       /login's arm and cancel
 //     perm:                        answers the session's tool-permission prompt
-//     tna: gans: gclear: gclearall answer a pending gate on the box's queue
+//     tna: gans:                   answer one gate: the owner's, or the
+//                                  person the gate was sent to (below)
+//     gclear: gclearall            apply recommendations on the box's queue
 //     gresend:                     re-sends a gate's answer buttons
 //     esc: donow: tdone: tcancel: tcancelc: tkeep: twake:
 //                                  act on a row of the box's queue
@@ -70,6 +72,17 @@
 // Typed text that does what a tap does is the owner's too: "approve all" /
 // "approve DIVE-N" (handleGateClearReply) and the /inbox digest
 // (handleInboxRequest) are asked with isOwner, on the DM and the relay path.
+//
+// DIVE-11054 (report 4064): a gate the CLI routes to a named person
+// (`task need --owner=<human>`, stamped as the row's human_owner) reaches that
+// person through the filing seat's bot, where they may be a guest. Its Approve
+// button (tna:, and the /task card's gans:) and the two typed answers (a reply
+// to the alert, a bare "DIVE-N approved") are answered by an owner OR by that
+// person: their Telegram id is the human_owner's telegram_id in `human ls`.
+// The router cannot know whose gate a tap names, so ownerOnlyTapRefusal lets
+// tna:/gans: through and each handler asks gateAnswerRefusal once it has read
+// the live row, before it acts. Every other guest is still refused. The CLI's
+// tier and --channel-proof checks stay the authority on the answer itself.
 //
 // Pure, so the test can import it (server.ts long-polls on import). server.ts
 // asks ownerOnlyRefusal() before the lite handlers (OWNER_ONLY_COMMANDS),
@@ -157,8 +170,17 @@ export function ownerOnlyRefusal(
   return OWNER_ONLY_TEXT[lang] ?? OWNER_ONLY_TEXT.en
 }
 
+/** DIVE-11054: the taps that answer ONE gate. Owner-only in the table above,
+ *  but decided by their handler (gateAnswerRefusal), which reads the row. */
+export const GATE_ANSWER_TAP_PREFIXES: readonly string[] = ['tna:', 'gans:']
+
+export function isGateAnswerTap(data: string): boolean {
+  return GATE_ANSWER_TAP_PREFIXES.some(p => data.startsWith(p))
+}
+
 /** The line to answer a tap with instead of acting, or null to act. Asked once
- *  at the top of the callback router, after the allowFrom check. */
+ *  at the top of the callback router, after the allowFrom check. A gate-answer
+ *  tap (tna:, gans:) passes here: its handler asks gateAnswerRefusal. */
 export function ownerOnlyTapRefusal(
   access: Pick<AccessLike, 'allowFrom' | 'owners'>,
   senderId: string | undefined,
@@ -166,6 +188,7 @@ export function ownerOnlyTapRefusal(
   lang: Lang,
 ): string | null {
   if (ownerOnlyTap(data) === undefined) return null
+  if (isGateAnswerTap(data)) return null
   if (senderId && isOwner(access, senderId)) return null
   return OWNER_ONLY_TEXT[lang] ?? OWNER_ONLY_TEXT.en
 }
@@ -191,4 +214,55 @@ export function ownerMayAct(
   senderId: string | undefined,
 ): boolean {
   return !!senderId && isOwner(access, senderId)
+}
+
+/** DIVE-11054: the Telegram id of the person a gate was sent to: the row's
+ *  human_owner, looked up in `human ls --json`'s data.humans. undefined when
+ *  the row names nobody, the person is not listed or has no Telegram id. */
+export function gatePersonTelegramId(task: unknown, humans: unknown): string | undefined {
+  const owner = (task as { human_owner?: unknown } | null | undefined)?.human_owner
+  if (typeof owner !== 'string' || !owner || !Array.isArray(humans)) return undefined
+  const h = humans.find(x => (x as { id?: unknown } | null)?.id === owner) as { telegram_id?: unknown } | undefined
+  const tg = h?.telegram_id
+  if (tg == null) return undefined
+  const id = String(tg).replace(/^telegram:/, '')
+  return /^[0-9]+$/.test(id) ? id : undefined
+}
+
+/** DIVE-11054: may this sender answer this gate (its tap or a typed answer)?
+ *  An owner always; anyone else only when they are the person the row's gate
+ *  was sent to. `listHumans` returns `human ls --json`'s data.humans, and is
+ *  called only for a non-owner whose row names a person. Fails closed. */
+export async function mayAnswerGate(
+  access: Pick<AccessLike, 'allowFrom' | 'owners'>,
+  senderId: string | undefined,
+  task: unknown,
+  listHumans: () => Promise<unknown>,
+): Promise<boolean> {
+  if (!senderId) return false
+  if (isOwner(access, senderId)) return true
+  if (!access.allowFrom.includes(senderId)) return false
+  const owner = (task as { human_owner?: unknown } | null | undefined)?.human_owner
+  if (typeof owner !== 'string' || !owner) return false
+  let humans: unknown
+  try {
+    humans = await listHumans()
+  } catch {
+    return false
+  }
+  return gatePersonTelegramId(task, humans) === senderId
+}
+
+/** DIVE-11054: the line to answer a tna:/gans: tap with instead of answering
+ *  the gate, or null to answer it. Asked by the handler right after it reads
+ *  the live row, before anything else is done with the tap. */
+export async function gateAnswerRefusal(
+  access: Pick<AccessLike, 'allowFrom' | 'owners'>,
+  senderId: string | undefined,
+  task: unknown,
+  listHumans: () => Promise<unknown>,
+  lang: Lang,
+): Promise<string | null> {
+  if (await mayAnswerGate(access, senderId, task, listHumans)) return null
+  return OWNER_ONLY_TEXT[lang] ?? OWNER_ONLY_TEXT.en
 }
