@@ -24,6 +24,7 @@
 
 import { Bot, GrammyError, InlineKeyboard, InputFile, type Context } from 'grammy'
 import { createDropLogger, DROP_REASONS } from './droplog.ts'
+import { eventReconnectWait, eventAttemptAfter } from './eventbackoff.ts'
 import type { ReactionTypeEmoji } from 'grammy/types'
 import { TNA_RE, resolveTnaAnswer, OPT_RE, optionChoices, parseOptions, tapEvidenceArgs , yesNoChoice, describeTapError, tapLanding, tapFailureCopy, type TapLanding} from './tna'
 // DIVE-2846: aliased so the durable tap-failure record needs no surgery on
@@ -1935,10 +1936,15 @@ bot.on('callback_query:data', async ctx => {
 async function startEventRelay(): Promise<void> {
   let attempt = 0
   while (!shuttingDown) {
+    // DIVE-11048: every end of the stream waits (eventbackoff.ts). A clean EOF
+    // used to loop straight back to fetch, and the backoff reset on connect, so
+    // a server that closed /event at once spun the relay and flooded the pane.
+    let openedAt = 0
+    let why = 'ended'
     try {
       const res = await fetch(`${ocBase}/event`, { headers: ocHeaders({ accept: 'text/event-stream' }) })
       if (!res.ok || !res.body) throw new Error(`/event HTTP ${res.status}`)
-      attempt = 0
+      openedAt = Date.now()
       process.stderr.write(`telegram-opencode: subscribed to /event\n`)
       const reader = res.body.getReader()
       const dec = new TextDecoder()
@@ -1959,11 +1965,13 @@ async function startEventRelay(): Promise<void> {
         }
       }
     } catch (err) {
-      if (shuttingDown) return
-      const wait = Math.min(30_000, 1000 * 2 ** Math.min(attempt++, 5))
-      process.stderr.write(`telegram-opencode: /event stream dropped (${err instanceof Error ? err.message : err}); reconnecting in ${wait}ms\n`)
-      await new Promise(r => setTimeout(r, wait))
+      why = `dropped (${err instanceof Error ? err.message : err})`
     }
+    if (shuttingDown) return
+    attempt = eventAttemptAfter(attempt, openedAt ? Date.now() - openedAt : 0)
+    const wait = eventReconnectWait(attempt++)
+    process.stderr.write(`telegram-opencode: /event stream ${why}; reconnecting in ${wait}ms\n`)
+    await new Promise(r => setTimeout(r, wait))
   }
 }
 

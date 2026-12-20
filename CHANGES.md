@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Fixed — telegram-opencode 0.5.23: the /event stream no longer reconnects in a tight loop (DIVE-11048)
+
+- A clean end of opencode's `/event` stream looped straight back to fetch with no wait, and the backoff reset on every connect. A server that closed the stream at once spun the relay: back-to-back `subscribed to /event` lines flooded the pane past the smoke's `polling as @<bot>` check (v0.168.0 nightly, opencode-telegram arm). Every end of the stream now waits 1s, 2s, 4s … up to 30s, logs `/event stream ended; reconnecting in <n>ms`, and the backoff starts over only after a stream stayed open 30s (`eventbackoff.ts`).
+- `test/dive11048-opencode-event-backoff.test.ts`: pacing through the pure module, the wiring pinned from source, negative controls red on the pre-fix tree.
+
 ### Added — telegram 0.5.166, telegram-codex 0.5.77: the owner's "Apply the fix" tap for a fix Root offered (DIVE-11019)
 
 - `5dive guard fix <step> <target> --why=…` (CLI, same DIVE) sends the owner one card: what Root found, the fix, and an Apply button `gfx:<rid>:<nonce32>`. The tap lands in `guardtap.ts` beside `gu:`/`gk:`/`gon:` and runs `5dive guard fix --request=<rid> --proof=<nonce> --by=telegram:<uid> --json`, owners only, no sudo. The card is edited to "✅ Fixed: <target> is blocked until you tap Undo."; a refusal shows the CLI's one line.
