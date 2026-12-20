@@ -78,7 +78,16 @@ five_api_base() {
 box_identity_elevate() {
   local f="${FIVEDIVE_CONNECTORD_ENV:-/etc/5dive/connectord.env}"
   (( EUID != 0 )) || return 0
-  [[ -e "$f" && ! -r "$f" ]] || return 0
+  [[ -e "$f" ]] || return 0
+  # DIVE-11015: the call presents box-api.env's key when it holds one, and an
+  # admin seat reads that file but not connectord.env: it needs no root.
+  local k="${FIVE_BOX_API_ENV:-${f%/*}/box-api.env}"
+  if [[ -e "$k" ]]; then
+    [[ -r "$k" ]] && grep -q '^BOX_API_TOKEN=..*' "$k" 2>/dev/null && return 0
+    [[ -r "$k" && -r "$f" ]] && return 0
+  else
+    [[ -r "$f" ]] && return 0
+  fi
   local -a cmd=(/usr/local/bin/5dive "$@")   # the exact path the grant names
   (( ${JSON_MODE:-0} )) && cmd+=(--json)
   sudo -n -l "${cmd[@]}" >/dev/null 2>&1 || return 0
