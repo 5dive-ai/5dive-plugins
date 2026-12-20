@@ -42,10 +42,19 @@ import { parseVetoTap, parseCvoteTap } from './council.ts'
 import { GANS_RE, GRESEND_RE, TWAKE_RE, cardGateAction, resolveCardTap } from './taskcard.ts'
 import { parseGateReply, resolveGateReply, gateAlertIdent } from './gatereply.ts'
 import { tapEvidenceArgs } from './tna'
+import { gateAnswerRefusal, mayAnswerGate } from './ownercmd.ts'
 
 export type Lang = 'ru' | 'en'
 export type PrivResult = { code: number; stdout: string; stderr: string }
 export type Envelope = { ok: boolean; data?: any; error?: { message?: string } }
+
+// DIVE-11054: the box's people (`human ls --json`), for ownercmd.ts
+// mayAnswerGate. Throws when the CLI gives no list: the check fails closed.
+async function listGateHumans(run5dive: (args: string[], timeoutMs: number) => Promise<Envelope>): Promise<unknown> {
+  const j = await run5dive(['human', 'ls', '--json'], 5000)
+  if (!j?.ok) throw new Error('human ls gave no list')
+  return j.data?.humans
+}
 export type Who = { id: number; username?: string }
 
 /** The two methods of grammy's InlineKeyboard this module uses. */
@@ -264,6 +273,12 @@ export async function routeOwnerTap(t: TapCtx, d: OwnerTapDeps): Promise<boolean
     const taskId = gansM[1]!
     try {
       const show = await d.run5dive(['task', 'show', taskId, '--json'], 5000)
+      // DIVE-11054: an owner, or the person this gate was sent to (ownercmd.ts).
+      const refusal = await gateAnswerRefusal(access, senderId, show.ok ? show.data?.task : undefined, () => listGateHumans(d.run5dive), /^ru\b/i.test(t.lang ?? '') ? 'ru' : 'en')
+      if (refusal) {
+        await t.answer(refusal)
+        return true
+      }
       const r = resolveCardTap(show.ok ? show.data?.task : undefined, gansM[2]!, gansM[3]!)
       if (r.kind === 'stale') {
         await t.answer(r.toast)
@@ -582,10 +597,13 @@ export async function tryGateReply(
   const parsed = parseGateReply(m.text)
   // DMs only: a group id can never attest (`_gate_channel_proof_ok` takes ^[0-9]+$).
   if (!parsed || m.chatType !== 'private') return false
-  const alertIdent = gateAlertIdent(m.repliedFromUsername, m.repliedText, m.botUsername, isOwner(io.loadAccess(), String(m.from.id)))
   try {
     const show = await io.run5dive(['task', 'show', parsed.ident, '--json'], 5000)
     const gate = show.ok ? show.data?.task : undefined
+    // DIVE-10819 / DIVE-11054: an owner, or the person this gate was sent to.
+    // Anyone else's «DIVE-N yes» is ordinary chat and goes to the agent.
+    if (!(await mayAnswerGate(io.loadAccess(), String(m.from.id), gate, () => listGateHumans(io.run5dive)))) return false
+    const alertIdent = gateAlertIdent(m.repliedFromUsername, m.repliedText, m.botUsername, true)
     const res = resolveGateReply(parsed, gate, m.chatId, m.messageId, m.text, { isDirect: true, repliesToAlertFor: alertIdent })
     if (res.kind === 'answer') {
       try {

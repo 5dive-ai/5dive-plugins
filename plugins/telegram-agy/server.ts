@@ -62,7 +62,7 @@ import {
   readMessages as msglogRead, MSGLOG_MAX_PER_CHAT,
 } from './msglog.ts'
 import { proposeAccess, routeAccessTap, handleUsersShared, langOf, type AccessDeps, type PrivResult } from './access-taps.ts'
-import { ownerOnlyRefusal, ownerOnlyTapRefusal, ownerMayAct, FULL_OWNER_ONLY_COMMANDS, OWNER_ONLY_TEXT } from './ownercmd.ts' // DIVE-10819
+import { ownerOnlyRefusal, ownerOnlyTapRefusal, ownerMayAct, gateAnswerRefusal, FULL_OWNER_ONLY_COMMANDS, OWNER_ONLY_TEXT } from './ownercmd.ts' // DIVE-10819
 import { allowReaction, findReactedMessage, parseReaction, reactionContent, reactionMeta } from './reaction.ts' // DIVE-10852
 import type { AccessLike } from './accessreq.ts'
 
@@ -1102,6 +1102,14 @@ function exec5dive(args: string[], timeout: number, cb: (err: any, stdout: strin
 // Run `5dive <args> --json` (unprivileged first, sudo only as a fallback — see
 // exec5dive above) and return the parsed {ok,data,error}
 // envelope. Rejects on spawn/exec failure so callers can show a clean error.
+// DIVE-11054: the box's people (`human ls --json`), for ownercmd.ts
+// gateAnswerRefusal. Throws when the CLI gives no list: the check fails closed.
+async function listGateHumans(): Promise<unknown> {
+  const j = await run5dive(['human', 'ls', '--json'], 5000)
+  if (!j?.ok) throw new Error('human ls gave no list')
+  return j.data?.humans
+}
+
 function run5dive(args: string[], timeout = 8000): Promise<{ ok: boolean; data?: any; error?: { message?: string } }> {
   return new Promise((resolve, reject) => {
     exec5dive(args, timeout,
@@ -2630,6 +2638,12 @@ bot.on('callback_query:data', async ctx => {
   try {
     const show = await run5dive(['task', 'show', taskId, '--json'], 5000)
     const task = show.ok ? show.data?.task : undefined
+    // DIVE-11054: an owner, or the person this gate was sent to (ownercmd.ts).
+    const gateRefusal = await gateAnswerRefusal(loadAccess(), senderId, task, listGateHumans, langOf(ctx.from?.language_code))
+    if (gateRefusal) {
+      await ctx.answerCallbackQuery({ text: gateRefusal }).catch(() => {})
+      return
+    }
     // Branch logic lives in resolveTnaAnswer (DIVE-369, byte-identical across
     // base+forks, pinned headless by test/tna-harness.test.ts). Thin I/O adapter.
     // DIVE-2846: the ident is what a human can look up; the callback carries

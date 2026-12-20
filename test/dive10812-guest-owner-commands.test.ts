@@ -142,7 +142,7 @@ describe('full profile: owner + guest on one bot', () => {
 const OWNER_TAP_SAMPLES = [
   'ho:clear', 'ho:now', 'ho:restart', 'model:opus', 'effort:high', 'account:work', 'account:noop',
   'rot:toggle', 'lsw:work', 'la:x', 'login:arm:ab12', 'login:cancel:ab12', 'perm:allow:abcde', 'perm:deny:abcde',
-  'tna:12:approved', 'gans:12:0:abc123', 'gclear:12', 'gclearall', 'gresend:12',
+  'gclear:12', 'gclearall', 'gresend:12',
   'esc:12', 'donow:12', 'tdone:12', 'tcancel:12', 'tcancelc:12', 'tkeep:12', 'twake:12',
 ]
 // Open: answered in their own chat (q:), reach the agent as the tapper's
@@ -164,6 +164,16 @@ describe('taps: owner + guest on one bot', () => {
       expect(ownerOnlyTapRefusal(solo, OWNER, data, 'en')).toBeNull()
     })
   }
+
+  // DIVE-11054: a gate-answer tap is decided by its handler once the row is
+  // read (gateAnswerRefusal, test/dive11054-gate-person-tap.test.ts).
+  test('tna: and gans: pass the router guard: their handler decides', () => {
+    for (const data of ['tna:12:approved', 'gans:12:0:abc123']) {
+      expect(ownerOnlyTap(data)).toBe('gate')
+      expect(ownerOnlyTapRefusal(withRecord, GUEST, data, 'en')).toBeNull()
+      expect(ownerOnlyTapRefusal(withRecord, OWNER, data, 'en')).toBeNull()
+    }
+  })
 
   test('the open taps stay open to a guest', () => {
     for (const data of OPEN_TAP_SAMPLES) expect(`${data}:${ownerOnlyTapRefusal(withRecord, GUEST, data, 'en')}`).toBe(`${data}:null`)

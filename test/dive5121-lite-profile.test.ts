@@ -173,7 +173,7 @@ describe('no profile set = the plugin as it is today', () => {
       /^\s*if \(!LITE\) void \(async \(\) => \{$/,
       /^if \(!STATIC && !SEND_ONLY && !LITE\) \{$/,
       /^\s*const (auto|edit)Footer = LITE \? '' : autoAttachFooter\((auto|edit)Plan\)$/,
-      /^\s*const alertIdent = LITE \? null : gateAlertIdent\(/,
+      /^\s*(?:const|let) alertIdent = LITE \? null : gateAlertIdent\(/, // DIVE-11054: let, narrowed by mayAnswerGate after
       /^\s*const gateReply = LITE \? null : parseGateReply\(text\)$/,
       /^\s*\.\.\.\(LITE \? \{ instructions: LITE_INSTRUCTIONS \} : \{\}\),$/,
       // DIVE-5368: the group join lines take the profile as data (groupjoin.ts).

@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Fixed — telegram 0.5.167, telegram-codex 0.5.78, telegram-grok 0.5.51, telegram-agy 0.5.51: the person a gate is sent to can answer it with its button (DIVE-11054)
+
+- Report 4064: a gate routed to a named person (`task need --owner=<human>`) reached them through the filing seat's bot, where they are a guest (allowFrom, not owners). Their Approve tap got "Only the owner can do that.": DIVE-10812's router guard refused every non-owner on `tna:`/`gans:` before the handler read the row.
+- `ownercmd.ts` (byte copy in all four): `ownerOnlyTapRefusal` now lets `tna:`/`gans:` through (`isGateAnswerTap`); each handler asks `gateAnswerRefusal` right after `task show`, before it resolves or answers. Allowed: an owner, or the sender whose Telegram id is the row's `human_owner` `telegram_id` in `human ls --json` (and who is in allowFrom). Fails closed when the row names nobody or the list cannot be read. Every other guest is still refused; every other owner-only tap is unchanged. The CLI's tier and `--channel-proof` checks stay the authority on the answer.
+- Typed answers agree with the tap: in telegram, a bare "DIVE-N approved" and a reply to the alert ask the same `mayAnswerGate` (the bare line was open to any guest; the reply was owner-only). In telegram-codex, `tryGateReply` asks it on the row instead of an up-front owner check. "approve all" / "approve DIVE-N" (apply recommendations) stay owner-only.
+- `test/dive11054-gate-person-tap.test.ts`: per plugin, the gate's guest is allowed, another guest refused, the owner allowed (tna: and gans:), fail-closed arms, and the wiring of every handler and typed path. Red on the pre-fix tree (and 8 arms red with the router pass-through mutated out). DIVE-10812/10819, gatereply and codex-lite pins updated to the new rule.
+
 ### Fixed — telegram-opencode 0.5.23: the /event stream no longer reconnects in a tight loop (DIVE-11048)
 
 - A clean end of opencode's `/event` stream looped straight back to fetch with no wait, and the backoff reset on every connect. A server that closed the stream at once spun the relay: back-to-back `subscribed to /event` lines flooded the pane past the smoke's `polling as @<bot>` check (v0.168.0 nightly, opencode-telegram arm). Every end of the stream now waits 1s, 2s, 4s … up to 30s, logs `/event stream ended; reconnecting in <n>ms`, and the backoff starts over only after a stream stayed open 30s (`eventbackoff.ts`).

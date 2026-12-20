@@ -222,7 +222,8 @@ for (const b of BRIDGES) {
     test('a guest tap on every owner-only prefix is refused; the owner\'s runs; an open tap stays open', () => {
       for (const p of routerPrefixes()) {
         const sample = p.endsWith(':') ? `${p}1` : p
-        const ownerOnlyTap = !Object.hasOwn(b.openTaps, p)
+        // DIVE-11054: tna:/gans: are decided by their handler (gateAnswerRefusal).
+        const ownerOnlyTap = !Object.hasOwn(b.openTaps, p) && !b.mod.isGateAnswerTap(sample)
         expect([p, tapRefused(b, withRecord, GUEST, sample)]).toEqual([p, ownerOnlyTap])
         expect([p, tapRefused(b, noRecord, GUEST, sample)]).toEqual([p, ownerOnlyTap])
         expect([p, tapRefused(b, withRecord, OWNER, sample)]).toEqual([p, false])
@@ -291,9 +292,12 @@ describe('telegram-codex only', () => {
     for (const c of ['start', 'usage', 'account', 'help', 'status']) expect(codexOwner.ownerOnlyRefusal(withRecord, GUEST, c, 'en')).toBeNull()
   })
 
-  test('a typed «DIVE-N <answer>» is asked ownerMayAct before tryGateReply', () => {
-    const at = src.indexOf('await tryGateReply({')
-    const line = src.slice(src.lastIndexOf('\n', at), at)
-    expect(line).toContain('ownerMayAct(loadAccess(), ctx.from ? String(ctx.from.id) : undefined) && ')
+  // DIVE-11054: an owner, or the person the gate was sent to — asked inside
+  // tryGateReply once it has the row (test/dive11054-gate-person-tap.test.ts).
+  test('a typed «DIVE-N <answer>» is asked mayAnswerGate before it is resolved', () => {
+    const fn = slice(read('plugins/telegram-codex/owner-taps.ts'), 'export async function tryGateReply(', '\n}\n')
+    const ask = fn.indexOf('if (!(await mayAnswerGate(io.loadAccess(), String(m.from.id), gate, ')
+    expect(ask).toBeGreaterThan(0)
+    expect(ask).toBeLessThan(fn.indexOf('resolveGateReply('))
   })
 })

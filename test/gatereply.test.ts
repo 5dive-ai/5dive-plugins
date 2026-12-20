@@ -271,7 +271,12 @@ describe('gateAlertIdent — the reply_to half of the narrowing', () => {
     const src = readFileSync(join(import.meta.dir, '../plugins/telegram/server.ts'), 'utf8')
     const calls = src.match(/gateAlertIdent\([^\n]*\)/g) ?? []
     expect(calls.length).toBe(1)
-    expect(calls[0]).toContain('isOwner(access, String(from.id))')
+    // DIVE-11054: the ident is read for anyone, then kept only for an owner or
+    // the person the gate was sent to (ownercmd.ts mayAnswerGate on that row).
+    const at = src.indexOf(calls[0]!)
+    const next = src.slice(at, at + 500)
+    expect(next).toContain('if (alertIdent && !isOwner(access, String(from.id))) {')
+    expect(next).toContain('if (!(await mayAnswerGate(access, String(from.id), alertTask, listGateHumans))) alertIdent = null')
   })
 })
 
