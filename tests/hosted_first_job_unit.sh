@@ -517,8 +517,8 @@ start_job ada 'Plan my week'; STUB_SEAT=churn STUB_ASK=hang run cmd_agent_first_
 
 # ── W: wiring ────────────────────────────────────────────────────────────────
 PJ=plugins/hosted/.claude-plugin/plugin.json
-[[ "$(jq -c '[.fivedive.verbs[].name] | sort' "$PJ")" == '["calls","first-job","handover","partner","premium-team"]' && "$(jq -r .version "$PJ")" == 0.6.3 ]] \
-  && ok_t "W1 plugin.json 0.6.3 declares exactly the calls (DIVE-10481), first-job, handover (DIVE-9329), partner and premium-team (DIVE-9330) verbs" || bad_t "W1 manifest" "$(jq -c '.version, [.fivedive.verbs[].name]' "$PJ")"
+[[ "$(jq -c '[.fivedive.verbs[].name] | sort' "$PJ")" == '["calls","first-job","handover","partner","premium-team"]' && "$(jq -r .version "$PJ")" == 0.6.4 ]] \
+  && ok_t "W1 plugin.json 0.6.4 declares exactly the calls (DIVE-10481), first-job, handover (DIVE-9329), partner and premium-team (DIVE-9330) verbs" || bad_t "W1 manifest" "$(jq -c '.version, [.fivedive.verbs[].name]' "$PJ")"
 reset; "$BIN" ada --token="$TOKEN" --job-b64="$(b64 'Plan my week')" >"$TMP/out" 2>&1; rc_start=$?
 "$BIN" _run ada >"$TMP/out2" 2>&1; rc_run=$?
 "$BIN" --help >"$TMP/out3" 2>&1; rc_help=$?
