@@ -14731,7 +14731,8 @@ _connect_app_words() {  # <kind> <check> <site> <reason> <who>
 #     shelld's, which takes the app's keyboard, Copy and Paste. A self-hosted
 #     box's login-link page refuses frames, so there the card opens a tab.
 #   - snapshot: the page the owner will take over, as it is now. A PNG of the
-#     served browser's display (lib/ask-snapshot.cjs), in the asking seat's home,
+#     served browser's display (lib/ask-snapshot.cjs), in the asking seat's
+#     ~/.5dive-browser-asks (readable by the box's file reader, DIVE-11100),
 #     where the app reads it the way it reads an attachment. Best effort: no
 #     picture is a card without one, never a failed ask.
 # A login ask (Connect) is unchanged: the app keeps its own button for it.
@@ -14751,7 +14752,12 @@ _connect_app_snapshot() {  # <caller> <site>: prints the PNG's path
   [[ "$disp" =~ ^[0-9]{1,4}$ ]] || return 1
   home=$(_connect_seat_home "$caller")
   [[ "$home" == /* && "$home" != *..* && "$home" != */ ]] || return 1
-  dir="$home/.cache/5dive-browser/asks"
+  # DIVE-11100: NOT under ~/.cache at all. ~/.cache/5dive-browser is the seat's
+  # 0700 (profiles, tmp), and on some seats ~/.cache itself is 0700; the box's
+  # file reader (shelld, as `claude`) cannot pass either, so the app's read of
+  # the picture answered 502. A folder straight under the seat's home (which the
+  # reader passes, as it does for any attachment), made go+rx by the seat.
+  dir="$home/.5dive-browser-asks"
   name="${site}-$(date +%s).png"
   # The tap has just served the page; give it a moment to draw.
   sleep "$ASK_SNAP_WAIT"
@@ -14759,9 +14765,10 @@ _connect_app_snapshot() {  # <caller> <site>: prints the PNG's path
   [[ $EUID -eq 0 ]] && as=(runuser -u "$caller" --)
   # Written AS THE SEAT (never root into a seat's folder), readable like any attachment.
   timeout 15 node "$_SELF_DIR/../lib/ask-snapshot.cjs" "$disp" 2>/dev/null \
-    | "${as[@]}" sh -c 'umask 022; mkdir -p "$1" || exit 1; find "$1" -maxdepth 1 -name "*.png" -mmin +1440 -delete 2>/dev/null
+    | "${as[@]}" sh -c 'umask 022; mkdir -p "$1" && chmod go+rx "$1" || exit 1
+        find "$1" "$3/.cache/5dive-browser/asks" "$3/.cache/5dive-browser-asks" -maxdepth 1 -name "*.png" -mmin +1440 -delete 2>/dev/null
         cat >"$1/.$2.tmp" && [ -s "$1/.$2.tmp" ] && mv -f "$1/.$2.tmp" "$1/$2" && exit 0
-        rm -f "$1/.$2.tmp"; exit 1' sh "$dir" "$name" || return 1
+        rm -f "$1/.$2.tmp"; exit 1' sh "$dir" "$name" "$home" || return 1
   printf '%s' "$dir/$name"
 }
 # The ask's metadata: the link (and embed), Done / Not now, and the picture.
