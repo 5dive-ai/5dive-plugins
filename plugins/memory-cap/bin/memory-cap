@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# `5dive memory-cap …` — opt-in memory cap for every agent seat (DIVE-11087).
+#
+# Core set a 75% cap on every seat in v0.169.0 (DIVE-11042) and took it out again
+# in DIVE-11084: heavy jobs such as video editing must not be stopped on a box
+# that never asked for a limit (lodar 2026-12-21). The cap is this plugin now.
+#
+#   on      write the drop-in below, daemon-reload (applies to RUNNING seats, no
+#           restart: measured on systemd 255 in DIVE-11042)
+#   off     remove it, daemon-reload, and remember the owner said no
+#   setup   what `plugin setup` runs (fivedive.setup.command). Same as `on`,
+#           EXCEPT after an `off`: the nightly update re-runs a plugin's setup when
+#           a new version changes its files, and that must not switch back on a
+#           cap the owner turned off. `on` always applies and clears the "no".
+#   status  is the cap on, and what MemoryMax each running seat reads
+#
+# The drop-in sits in the TEMPLATE's .d dir, so it reaches every seat. A sandboxed
+# seat's own instance drop-in (isolation.conf, MemoryMax=512M) still wins over it.
+# Why these values (DIVE-11042's measurements, summarised):
+#   - MemoryMax=90%: a share of the box's RAM, never a fixed size, so a small box
+#     keeps room for heavy jobs. The kill lands inside the seat's cgroup while the
+#     box still answers; the template's OOMPolicy=continue means only the tool dies.
+#   - MemorySwapMax=512M: swap is where the 2026-12 freeze came from (load 79, no
+#     SSH for ~10 min). 512M lets a cold page out, not a runaway job page the box
+#     to a halt.
+#   - no MemoryHigh=: it throttles the seat into the same thrash in one cgroup.
+#
+# A tool killed for memory exits 137. The team rule for that stays as it is:
+# tell the owner the server needs more memory (app › Your server).
+#
+# Removing the plugin does NOT run `off` (5dive has no remove hook): run
+# `sudo 5dive memory-cap off` first.
+set -euo pipefail
+
+readonly E_GENERIC=1 E_USAGE=2 E_PERMISSION=10
+readonly CAP_MAX="90%" CAP_SWAP="512M"
+DROPIN_DIR="${MEMORY_CAP_DROPIN_DIR:-/etc/systemd/system/5dive-agent@.service.d}"
+DROPIN="$DROPIN_DIR/50-memory-cap.conf"
+STATE_DIR="${MEMORY_CAP_STATE_DIR:-/var/lib/5dive}"
+OFF_MARK="$STATE_DIR/memory-cap.off"
+SYSTEMCTL="${MEMORY_CAP_SYSTEMCTL:-systemctl}"
+
+JSON_MODE="${FIVEDIVE_JSON_MODE:-0}"
+_args=()
+for _a in "$@"; do [[ "$_a" == --json ]] && JSON_MODE=1 || _args+=("$_a"); done
+set -- "${_args[@]+"${_args[@]}"}"; unset _a _args
+
+fail() {
+  local code="$1"; shift
+  if (( JSON_MODE )); then
+    jq -cn --argjson c "$code" --arg m "$*" '{ok:false, code:$c, error:$m}'
+  else
+    echo "memory-cap: $*" >&2
+  fi
+  exit "$code"
+}
+
+say() { (( JSON_MODE )) || echo "$*"; }
+
+need_root() {
+  # The overrides exist for the test harness; with none set, this writes /etc.
+  [[ -n "${MEMORY_CAP_DROPIN_DIR:-}" || "$(id -u)" == 0 ]] \
+    || fail "$E_PERMISSION" "this changes a system setting for every agent. Run: sudo 5dive memory-cap ${1:-on}"
+}
+
+dropin_body() {
+  printf '%s\n' \
+    "# Managed by memory-cap@5dive-plugins (DIVE-11087). Remove with: sudo 5dive memory-cap off" \
+    "[Service]" \
+    "MemoryMax=$CAP_MAX" \
+    "MemorySwapMax=$CAP_SWAP"
+}
+
+reload() {
+  "$SYSTEMCTL" daemon-reload \
+    || fail "$E_GENERIC" "systemctl daemon-reload failed; the setting takes effect at the next reload or reboot"
+}
+
+is_on() { [[ -f "$DROPIN" ]]; }
+
+apply_on() {
+  mkdir -p "$DROPIN_DIR"
+  local tmp
+  tmp=$(mktemp "$DROPIN_DIR/.50-memory-cap.XXXXXX")
+  dropin_body >"$tmp"
+  chmod 0644 "$tmp"
+  mv -f "$tmp" "$DROPIN"
+  reload
+}
+
+emit() {  # <state> <changed> <prose>
+  if (( JSON_MODE )); then
+    jq -cn --arg s "$1" --argjson ch "$2" --arg f "$DROPIN" --arg m "$CAP_MAX" --arg sw "$CAP_SWAP" \
+      '{ok:true, cap:$s, changed:$ch, dropin:$f, memory_max:$m, swap_max:$sw}'
+  else
+    echo "$3"
+  fi
+}
+
+cmd_on() {
+  need_root on
+  local was=false; is_on && [[ "$(cat "$DROPIN")" == "$(dropin_body)" ]] && was=true
+  apply_on
+  rm -f "$OFF_MARK"
+  if [[ "$was" == true ]]; then
+    emit on false "The memory cap was already on: each agent may use up to $CAP_MAX of this server's memory."
+  else
+    emit on true "Memory cap on: each agent may use up to $CAP_MAX of this server's memory. A tool that goes past it is stopped; the agent keeps running. If that happens often, the server needs more memory."
+  fi
+}
+
+cmd_off() {
+  need_root off
+  mkdir -p "$STATE_DIR"
+  : >"$OFF_MARK"
+  if is_on; then
+    rm -f "$DROPIN"
+    reload
+    emit off true "Memory cap off: agents can use all of this server's memory again."
+  else
+    emit off false "The memory cap was already off."
+  fi
+}
+
+cmd_setup() {
+  need_root setup
+  if [[ -f "$OFF_MARK" ]]; then
+    emit off false "The memory cap stays off: it was turned off on this server. To turn it on: sudo 5dive memory-cap on"
+    return 0
+  fi
+  cmd_on
+}
+
+seat_caps() {  # one "<unit> <MemoryMax>" per running seat; empty when systemd is not there
+  local u
+  "$SYSTEMCTL" list-units '5dive-agent@*.service' --no-legend --plain --state=running 2>/dev/null \
+    | awk '{print $1}' | while read -r u; do
+        [[ -n "$u" ]] || continue
+        printf '%s %s\n' "$u" "$("$SYSTEMCTL" show -p MemoryMax --value "$u" 2>/dev/null || echo '?')"
+      done
+}
+
+cmd_status() {
+  local state=off owner_off=false seats
+  is_on && state=on
+  [[ -f "$OFF_MARK" ]] && owner_off=true
+  seats=$(seat_caps || true)
+  if (( JSON_MODE )); then
+    jq -cn --arg s "$state" --argjson o "$owner_off" --arg f "$DROPIN" --arg seats "$seats" \
+      '{ok:true, cap:$s, turned_off_by_owner:$o, dropin:$f,
+        seats: ($seats | split("\n") | map(select(length>0) | split(" ") | {unit:.[0], memory_max:.[1]}))}'
+    return 0
+  fi
+  if [[ "$state" == on ]]; then
+    echo "Memory cap: on (each agent up to $CAP_MAX of this server's memory, swap up to $CAP_SWAP)."
+  else
+    echo "Memory cap: off. To turn it on: sudo 5dive memory-cap on"
+  fi
+  if [[ -n "$seats" ]]; then
+    echo "Running agents (MemoryMax in bytes; infinity = no cap):"
+    sed 's/^/  /' <<<"$seats"
+  fi
+}
+
+usage() {
+  cat <<'EOF'
+5dive memory-cap — stop one heavy job before it freezes the whole server
+
+  sudo 5dive memory-cap on       each agent may use up to 90% of the server's memory
+  sudo 5dive memory-cap off      no cap (the default before you turn it on)
+  5dive memory-cap status        is it on, and what each running agent reads
+
+A tool that goes past the cap is stopped and the agent keeps running. Applies to
+running agents at once, no restart. Before `5dive plugin remove memory-cap`, run
+`sudo 5dive memory-cap off`: removing the plugin leaves the setting in place.
+EOF
+}
+
+case "${1:-status}" in
+  on) cmd_on ;;
+  off) cmd_off ;;
+  setup) cmd_setup ;;
+  status) cmd_status ;;
+  -h|--help|help) usage ;;
+  *) usage >&2; exit "$E_USAGE" ;;
+esac

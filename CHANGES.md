@@ -1,5 +1,13 @@
 ## Unreleased
 
+### Added — memory-cap 0.1.0: an opt-in memory cap for every agent, moved out of the 5dive CLI (DIVE-11087)
+
+- The 5dive CLI no longer caps agent memory (DIVE-11084: a default cap stopped heavy jobs such as video editing on servers that never asked for one). A server that wants the cap now installs `memory-cap@5dive-plugins` and runs `sudo 5dive memory-cap on`.
+- `on` writes `/etc/systemd/system/5dive-agent@.service.d/50-memory-cap.conf` (`MemoryMax=90%`, `MemorySwapMax=512M`) and runs `daemon-reload`, which applies it to running seats with no restart. `off` removes it, reloads, and remembers the choice. `status` shows the state and each running seat's `MemoryMax`.
+- `fivedive.setup.command` is `sudo 5dive memory-cap setup`: the same as `on`, except it leaves the cap off after an `off`. The nightly update re-runs a plugin's setup when a new version changes its files, and that must not bring back a cap the owner turned off.
+- No remove hook exists in the plugin contract, so `plugin remove` leaves the drop-in in place; the README, `--help` and the setup hint say to run `off` first.
+- `plugins/memory-cap/test/memory-cap.test.sh`: 29 checks against a scratch drop-in dir and a stub `systemctl`. Four mutation runs (setup ignores the off marker, the cap set to 75%, `off` keeps the file, `on` keeps the marker) each turn at least one check red.
+
 ### Fixed — browser 1.118.2 mirror: a seat never reads another seat's live browser as dead (DIVE-11063)
 
 - `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser main 5922272 (1.118.2, #232). Lock and lease liveness ask `/proc` first, then `kill -0`, and count "not permitted" as alive, so a seat that cannot see other users' processes no longer clears a live Chrome's lock or reaps another seat's lease.

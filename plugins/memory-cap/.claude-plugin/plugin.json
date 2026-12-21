@@ -1,0 +1,37 @@
+{
+  "name": "memory-cap",
+  "version": "0.1.0",
+  "description": "Stop one heavy job before it freezes your whole server. Each agent may use up to 90% of the server's memory; a tool that goes past it is stopped and the agent keeps running. Off until you turn it on.",
+  "author": {
+    "name": "5dive",
+    "email": "support@5dive.com"
+  },
+  "homepage": "https://github.com/5dive-ai/5dive-plugins/tree/main/plugins/memory-cap",
+  "license": "MIT",
+  "keywords": [
+    "memory",
+    "systemd",
+    "limits"
+  ],
+  "fivedive": {
+    "contract": "1",
+    "capabilities": [
+      "verb"
+    ],
+    "verbs": [
+      {
+        "name": "memory-cap",
+        "summary": "cap each agent at 90% of the server's memory (on, off, status)"
+      }
+    ],
+    "trust": {
+      "publisher": "5dive",
+      "did": "did:key:5dive",
+      "review": "official"
+    },
+    "setup": {
+      "hint": "Turning the cap on writes one systemd setting for every agent on this server and applies it to running agents with no restart. `sudo 5dive memory-cap off` removes it. Run that before `plugin remove`: removing the plugin does not take the setting away.",
+      "command": "sudo 5dive memory-cap on"
+    }
+  }
+}
