@@ -5,8 +5,9 @@
 - lodar 2026-12-21: hotel staff agents (Desk, Tally, Theo) stay generic office help until they can read the hotel's booking system. New plugin `cloudbeds@5dive-plugins`, verb `5dive cloudbeds` plus a skill every agent reads. Read only: `status`, `arrivals [DATE]`, `departures [DATE]`, `availability FROM [TO] [--adults --children --rooms]`, `balances [--from --to]`, `reservation ID`, each with `--json` and `--property=ID`.
 - Cloudbeds API v1.3 (`getHotels`, `getHotelDetails`, `getReservations` paged to the end, `getReservation`, `getAvailableRoomTypes`), key as `x-api-key`. "today" is the hotel's date from its Cloudbeds timezone. A 429 is retried once.
 - The key is the owner's own, saved through the secret link (`task need --type=secret --secret-key=CLOUDBEDS_API_KEY --connector=tools`) into `tools.sh`; read from the environment, else that one line (never sourced). It reaches curl on stdin (`-K -`), never argv, and a Cloudbeds error that echoes it is masked.
+- A Cloudbeds error sent as HTTP 200 with `success: false` is an error (exit 7), never an empty hotel. Big hotels work: lists move on stdin, not as one argument (Linux caps that at 128 KB, about 400 bookings). A list cut at 2000 bookings says INCOMPLETE, and `--json` carries `truncated` and `note` (DIVE-11189).
 - README carries the owner's how-to (where to click in Cloudbeds, and what a plan without API access shows).
-- `test/cloudbeds-plugin.test.ts`: 19 arms against a stub Cloudbeds API; three mutations (key on argv, no balance filter, server clock for "today") each turn arms red. Not yet run against a real Cloudbeds property: a sandbox comes by email request to Cloudbeds.
+- `test/cloudbeds-plugin.test.ts`: 29 arms against a stub Cloudbeds API; three mutations (key on argv, no balance filter, server clock for "today") each turn arms red. Not yet run against a real Cloudbeds property: a sandbox comes by email request to Cloudbeds.
 
 ### Added — dashboard 0.5.59: a message the owner's ChatGPT sends an agent is copied, with the answer, to his Telegram (DIVE-11151)
 

@@ -17,7 +17,10 @@
 //      cancelled bookings are left out
 //   R  reservation: total, paid, owed, rooms (assigned and not)
 //   E  401/403/429 paths: plain messages and exit codes; a 429 is retried once; --json
-//      errors are one {ok:false} line on stdout
+//      errors are one {ok:false} line on stdout; HTTP 200 + success:false is an error,
+//      never an empty hotel (DIVE-11189)
+//   L  a big hotel: 1200 bookings that owe money, plain and --json; a list cut at
+//      MAX_PAGES says so in both (DIVE-11189)
 import { describe, test, expect, beforeAll, afterAll } from 'bun:test'
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, statSync, chmodSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
@@ -36,7 +39,8 @@ let stubs = ''
 let argvLog = ''
 let server: ReturnType<typeof Bun.serve>
 // Per-test behaviour switches.
-let mode: 'ok' | '401' | '403' | '429once' | '429always' = 'ok'
+let mode: 'ok' | '401' | '403' | '429once' | '429always' | '200false' | 'page2false' = 'ok'
+let bigHotel = 0 // >0: getReservations pages through this many bookings, each owing 1
 let hotelTz = 'Pacific/Kiritimati' // UTC+14: its "today" is rarely the runner's
 
 function res(guest: string, id: string, status: string, balance: number, start = '2026-12-24', end = '2026-12-26') {
@@ -64,6 +68,8 @@ beforeAll(() => {
       if (mode === '401') return Response.json({ success: false, message: `Invalid token ${KEY}` }, { status: 401 })
       if (mode === '403') return Response.json({ success: false, message: 'Access denied' }, { status: 403 })
       if (mode === '429always' || (mode === '429once' && !seen429)) { seen429 = true; return new Response('slow down', { status: 429 }) }
+      if (mode === '200false') return Response.json({ success: false, message: 'Property is not available' })
+      if (mode === 'page2false' && u.searchParams.get('pageNumber') === '2') return Response.json({ success: false, message: 'Property is not available' })
       if (r.headers.get('x-api-key') !== KEY) return Response.json({ success: false, message: 'bad key' }, { status: 401 })
       switch (method) {
         case 'getHotels':
@@ -78,6 +84,15 @@ beforeAll(() => {
           ] }], count: 3, total: 3 })
         case 'getReservations': {
           const page = Number(u.searchParams.get('pageNumber') || '1')
+          if (bigHotel) {
+            const from = (page - 1) * 100
+            const data = Array.from({ length: Math.max(0, Math.min(100, bigHotel - from)) }, (_, i) => ({
+              ...res(`Guest Number ${from + i}`, `B${from + i}`, 'confirmed', 1),
+              // the fields a real booking also carries, so a page weighs what a real one does
+              guestID: `${900000 + i}`, dateCreated: '2026-11-02 10:11:12', dateModified: '2026-11-02 10:11:12',
+              sourceName: 'Booking.com', thirdPartyIdentifier: `TP-${from + i}`, profileID: `${500000 + i}` }))
+            return Response.json({ success: true, data, count: data.length, total: bigHotel })
+          }
           if (u.searchParams.has('checkOutFrom') && u.searchParams.get('checkOutFrom') !== u.searchParams.get('checkOutTo')) {
             // balances: a full first page, then a short second one
             if (page === 1) {
@@ -309,4 +324,77 @@ describe('E: errors', () => {
       expect(r.code).toBe(6)
     } finally { mode = 'ok' }
   })
+
+  // Before DIVE-11189 each of these printed an empty answer with exit 0.
+  for (const args of [['balances'], ['availability', '2026-12-24'], ['arrivals'], ['departures'], ['status'], ['reservation', 'R1']]) {
+    test(`HTTP 200 with success:false is an error, not an empty hotel: ${args[0]}`, async () => {
+      mode = '200false'
+      try {
+        const r = await cb(args)
+        expect(r.code).toBe(7)
+        expect(r.stderr).toContain('Property is not available')
+        expect(r.stdout).toBe('')
+        const j = await cb([...args, '--json'])
+        expect(j.code).toBe(7)
+        const lines = j.stdout.trim().split('\n')
+        expect(lines.length).toBe(1)
+        expect(JSON.parse(lines[0])).toEqual({ ok: false, error: expect.stringContaining('Property is not available') })
+      } finally { mode = 'ok' }
+    })
+  }
+  test('success:false on a later page fails the whole list, never a partial total', async () => {
+    mode = 'page2false'
+    try {
+      const r = await cb(['balances'])
+      expect(r.code).toBe(7)
+      expect(r.stdout).toBe('')
+      expect(r.stderr).toContain('Property is not available')
+    } finally { mode = 'ok' }
+  })
+})
+
+describe('L: a big hotel', () => {
+  test('1200 bookings: balances, plain and --json', async () => {
+    bigHotel = 1200
+    try {
+      const r = await cb(['balances'])
+      expect(r.stderr).toBe('')
+      expect(r.code).toBe(0)
+      expect(r.stdout).toContain('(1200):')
+      expect(r.stdout).toContain('#B1199  Guest Number 1199')
+      expect(r.stdout).toContain('total owed: 1200')
+      expect(r.stdout).not.toContain('INCOMPLETE')
+      const j = await cb(['balances', '--json'])
+      expect(j.code).toBe(0)
+      const o = JSON.parse(j.stdout)
+      expect([o.ok, o.count, o.total_owed, o.truncated, o.reservations.length]).toEqual([true, 1200, 1200, false, 1200])
+      expect(o.note).toBeUndefined()
+    } finally { bigHotel = 0 }
+  }, 30000)
+  test('1200 bookings: arrivals, plain and --json', async () => {
+    bigHotel = 1200
+    try {
+      const r = await cb(['arrivals', '2026-12-24'])
+      expect(r.code).toBe(0)
+      expect(r.stdout).toContain('checking in on 2026-12-24 (1200):')
+      const j = await cb(['arrivals', '2026-12-24', '--json'])
+      expect(j.code).toBe(0)
+      expect(JSON.parse(j.stdout).count).toBe(1200)
+    } finally { bigHotel = 0 }
+  }, 30000)
+  test('a list cut at the page limit says so, plain and --json', async () => {
+    bigHotel = 350
+    try {
+      const env = { CLOUDBEDS_MAX_PAGES: '2' }
+      const r = await cb(['balances'], env)
+      expect(r.code).toBe(0)
+      expect(r.stdout).toContain('INCOMPLETE: only the first 200 bookings were read')
+      for (const cmd of [['balances'], ['arrivals', '2026-12-24']]) {
+        const o = JSON.parse((await cb([...cmd, '--json'], env)).stdout)
+        expect(o.count).toBe(200)
+        expect(o.truncated).toBe(true)
+        expect(o.note).toContain('first 200 bookings')
+      }
+    } finally { bigHotel = 0 }
+  }, 30000)
 })

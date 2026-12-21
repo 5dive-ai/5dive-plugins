@@ -30,6 +30,10 @@ Answer from what the command printed, in plain words: "3 Deluxe Queens are free 
 the 24th, 120 EUR a night", not the raw output. Never guess a booking that the
 command did not show.
 
+If the list starts with **"INCOMPLETE"** (`"truncated": true` in `--json`), there were too
+many bookings to read in one go. Run it again with a shorter `--from`/`--to`, and never
+give its total as the full amount.
+
 ## When it fails
 
 - **"no Cloudbeds key on this server yet"** (exit 3): the owner has not connected
@@ -46,6 +50,8 @@ command did not show.
   Cloudbeds first.
 - **"could not reach Cloudbeds"** (exit 4) or **"too many requests"** (exit 6): try
   again in a minute.
+- **"Cloudbeds could not do ..."** (exit 7): Cloudbeds returned an error. You do not know
+  the answer: say so with the error's words, never "nobody owes" or "no free rooms".
 - **`unknown command: cloudbeds`**: the plugin is not installed on this server
   (`sudo 5dive plugin add cloudbeds@5dive-plugins`). Say so; never invent bookings.
 

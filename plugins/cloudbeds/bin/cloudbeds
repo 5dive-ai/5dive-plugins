@@ -122,7 +122,9 @@ api() {
     *)   die "Cloudbeds answered $code to $method${msg:+: $msg}" 7 ;;
   esac
   jq -e 'type == "object"' >/dev/null 2>&1 <<<"$body" || die "Cloudbeds sent an answer to $method that is not JSON" 7
-  if [[ "$(jq -r '.success // true' <<<"$body")" == false ]]; then
+  # Cloudbeds also sends errors as HTTP 200 with success:false. Compare directly: jq's
+  # `.success // true` turns false into true, and the error then reads as an empty hotel.
+  if jq -e '.success == false' >/dev/null <<<"$body"; then
     die "Cloudbeds could not do $method${msg:+: $msg}" 7
   fi
   printf '%s' "$body"
@@ -164,19 +166,29 @@ day() {
 
 # ---- reading reservations --------------------------------------------------------------
 
-# reservations [name=value ...]: every page of getReservations, as one JSON array.
+# reservations [name=value ...]: every page of getReservations, as one object
+# {truncated, list}. truncated is true when MAX_PAGES stopped the reading.
+# Booking data only ever moves on stdin: Linux caps one argument at 128 KB, which is
+# about 400 bookings, so a list passed as `--argjson` kills jq.
 reservations() {
-  local all='[]' page=1 body n p
+  local pages="" page=1 cut=false body n p
   p="$(prop_arg)"
   while :; do
     body="$(api getReservations ${p:+"$p"} "$@" "pageSize=$PAGE_SIZE" "pageNumber=$page")"
-    all="$(jq -c --argjson a "$all" '$a + (.data // [])' <<<"$body")"
+    pages+="$(jq -c '.data // []' <<<"$body")"$'\n'
     n="$(jq '(.data // []) | length' <<<"$body")"
     (( n < PAGE_SIZE )) && break
-    (( page >= MAX_PAGES )) && { printf 'note: stopped after %s pages (%s bookings); narrow the dates to see the rest\n' "$MAX_PAGES" "$(jq length <<<"$all")" >&2; break; }
+    (( page >= MAX_PAGES )) && { cut=true; break; }
     page=$((page + 1))
   done
-  printf '%s' "$all"
+  printf '%s' "$pages" | jq -cs --argjson cut "$cut" '{truncated: $cut, list: (add // [])}'
+}
+
+# In plain text a cut list says so on stdout, above the list, so it is never read as
+# the whole answer. --json carries the same thing as `truncated` and `note`.
+CUT_NOTE="INCOMPLETE: only the first $((MAX_PAGES * PAGE_SIZE)) bookings were read and there may be more. Narrow the dates to see the rest."
+print_cut_note() {  # <{truncated, list}>
+  if [[ "$(jq '.truncated' <<<"$1")" == true ]]; then printf '%s\n' "$CUT_NOTE"; fi
 }
 
 # The fields an agent needs, one shape for every list. `rooms` is filled only when
@@ -210,14 +222,17 @@ cmd_arrivals_departures() {  # <arrivals|departures> [DATE]
   local d; d="$(day "${1:-today}")"
   local from=checkInFrom to=checkInTo
   [[ "$which" == departures ]] && { from=checkOutFrom; to=checkOutTo; }
-  local list
-  list="$(reservations "$from=$d" "$to=$d" includeAllRooms=true \
-          | jq -c "$SLIM | map(select(.status != \"canceled\" and .status != \"no_show\"))")"
+  local got
+  got="$(reservations "$from=$d" "$to=$d" includeAllRooms=true \
+         | jq -c ".list |= ($SLIM | map(select(.status != \"canceled\" and .status != \"no_show\")))")"
   if (( JSON )); then
-    jq -cn --arg k "$which" --arg d "$d" --argjson r "$list" '{ok: true, kind: $k, date: $d, count: ($r | length), reservations: $r}'
+    jq -c --arg k "$which" --arg d "$d" --arg note "$CUT_NOTE" \
+      '{ok: true, kind: $k, date: $d, count: (.list | length), truncated}
+       + (if .truncated then {note: $note} else {} end) + {reservations: .list}' <<<"$got"
   else
+    print_cut_note "$got"
     local verb="checking in"; [[ "$which" == departures ]] && verb="checking out"
-    print_list "$list" "$verb on $d" "Nobody $verb on $d."
+    print_list "$(jq -c .list <<<"$got")" "$verb on $d" "Nobody $verb on $d."
   fi
 }
 
@@ -234,14 +249,17 @@ cmd_balances() {
   if [[ -n "$from" ]]; then from="$(day "$from")"; else from="$(day today -30)"; fi
   if [[ -n "$to" ]]; then to="$(day "$to")"; else to="$(day today 90)"; fi
   [[ "$from" > "$to" ]] && die "--from ($from) is after --to ($to)" 64
-  local list
-  list="$(reservations "checkOutFrom=$from" "checkOutTo=$to" \
-          | jq -c "$SLIM | map(select(.status != \"canceled\" and .balance > 0)) | sort_by(.check_out)")"
+  local got list
+  got="$(reservations "checkOutFrom=$from" "checkOutTo=$to" \
+         | jq -c ".list |= ($SLIM | map(select(.status != \"canceled\" and .balance > 0)) | sort_by(.check_out))")"
   if (( JSON )); then
-    jq -cn --arg f "$from" --arg t "$to" --argjson r "$list" \
-      '{ok: true, kind: "balances", check_out_from: $f, check_out_to: $t, count: ($r | length),
-        total_owed: ([$r[].balance] | add // 0), reservations: $r}'
+    jq -c --arg f "$from" --arg t "$to" --arg note "$CUT_NOTE" \
+      '{ok: true, kind: "balances", check_out_from: $f, check_out_to: $t, count: (.list | length),
+        total_owed: ([.list[].balance] | add // 0), truncated}
+       + (if .truncated then {note: $note} else {} end) + {reservations: .list}' <<<"$got"
   else
+    print_cut_note "$got"
+    list="$(jq -c .list <<<"$got")"
     print_list "$list" "bookings that still owe money, checking out $from to $to" \
       "No unpaid balances on bookings checking out $from to $to."
     local n; n="$(jq length <<<"$list")"
@@ -281,9 +299,9 @@ cmd_availability() {
       property: ($p.propertyID // "" | tostring)
     }] | map(select(.available > 0))' <<<"$body")"
   if (( JSON )); then
-    jq -cn --arg f "$from" --arg t "$to" --argjson a "$adults" --argjson c "$children" --argjson r "$rooms" --argjson l "$list" \
+    jq -c --arg f "$from" --arg t "$to" --argjson a "$adults" --argjson c "$children" --argjson r "$rooms" \
       '{ok: true, kind: "availability", check_in: $f, check_out: $t, adults: $a, children: $c, rooms: $r,
-        rooms_free: ([$l[].available] | add // 0), room_types: $l}'
+        rooms_free: ([.[].available] | add // 0), room_types: .}' <<<"$list"
   else
     if [[ "$(jq length <<<"$list")" == 0 ]]; then
       printf 'No free rooms for %s adult(s), %s child(ren), %s room(s), %s to %s.\n' "$adults" "$children" "$rooms" "$from" "$to"
@@ -315,7 +333,7 @@ cmd_reservation() {
         check_in: (.startDate // null), check_out: (.endDate // null)}]
     }' <<<"$body")"
   if (( JSON )); then
-    jq -cn --argjson r "$r" '{ok: true, kind: "reservation", reservation: $r}'
+    jq -c '{ok: true, kind: "reservation", reservation: .}' <<<"$r"
   else
     jq -r '"Booking #\(.id): \(.guest), \(.check_in) to \(.check_out), \(.status)",
            "  total \(.total), paid \(.paid), owes \(.balance)",
@@ -328,7 +346,7 @@ cmd_status() {
   body="$(api getHotels)"
   list="$(jq -c '[(.data // [])[] | {id: (.propertyID // "" | tostring), name: (.propertyName // ""), currency: ((.propertyCurrency // {}) | if type == "array" then (.[0] // {}) else . end | .currencyCode // null), timezone: (.propertyTimezone // null)}]' <<<"$body")"
   if (( JSON )); then
-    jq -cn --argjson l "$list" '{ok: true, connected: true, properties: $l}'
+    jq -c '{ok: true, connected: true, properties: .}' <<<"$list"
   else
     printf 'Cloudbeds is connected. The key reads %s propert%s:\n' "$(jq length <<<"$list")" "$( [[ "$(jq length <<<"$list")" == 1 ]] && echo y || echo ies)"
     jq -r '.[] | "  \(.name) (property ID \(.id))"' <<<"$list"
