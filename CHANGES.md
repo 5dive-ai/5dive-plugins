@@ -9,6 +9,10 @@
 - README carries the owner's how-to (where to click in Cloudbeds, and what a plan without API access shows).
 - `test/cloudbeds-plugin.test.ts`: 29 arms against a stub Cloudbeds API; three mutations (key on argv, no balance filter, server clock for "today") each turn arms red. Not yet run against a real Cloudbeds property: a sandbox comes by email request to Cloudbeds.
 
+### Fixed — browser 1.118.3 mirror: a check or take-over ask's picture is readable by the partner download (DIVE-11100)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser main 31befe3 (1.118.3, #233). The ask's snapshot now goes to `~/.5dive-browser-asks` under the seat's home, so a 0700 `~/.cache/5dive-browser` no longer turns the partner's file read into a 502. Day-old pictures in the old folder are cleared.
+
 ### Added — dashboard 0.5.59: a message the owner's ChatGPT sends an agent is copied, with the answer, to his Telegram (DIVE-11151)
 
 - lodar 2026-12-21: when the ChatGPT he connected (the 5dive connector) wrote to an agent, the agent answered in the app chat, and with Telegram as his home channel he had to keep switching to see it.
