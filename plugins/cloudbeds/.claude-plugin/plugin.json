@@ -1,0 +1,30 @@
+{
+  "name": "cloudbeds",
+  "description": "Your hotel's agents read its Cloudbeds bookings with the hotel's own API key: today's arrivals and departures, free rooms on a date, and unpaid balances. Read only: nothing is booked, changed or cancelled.",
+  "version": "0.1.0",
+  "author": {
+    "name": "5dive",
+    "email": "support@5dive.com",
+    "url": "https://5dive.ai"
+  },
+  "homepage": "https://github.com/5dive-ai/5dive-plugins/tree/main/plugins/cloudbeds",
+  "license": "Apache-2.0",
+  "skills": "./skills/",
+  "keywords": ["cloudbeds", "hotel", "pms", "reservations", "bookings"],
+  "fivedive": {
+    "contract": "1",
+    "capabilities": ["verb", "skill"],
+    "verbs": [
+      {"name": "cloudbeds", "summary": "read the hotel's Cloudbeds bookings: arrivals, departures, free rooms, unpaid balances"}
+    ],
+    "grants": ["network"],
+    "trust": {
+      "publisher": "5dive",
+      "did": "did:key:5dive",
+      "review": "official"
+    },
+    "setup": {
+      "hint": "Needs the hotel's own Cloudbeds API key. In Cloudbeds: Account > Apps & Marketplace > API Credentials > New Credentials, tick the read scopes for reservations, rooms and hotel, pick your property, then create the key. Ask your agent to \"connect Cloudbeds\": it sends you a one-time secure link to paste the key into."
+    }
+  }
+}

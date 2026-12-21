@@ -1,0 +1,360 @@
+#!/usr/bin/env bash
+# `5dive cloudbeds`: read a hotel's Cloudbeds bookings with the hotel's own API key
+# (DIVE-11158). READ ONLY in v1: nothing here creates, changes or cancels a booking.
+#
+# The key is the owner's, created in Cloudbeds (Account > Apps & Marketplace > API
+# Credentials) and saved through a one-time secure link:
+#   5dive task need <row> --type=secret --secret-key=CLOUDBEDS_API_KEY --connector=tools
+# That writes /etc/5dive/connectors/tools.sh, which every agent command loads through
+# BASH_ENV, so the key arrives here as $CLOUDBEDS_API_KEY. If an agent's shell did not
+# load it, the one line is read from that file (never sourced).
+#
+# The key never touches argv (curl reads its header from stdin, so `ps` cannot see it),
+# and no output path prints it: errors quote Cloudbeds' message, never the request.
+#
+# Cloudbeds API v1.3 (https://api.cloudbeds.com/api/v1.3), checked 2026-12-21:
+#   getHotels                  status: which properties the key can read
+#   getHotelDetails            the property's timezone, so "today" is the hotel's today
+#   getReservations            arrivals, departures, balances (pageSize max 100)
+#   getReservation             one booking: total, paid, balance, rooms
+#   getAvailableRoomTypes      free rooms by type for a stay
+# Rate limit is 10 requests/second for every endpoint; a 429 is retried once.
+#
+# 5dive takes `--json` out of the arguments and sets FIVEDIVE_JSON_MODE=1; a literal
+# `--json` is accepted too, for direct runs.
+set -euo pipefail
+# Without this, a die() inside $(reservations | jq) would not stop the script: bash
+# turns errexit off in command substitutions.
+shopt -s inherit_errexit
+
+VERB="cloudbeds"
+API_BASE="${CLOUDBEDS_API_BASE:-https://api.cloudbeds.com/api/v1.3}"
+TOOLS_ENV="${CLOUDBEDS_TOOLS_ENV:-/etc/5dive/connectors/tools.sh}"
+MAX_PAGES="${CLOUDBEDS_MAX_PAGES:-20}"
+PAGE_SIZE=100
+
+JSON=0
+[[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && JSON=1
+PROPERTY="${CLOUDBEDS_PROPERTY_ID:-}"
+
+# fd 3 is the real stdout: an error raised inside $(...) must still reach the caller
+# (a JSON error line), not vanish into the variable being assigned.
+exec 3>&1
+die() {  # <message> [exit code]
+  if (( JSON )); then jq -cn --arg e "$1" '{ok: false, error: $e}' >&3; else printf 'error: %s\n' "$1" >&2; fi
+  exit "${2:-1}"
+}
+
+usage() {
+  cat <<USAGE
+5dive $VERB: read the hotel's Cloudbeds bookings (read only)
+
+  5dive $VERB status                          is the key set, which properties it reads
+  5dive $VERB arrivals [DATE]                 who checks in (default: today)
+  5dive $VERB departures [DATE]               who checks out (default: today)
+  5dive $VERB availability FROM [TO]          free rooms by type for a stay
+        [--adults=N] [--children=N] [--rooms=N]   (TO defaults to the night after FROM)
+  5dive $VERB balances [--from=DATE] [--to=DATE]
+                                              bookings that still owe money, by
+                                              check-out date (default: 30 days ago
+                                              to 90 days ahead)
+  5dive $VERB reservation ID                  one booking: dates, rooms, total, paid, owed
+
+DATE is YYYY-MM-DD, today or tomorrow (the hotel's own date).
+Options for every command: --property=ID (a key that reads several properties), --json.
+
+The key is the hotel's own Cloudbeds API key, in \$CLOUDBEDS_API_KEY. Not set? The
+owner creates it in Cloudbeds (Account > Apps & Marketplace > API Credentials) and
+pastes it into a one-time secure link:
+  5dive task need <row> --type=secret --secret-key=CLOUDBEDS_API_KEY --connector=tools
+USAGE
+}
+
+command -v jq >/dev/null 2>&1 || { printf 'error: jq is required\n' >&2; exit 1; }
+command -v curl >/dev/null 2>&1 || die "curl is required"
+
+# ---- the key -----------------------------------------------------------------------
+
+load_key() {
+  if [[ -z "${CLOUDBEDS_API_KEY:-}" && -r "$TOOLS_ENV" ]]; then
+    # One `export CLOUDBEDS_API_KEY='...'` line, as `5dive secret write` writes it.
+    # Read, never sourced: this file is every agent's environment.
+    local line
+    line="$(grep -m1 "^export CLOUDBEDS_API_KEY='" "$TOOLS_ENV" 2>/dev/null || true)"
+    if [[ -n "$line" ]]; then
+      line="${line#export CLOUDBEDS_API_KEY=\'}"
+      CLOUDBEDS_API_KEY="${line%\'}"
+    fi
+  fi
+  [[ -n "${CLOUDBEDS_API_KEY:-}" ]] || die "no Cloudbeds key on this server yet. The owner creates one in Cloudbeds (Account > Apps & Marketplace > API Credentials > New Credentials, read scopes for reservations, rooms and hotel) and pastes it into a one-time secure link: 5dive task need <row> --type=secret --secret-key=CLOUDBEDS_API_KEY --connector=tools" 3
+  [[ "$CLOUDBEDS_API_KEY" =~ ^[A-Za-z0-9._~+/=-]+$ ]] || die "the saved CLOUDBEDS_API_KEY has a character no Cloudbeds key has (space or quote?). Ask the owner to paste it again through a new secure link" 3
+}
+
+# ---- one API call --------------------------------------------------------------------
+
+# api <method> [name=value ...]: GET <base>/<method>?..., body on stdout.
+# Fails with Cloudbeds' own message on an HTTP error or success:false.
+api() {
+  local method="$1"; shift
+  local args=(-sS -G --max-time 30 -K - -o - -w '\n%{http_code}' "$API_BASE/$method")
+  local kv
+  for kv in "$@"; do args+=(--data-urlencode "$kv"); done
+  local out code body try cfg
+  # The key reaches curl on stdin (-K -), never on its command line.
+  cfg="header = \"x-api-key: $CLOUDBEDS_API_KEY\""$'\n'
+  [[ -n "$PROPERTY" ]] && cfg+="header = \"X-PROPERTY-ID: $PROPERTY\""$'\n'
+  for try in 1 2; do
+    out="$(printf '%s' "$cfg" | curl "${args[@]}" 2>/dev/null)" \
+      || die "could not reach Cloudbeds ($API_BASE). Check the server's internet connection and try again" 4
+    code="${out##*$'\n'}"
+    body="${out%$'\n'*}"
+    [[ "$code" == 429 && $try == 1 ]] && { sleep 1; continue; }
+    break
+  done
+  local msg
+  msg="$(jq -r '.message // .error_description // .error // empty' <<<"$body" 2>/dev/null || true)"
+  msg="${msg//"$CLOUDBEDS_API_KEY"/[key]}"
+  case "$code" in
+    200) ;;
+    401) die "Cloudbeds refused the key (401${msg:+: $msg}). It may have been deleted or mistyped; the owner can create a new one and paste it through a new secure link" 5 ;;
+    403) die "the key is not allowed to do $method (403${msg:+: $msg}). In Cloudbeds, edit the key's scopes: it needs read access to reservations, rooms and hotel. Some Cloudbeds plans do not include API access at all" 5 ;;
+    429) die "Cloudbeds says too many requests (limit: 10 a second). Wait a moment and try again" 6 ;;
+    *)   die "Cloudbeds answered $code to $method${msg:+: $msg}" 7 ;;
+  esac
+  jq -e 'type == "object"' >/dev/null 2>&1 <<<"$body" || die "Cloudbeds sent an answer to $method that is not JSON" 7
+  if [[ "$(jq -r '.success // true' <<<"$body")" == false ]]; then
+    die "Cloudbeds could not do $method${msg:+: $msg}" 7
+  fi
+  printf '%s' "$body"
+}
+
+prop_arg() { [[ -n "$PROPERTY" ]] && printf 'propertyID=%s' "$PROPERTY" || true; }
+
+# ---- dates ---------------------------------------------------------------------------
+
+# The property's timezone, asked once in the main shell (ensure_tz) so "today" is the
+# hotel's today. If Cloudbeds does not say, or the call fails, the server's clock is
+# used: a failure here must not stop the real question, so its error is swallowed.
+HOTEL_TZ=""
+ensure_tz() {
+  [[ -n "$HOTEL_TZ" ]] && return 0
+  local p tz; p="$(prop_arg)"
+  tz="$( (api getHotelDetails ${p:+"$p"}) 3>/dev/null 2>/dev/null \
+         | jq -r '.data | if type == "array" then .[0] else . end | .propertyTimezone // empty' 2>/dev/null || true)"
+  [[ -n "$tz" ]] && TZ="$tz" date +%F >/dev/null 2>&1 || tz="-"
+  HOTEL_TZ="$tz"
+}
+hotel_tz() { [[ -z "$HOTEL_TZ" || "$HOTEL_TZ" == "-" ]] || printf '%s' "$HOTEL_TZ"; }
+
+# day <word|YYYY-MM-DD> [offset days]: a calendar date in the hotel's timezone.
+day() {
+  local w="$1" off="${2:-0}" tz base
+  case "$w" in
+    today|"")   base="today" ;;
+    tomorrow)   base="tomorrow" ;;
+    yesterday)  base="yesterday" ;;
+    *)
+      [[ "$w" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && date -d "$w" +%F >/dev/null 2>&1 \
+        || die "'$w' is not a date: use YYYY-MM-DD, today or tomorrow" 64
+      date -d "$w + $off days" +%F; return ;;
+  esac
+  tz="$(hotel_tz)"
+  TZ="${tz:-${TZ:-UTC}}" date -d "$base + $off days" +%F
+}
+
+# ---- reading reservations --------------------------------------------------------------
+
+# reservations [name=value ...]: every page of getReservations, as one JSON array.
+reservations() {
+  local all='[]' page=1 body n p
+  p="$(prop_arg)"
+  while :; do
+    body="$(api getReservations ${p:+"$p"} "$@" "pageSize=$PAGE_SIZE" "pageNumber=$page")"
+    all="$(jq -c --argjson a "$all" '$a + (.data // [])' <<<"$body")"
+    n="$(jq '(.data // []) | length' <<<"$body")"
+    (( n < PAGE_SIZE )) && break
+    (( page >= MAX_PAGES )) && { printf 'note: stopped after %s pages (%s bookings); narrow the dates to see the rest\n' "$MAX_PAGES" "$(jq length <<<"$all")" >&2; break; }
+    page=$((page + 1))
+  done
+  printf '%s' "$all"
+}
+
+# The fields an agent needs, one shape for every list. `rooms` is filled only when
+# includeAllRooms=true was asked; each room's type name is kept, nothing else.
+SLIM='[.[] | {
+  id: (.reservationID // "" | tostring),
+  guest: (.guestName // ""),
+  status: (.status // ""),
+  check_in: (.startDate // ""),
+  check_out: (.endDate // ""),
+  adults: ((.adults // 0) | tonumber? // 0),
+  children: ((.children // 0) | tonumber? // 0),
+  balance: ((.balance // 0) | tonumber? // 0),
+  rooms: [(.rooms // [])[] | (.roomTypeName // .roomName // empty)],
+  property: (.propertyID // "" | tostring)
+}]'
+
+print_list() {  # <json array> <title> <empty-line>
+  local list="$1" title="$2" none="$3"
+  local n; n="$(jq length <<<"$list")"
+  if (( n == 0 )); then printf '%s\n' "$none"; return; fi
+  printf '%s (%s):\n' "$title" "$n"
+  jq -r '.[] | "  #\(.id)  \(.guest)  \(.check_in) to \(.check_out)  \(.status)"
+           + (if (.rooms | length) > 0 then "  " + (.rooms | join(", ")) else "" end)
+           + (if .balance > 0 then "  owes \(.balance)" else "" end)' <<<"$list"
+}
+
+cmd_arrivals_departures() {  # <arrivals|departures> [DATE]
+  local which="$1"; shift
+  ensure_tz
+  local d; d="$(day "${1:-today}")"
+  local from=checkInFrom to=checkInTo
+  [[ "$which" == departures ]] && { from=checkOutFrom; to=checkOutTo; }
+  local list
+  list="$(reservations "$from=$d" "$to=$d" includeAllRooms=true \
+          | jq -c "$SLIM | map(select(.status != \"canceled\" and .status != \"no_show\"))")"
+  if (( JSON )); then
+    jq -cn --arg k "$which" --arg d "$d" --argjson r "$list" '{ok: true, kind: $k, date: $d, count: ($r | length), reservations: $r}'
+  else
+    local verb="checking in"; [[ "$which" == departures ]] && verb="checking out"
+    print_list "$list" "$verb on $d" "Nobody $verb on $d."
+  fi
+}
+
+cmd_balances() {
+  local from="" to="" a
+  for a in "$@"; do
+    case "$a" in
+      --from=*) from="${a#--from=}" ;;
+      --to=*)   to="${a#--to=}" ;;
+      *) die "unknown option for balances: $a (want --from=DATE --to=DATE)" 64 ;;
+    esac
+  done
+  ensure_tz
+  if [[ -n "$from" ]]; then from="$(day "$from")"; else from="$(day today -30)"; fi
+  if [[ -n "$to" ]]; then to="$(day "$to")"; else to="$(day today 90)"; fi
+  [[ "$from" > "$to" ]] && die "--from ($from) is after --to ($to)" 64
+  local list
+  list="$(reservations "checkOutFrom=$from" "checkOutTo=$to" \
+          | jq -c "$SLIM | map(select(.status != \"canceled\" and .balance > 0)) | sort_by(.check_out)")"
+  if (( JSON )); then
+    jq -cn --arg f "$from" --arg t "$to" --argjson r "$list" \
+      '{ok: true, kind: "balances", check_out_from: $f, check_out_to: $t, count: ($r | length),
+        total_owed: ([$r[].balance] | add // 0), reservations: $r}'
+  else
+    print_list "$list" "bookings that still owe money, checking out $from to $to" \
+      "No unpaid balances on bookings checking out $from to $to."
+    local n; n="$(jq length <<<"$list")"
+    (( n > 0 )) && printf '  total owed: %s (in the hotel'"'"'s currency)\n' "$(jq '[.[].balance] | add' <<<"$list")"
+    return 0
+  fi
+}
+
+cmd_availability() {
+  local from="" to="" adults=1 children=0 rooms=1 a
+  for a in "$@"; do
+    case "$a" in
+      --adults=*)   adults="${a#--adults=}" ;;
+      --children=*) children="${a#--children=}" ;;
+      --rooms=*)    rooms="${a#--rooms=}" ;;
+      -*) die "unknown option for availability: $a" 64 ;;
+      *) if [[ -z "$from" ]]; then from="$a"; elif [[ -z "$to" ]]; then to="$a"; else die "too many dates: availability FROM [TO]" 64; fi ;;
+    esac
+  done
+  [[ -n "$from" ]] || die "which night? 5dive $VERB availability FROM [TO], e.g. availability 2026-12-24" 64
+  local n
+  for n in "$adults" "$children" "$rooms"; do [[ "$n" =~ ^[0-9]{1,2}$ ]] || die "'$n' is not a number of guests or rooms" 64; done
+  [[ "$from" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || ensure_tz
+  from="$(day "$from")"
+  if [[ -n "$to" ]]; then to="$(day "$to")"; else to="$(day "$from" 1)"; fi
+  [[ "$from" < "$to" ]] || die "the check-out date ($to) must be after the check-in date ($from)" 64
+  local p body list
+  p="$(prop_arg)"
+  body="$(api getAvailableRoomTypes ${p:+"propertyIDs=$PROPERTY"} "startDate=$from" "endDate=$to" \
+          "rooms=$rooms" "adults=$adults" "children=$children" pageSize=100)"
+  list="$(jq -c '[(.data // [])[] as $p | ($p.propertyRooms // [])[] | {
+      room_type: (.roomTypeName // ""),
+      available: ((.roomsAvailable // 0) | tonumber? // 0),
+      rate: (.roomRate // null),
+      currency: (($p.propertyCurrency | if type == "array" then .[0] else . end) // {} | .currencyCode // null),
+      max_guests: (.maxGuests // null),
+      property: ($p.propertyID // "" | tostring)
+    }] | map(select(.available > 0))' <<<"$body")"
+  if (( JSON )); then
+    jq -cn --arg f "$from" --arg t "$to" --argjson a "$adults" --argjson c "$children" --argjson r "$rooms" --argjson l "$list" \
+      '{ok: true, kind: "availability", check_in: $f, check_out: $t, adults: $a, children: $c, rooms: $r,
+        rooms_free: ([$l[].available] | add // 0), room_types: $l}'
+  else
+    if [[ "$(jq length <<<"$list")" == 0 ]]; then
+      printf 'No free rooms for %s adult(s), %s child(ren), %s room(s), %s to %s.\n' "$adults" "$children" "$rooms" "$from" "$to"
+    else
+      printf 'Free rooms, %s to %s (%s adult(s), %s child(ren), %s room(s)):\n' "$from" "$to" "$adults" "$children" "$rooms"
+      jq -r '.[] | "  \(.room_type): \(.available) free" + (if .rate != null then ", \(.rate)\(if .currency then " " + .currency else "" end) a night" else "" end)' <<<"$list"
+    fi
+  fi
+}
+
+cmd_reservation() {
+  local id="${1:-}"
+  [[ -n "$id" ]] || die "which booking? 5dive $VERB reservation ID" 64
+  [[ "$id" =~ ^[A-Za-z0-9_-]{1,64}$ ]] || die "'$id' is not a Cloudbeds reservation ID" 64
+  local p body r
+  p="$(prop_arg)"
+  body="$(api getReservation "reservationID=$id" ${p:+"$p"})"
+  r="$(jq -c '.data as $d | ((($d.balanceDetailed // {}) | if type == "array" then (.[0] // {}) else . end) // {}) as $b | {
+      id: ($d.reservationID // "" | tostring),
+      guest: ($d.guestName // ""),
+      status: ($d.status // ""),
+      check_in: ($d.startDate // ""),
+      check_out: ($d.endDate // ""),
+      total: (($d.total // $b.grandTotal // 0) | tonumber? // 0),
+      paid: (($b.paid // 0) | tonumber? // 0),
+      balance: (($d.balance // 0) | tonumber? // 0),
+      rooms: [(($d.assigned // []) + ($d.unassigned // []))[] | {
+        room_type: (.roomTypeName // ""), room: (.roomName // null), guest: (.guestName // null),
+        check_in: (.startDate // null), check_out: (.endDate // null)}]
+    }' <<<"$body")"
+  if (( JSON )); then
+    jq -cn --argjson r "$r" '{ok: true, kind: "reservation", reservation: $r}'
+  else
+    jq -r '"Booking #\(.id): \(.guest), \(.check_in) to \(.check_out), \(.status)",
+           "  total \(.total), paid \(.paid), owes \(.balance)",
+           (.rooms[] | "  room: \(.room_type)" + (if .room then " (\(.room))" else " (not assigned yet)" end))' <<<"$r"
+  fi
+}
+
+cmd_status() {
+  local body list
+  body="$(api getHotels)"
+  list="$(jq -c '[(.data // [])[] | {id: (.propertyID // "" | tostring), name: (.propertyName // ""), currency: ((.propertyCurrency // {}) | if type == "array" then (.[0] // {}) else . end | .currencyCode // null), timezone: (.propertyTimezone // null)}]' <<<"$body")"
+  if (( JSON )); then
+    jq -cn --argjson l "$list" '{ok: true, connected: true, properties: $l}'
+  else
+    printf 'Cloudbeds is connected. The key reads %s propert%s:\n' "$(jq length <<<"$list")" "$( [[ "$(jq length <<<"$list")" == 1 ]] && echo y || echo ies)"
+    jq -r '.[] | "  \(.name) (property ID \(.id))"' <<<"$list"
+  fi
+}
+
+# ---- arguments -------------------------------------------------------------------------
+
+ARGS=()
+for a in "$@"; do
+  case "$a" in
+    --json) JSON=1 ;;
+    --property=*) PROPERTY="${a#--property=}" ;;
+    *) ARGS+=("$a") ;;
+  esac
+done
+set -- "${ARGS[@]+"${ARGS[@]}"}"
+[[ -z "$PROPERTY" || "$PROPERTY" =~ ^[0-9]{1,12}$ ]] || die "--property must be a Cloudbeds property ID (digits)" 64
+
+cmd="${1:-}"; [[ $# -gt 0 ]] && shift
+case "$cmd" in
+  ""|-h|--help|help) usage ;;
+  status)                 load_key; cmd_status "$@" ;;
+  arrivals|departures)    load_key; cmd_arrivals_departures "$cmd" "$@" ;;
+  availability|free)      load_key; cmd_availability "$@" ;;
+  balances|unpaid)        load_key; cmd_balances "$@" ;;
+  reservation|booking)    load_key; cmd_reservation "$@" ;;
+  *) die "unknown command: $cmd (see: 5dive $VERB --help)" 64 ;;
+esac
