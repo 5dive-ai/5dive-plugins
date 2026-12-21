@@ -203,7 +203,7 @@ describe('a second getUpdates consumer outside the session (live)', () => {
     const rival = rivalPoller(api.root)
     await until('bridge logs the 409 in plain words',
       () => b.stderr.includes('409 Conflict, another process is polling this bot token'), 20_000, () => b.stderr)
-    expect(b.stderr).toMatch(/getUpdates 409: (other local pollers on this box|no other poller on this box)/)
+    expect(b.stderr).toMatch(/getUpdates 409: (other local pollers under this seat|no other poller (on this box|under this seat))/)
     expect(existsSync(conflictFile)).toBe(true)
     const rec = JSON.parse(readFileSync(conflictFile, 'utf8'))
     expect(rec.since).toBeGreaterThan(0)

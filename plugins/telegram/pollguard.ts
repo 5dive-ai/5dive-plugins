@@ -26,6 +26,12 @@
 //      and writes CONFLICT (bot.conflict next to bot.lastpoll) with when it began;
 //      the first good poll removes it and logs how long the bridge was deaf.
 //
+// DIVE-11119: a bridge under ANOTHER seat's uid polls that seat's own bot, so it
+// is not a rival for this token. Only same-uid candidates are named as rivals;
+// other-uid matches are listed apart as "token not checked". A seat read another
+// seat's healthy bridge as the poller and asked for it to be killed, while the
+// real second poller (off the box) went unnamed.
+//
 // No grammy import: the test suite runs without plugin dependencies.
 
 import { readdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
@@ -49,19 +55,41 @@ export interface PollGuardOpts {
   /** Written while getUpdates answers 409; default bot.conflict beside lastPollFile. */
   conflictFile?: string
   /** Other local processes that may be polling this token; swappable for tests. */
-  rivals?: () => string[]
+  rivals?: () => LocalPollers
 }
 
 export const CONFLICT_FILE_NAME = 'bot.conflict'
 
+export interface LocalPollers {
+  /** Same uid as this bridge: the processes that can be on this bot's token. */
+  rivals: string[]
+  /** Telegram bridges under another uid: another seat's own bot, token not checked. */
+  others: string[]
+}
+
+/** The uid a process runs as (real uid), from /proc/<pid>/status; null when unreadable. */
+export function procUid(pid: number | string, procDir = '/proc'): number | null {
+  try {
+    const m = /^Uid:\s+(\d+)/m.exec(readFileSync(join(procDir, String(pid), 'status'), 'utf8'))
+    return m ? Number(m[1]) : null
+  } catch { return null }
+}
+
 /**
  * Other local processes that look like a getUpdates consumer: a Telegram bridge
  * server.ts, the team-bot listener, or a `telegram-discover` poll. Best effort and
- * read-only: it names candidates for the log (bot tokens redacted), it never signals them. The real
- * rival may be on another machine using the same token; then this list is empty.
+ * read-only: it names candidates for the log (bot tokens redacted), it never signals them.
+ * Only a candidate under this bridge's own uid goes in `rivals`: each seat runs its own
+ * bridge on its own bot, so another uid's match is listed in `others` (token not
+ * checked), and so is one whose uid cannot be read. The real rival may be on another
+ * machine using the same token; then `rivals` is empty.
  */
-export function localRivalPollers(selfPid: number = process.pid, procDir = '/proc'): string[] {
-  const out: string[] = []
+export function localPollerCandidates(
+  selfPid: number = process.pid,
+  procDir = '/proc',
+  selfUid: number | null = typeof process.getuid === 'function' ? process.getuid() : null,
+): LocalPollers {
+  const out: LocalPollers = { rivals: [], others: [] }
   let pids: string[] = []
   try { pids = readdirSync(procDir).filter(d => /^\d+$/.test(d)).sort((a, b) => Number(a) - Number(b)) } catch { return out }
   for (const d of pids) {
@@ -75,9 +103,17 @@ export function localRivalPollers(selfPid: number = process.pid, procDir = '/pro
       const st = readFileSync(join(procDir, d, 'stat'), 'utf8')
       ppid = st.slice(st.lastIndexOf(')') + 2).split(' ')[1] ?? '?'
     } catch {}
-    out.push(`pid ${pid} (ppid ${ppid}): ${redactTokens(cmd).slice(0, 160)}`)
+    const uid = procUid(d, procDir)
+    const line = `pid ${pid} (ppid ${ppid}): ${redactTokens(cmd).slice(0, 160)}`
+    if (selfUid !== null && uid === selfUid) out.rivals.push(line)
+    else out.others.push(`${line} [uid ${uid ?? '?'}]`)
   }
   return out
+}
+
+/** The same-uid candidates only: the processes that can be polling this bridge's token. */
+export function localRivalPollers(selfPid: number = process.pid, procDir = '/proc', selfUid?: number | null): string[] {
+  return localPollerCandidates(selfPid, procDir, selfUid).rivals
 }
 
 // A poller may carry a bot token on its command line; never copy one into a log.
@@ -106,12 +142,13 @@ export function createPollGuard(opts: PollGuardOpts) {
   const now = opts.now ?? Date.now
   const touch = opts.touch ?? touchLastPoll
   const conflictFile = opts.conflictFile ?? join(dirname(opts.lastPollFile), CONFLICT_FILE_NAME)
-  const rivals = opts.rivals ?? (() => localRivalPollers())
+  const rivals = opts.rivals ?? (() => localPollerCandidates())
   let failing = 0
   let lastLogAt = Number.NEGATIVE_INFINITY
   let conflictSince = 0
   let conflicts = 0
   let seen: string[] = []
+  let others: string[] = []
   // A bot.conflict may exist: ours, or one an earlier process left when it died mid-conflict.
   let conflictFileMaybe = true
 
@@ -131,14 +168,21 @@ export function createPollGuard(opts: PollGuardOpts) {
     const loud = first || t - lastLogAt >= logEveryMs
     failed(`409 Conflict, another process is polling this bot token and owner messages go to it, not here (${desc})`, first)
     if (loud) {
-      seen = rivals()
+      const found = rivals()
+      seen = found.rivals
+      others = found.others
+      const otherNote = others.length
+        ? `; other Telegram bridges on this box (token not checked, another seat's own bot): ${others.join(' | ')}`
+        : ''
       opts.log(seen.length
-        ? `getUpdates 409: other local pollers on this box: ${seen.join(' | ')}`
-        : 'getUpdates 409: no other poller on this box, so the token is in use somewhere else')
+        ? `getUpdates 409: other local pollers under this seat: ${seen.join(' | ')}${otherNote}`
+        : others.length
+          ? `getUpdates 409: no other poller under this seat, so the token is in use somewhere else${otherNote}`
+          : 'getUpdates 409: no other poller on this box, so the token is in use somewhere else')
     }
     conflictFileMaybe = true
     try {
-      writeFileSync(conflictFile, JSON.stringify({ since: conflictSince, last: t, count: conflicts, description: desc, local_rivals: seen }) + '\n')
+      writeFileSync(conflictFile, JSON.stringify({ since: conflictSince, last: t, count: conflicts, description: desc, local_rivals: seen, other_bridges_token_not_checked: others }) + '\n')
     } catch {}
   }
   const onGoodPoll = () => {
