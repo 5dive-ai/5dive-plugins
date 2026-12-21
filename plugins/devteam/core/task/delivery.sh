@@ -260,6 +260,9 @@ _task_grade_table() {  # <ident> <check> <stored-mutant> <claimed-failing-csv> [
   }
   local tmo=(); command -v timeout >/dev/null 2>&1 \
     && tmo=(timeout "${FIVEDIVE_CONTROL_ARM_TIMEOUT:-900}")
+  # DIVE-11187: these commands run with the delivering seat's own rights. The
+  # helper is the CLI's (src/lib/board_hop.sh); an older CLI has none.
+  local own=(command); declare -F _own_rights_run >/dev/null 2>&1 && own=(_own_rights_run)
   local flags="" lines=""
 
   # ── suite: the harness at the delivered sha, from a CLEAN checkout ──────────
@@ -270,7 +273,7 @@ _task_grade_table() {  # <ident> <check> <stored-mutant> <claimed-failing-csv> [
     _TASK_GRADE_RC=2; return 2
   fi
   _gt_wts+=("$wtS")
-  if outS=$( (cd "$wtS" && "${tmo[@]}" bash -c "$check") 2>&1 ); then rcS=0; else rcS=$?; fi
+  if outS=$( (cd "$wtS" && "${own[@]}" "${tmo[@]}" bash -c "$check") 2>&1 ); then rcS=0; else rcS=$?; fi
   cS=$(_task_grade_arm_counts "$outS")
   lines+="suite   ${check}"$'\n'"        head @ ${sha:0:12}   $(awk '{printf "%s pass %s fail", $1, $2}' <<<"$cS")  rc=${rcS}"$'\n'
   if (( rcS != 0 )); then
@@ -322,7 +325,7 @@ _task_grade_table() {  # <ident> <check> <stored-mutant> <claimed-failing-csv> [
           ctl_line="control DID NOT APPLY — ${srcs[*]} is byte-identical at ${base:0:12} and ${sha:0:12}, so this arm graded the delivered tree twice"
           flags+="CONTROL-NOT-APPLIED"$'\n'
         else
-          if outC=$( (cd "$wtC" && "${tmo[@]}" bash -c "$check") 2>&1 ); then rcC=0; else rcC=$?; fi
+          if outC=$( (cd "$wtC" && "${own[@]}" "${tmo[@]}" bash -c "$check") 2>&1 ); then rcC=0; else rcC=$?; fi
           cC=$(_task_grade_arm_counts "$outC")
           local pC fC idsC; read -r pC fC idsC <<<"$cC"
           ctl_line="control ${srcs[*]} @ ${base:0:12}   ${pC} pass ${fC} fail  rc=${rcC}  failing={${idsC}}"
@@ -371,7 +374,7 @@ _task_grade_table() {  # <ident> <check> <stored-mutant> <claimed-failing-csv> [
       flags+="MUTANT-NOT-RUN:${mid}"$'\n'; continue
     fi
     _gt_wts+=("$wtM")
-    if outM=$( (cd "$wtM" && "${tmo[@]}" bash -c "$mcmd") 2>&1 ); then rcM=0; else rcM=$?; fi
+    if outM=$( (cd "$wtM" && "${own[@]}" "${tmo[@]}" bash -c "$mcmd") 2>&1 ); then rcM=0; else rcM=$?; fi
     if (( rcM != 0 )); then
       lines+="mutant  ${mid}  BROKEN CONTROL — the mutant command itself exited ${rcM}, so no mutated tree was produced and the check was never given a chance to fail"$'\n'
       lines+="        ${mcmd}"$'\n'"        $(printf '%s\n' "$outM" | tail -n 5 | tr '\n' ' ')"$'\n'
@@ -385,7 +388,7 @@ _task_grade_table() {  # <ident> <check> <stored-mutant> <claimed-failing-csv> [
       lines+="mutant  ${mid}  DID NOT APPLY — the tree is unchanged, so this arm graded the delivered tree again"$'\n'
       flags+="MUTANT-NOT-APPLIED:${mid}"$'\n'; continue
     fi
-    if outMc=$( (cd "$wtM" && "${tmo[@]}" bash -c "$check") 2>&1 ); then rcMc=0; else rcMc=$?; fi
+    if outMc=$( (cd "$wtM" && "${own[@]}" "${tmo[@]}" bash -c "$check") 2>&1 ); then rcMc=0; else rcMc=$?; fi
     if (( rcMc == 0 )); then
       lines+="mutant  ${mid}  SURVIVED — the check still passes on the mutated tree (${mcmd})"$'\n'
       flags+="MUTANT-SURVIVED:${mid}"$'\n'
@@ -756,6 +759,7 @@ _task_grade_derive_check() {  # <id> <ident> <result>
   fi
   _TASK_GRADE_DERIVED_REPO="$repo"
   db "UPDATE tasks SET verify_command=$(sqlq "$_check"), review_mode='check' WHERE id=${id};"
+  _task_check_author_is_me "$id"
   warn "$ident: graded by the COMPUTED PASS (DIVE-4825) — the check was derived from your CHECKED line ('${_check}') and no grader session is booked unless the table flags. File --review=<seat> if a seat's judgement, not a computed table, is what this row needs."
   return 0
 }
@@ -804,17 +808,46 @@ _task_grade_underive() {  # <id> <mode-before>
 # handoff clock is started, so no reject is needed to undo one.
 #
 # rc: 0 = graded here (caller must not route) · 1 = not command-graded.
+# DIVE-11187: the row's grading commands are the delivering seat's from here on.
+# A store from an older CLI has no such column, and skips it.
+_task_check_author_is_me() {  # <id>
+  db "UPDATE tasks SET verify_command_by=$(sqlq "$(task_actor "")") WHERE id=${1};" 2>/dev/null || true
+}
+
+# DIVE-11187: a check or a mutant another seat stored does not run as this one
+# unless that seat may already act for it (_task_stored_check_runner, the CLI's
+# rule). The maker reads it and passes it back, which makes it theirs. Asked
+# BEFORE anything is written: naming a new author first would clear the rest.
+_task_deliver_author_guard() {  # <id> <ident> <mode> <stored check> <given check> <given mutant>
+  declare -F _task_stored_check_runner >/dev/null 2>&1 || return 0
+  local mutant need="" show=""
+  mutant=$(db "SELECT COALESCE(mutant_command,'') FROM tasks WHERE id=${1};" 2>/dev/null || printf '')
+  if [[ -n "$4" && -z "$5" ]] && [[ "$3" == check || -n "$6" ]]; then
+    need+=' --verify="<the check>"'; show+=$'\n'"  check:  $4"
+  fi
+  if [[ -n "$mutant" && -z "$6" ]] && ! mutant_escape_reason "$mutant" >/dev/null; then
+    need+=' --mutant="<the mutant>"'; show+=$'\n'"  mutant: $mutant"
+  fi
+  [[ -n "$need" ]] || return 0
+  _task_stored_check_runner "$1"
+  [[ -z "$_TASK_CHECK_REFUSE" && "${_TASK_CHECK_RUNNER[0]:-}" == _own_rights_run ]] && return 0
+  policy_refuse "$E_CONFLICT" stored-check-author DIVE-11187 "$2" \
+    "$2 stores a command that grades it, and ${_TASK_CHECK_REFUSE:-another seat wrote it}, so it was NOT run and nothing was handed off. Read it, and if it is safe to run as you, deliver again with:${need}${show}"
+}
+
 _task_deliver_command_grade() {  # <id> <ident> <cmd-given-at-delivery> <result> <want_result> [mutant-given-at-delivery]
   local id="$1" ident="$2" given="${3:-}" result="${4:-}" want_result="${5:-0}" given_mutant="${6:-}"
   local mode stored
   mode=$(db "SELECT COALESCE(review_mode,'') FROM tasks WHERE id=${id};" 2>/dev/null || printf '')
   stored=$(db "SELECT COALESCE(verify_command,'') FROM tasks WHERE id=${id};" 2>/dev/null || printf '')
+  _task_deliver_author_guard "$id" "$ident" "$mode" "$stored" "$given" "$given_mutant"
   # DIVE-4623: a control named at delivery is persisted for the same reason the
   # command is — a grade whose negative control lives only in one process's argv
   # is not reproducible, and reproducibility is the whole reason a command may
   # stand in for a grader.
   if [[ -n "$given_mutant" ]]; then
     db "UPDATE tasks SET mutant_command=$(sqlq "$given_mutant") WHERE id=${id};"
+    _task_check_author_is_me "$id"
   fi
   if [[ -n "$given" ]]; then
     # A command supplied at delivery is PERSISTED, so a later re-grade, a
@@ -822,6 +855,7 @@ _task_deliver_command_grade() {  # <id> <ident> <cmd-given-at-delivery> <result>
     # whose command lives only in one process's argv is not reproducible, and
     # reproducibility is the entire reason a command may stand in for a grader.
     db "UPDATE tasks SET verify_command=$(sqlq "$given") WHERE id=${id};"
+    _task_check_author_is_me "$id"
     stored="$given"
     case "$(review_mode_kind "$mode" 2>/dev/null || printf invalid)" in
       check) : ;;

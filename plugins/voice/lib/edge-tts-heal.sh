@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# edge-tts-heal — upgrade edge-tts in the voice venv, at most once an hour, so
-# a box heals itself when Microsoft rotates the free voice's client token
-# (DIVE-7409). Installed to /usr/local/lib/5dive/edge-tts-heal; 5dive-speak runs
+# edge-tts-heal — put the edge-tts this box's voice setup pins into the voice
+# venv, at most once an hour, so a box that is behind heals itself when Microsoft
+# rotates the free voice's client token (DIVE-7409). Installed to /usr/local/lib/5dive/edge-tts-heal; 5dive-speak runs
 # it (through `sudo -n` when the caller is a seat that cannot write the venv)
 # after edge-tts has failed, and retries the reply only on exit 0.
 #
@@ -13,16 +13,18 @@
 #
 # It takes no arguments on purpose: the sudoers line that lets every seat run
 # it allows exactly this command with no arguments, so a seat can make it
-# upgrade one package from PyPI and nothing else.
+# install the pinned edge-tts and nothing else. The pin is a hash-locked file
+# beside this script (DIVE-11187): pip refuses any other version or file. A newer
+# edge-tts reaches the box when a voice release raises the pin.
 #
 # Exit: 0 edge-tts changed version (now or in the last few minutes, by another
-# caller): try again · 1 nothing changed (already the newest, or pip failed)
+# caller): try again · 1 nothing changed (already the pinned one, or pip failed)
 # · 75 already tried within the hour · 2 no edge-tts venv on this box.
 set -uo pipefail
 
 VENV="${VOICE_VENV:-/home/claude/.venv}"
 STATE="${VOICE_HEAL_STATE:-${STATE_DIR:-/var/lib/5dive}/voice/edge-tts-heal}"
-REQ="${EDGE_TTS_REQ:-edge-tts>=7.3.1}"
+LOCK="${EDGE_TTS_LOCK:-/usr/local/lib/5dive/edge-tts.lock}"
 EVERY="${VOICE_HEAL_EVERY:-3600}"   # seconds between upgrade attempts
 FRESH=300                           # an upgrade this recent counts for every caller
 
@@ -30,6 +32,7 @@ FRESH=300                           # an upgrade this recent counts for every ca
 # DIVE-7559: local-only mode — no pip from the internet, and nothing speaks
 # with edge-tts anyway (5dive-speak is off). Same code as "no venv": nothing to do.
 [[ -e "${FIVE_LOCAL_ONLY_FILE:-/etc/5dive/local-only}" ]] && exit 2
+[[ -r "$LOCK" ]] || { echo "edge-tts-heal: $LOCK is missing; run: sudo 5dive voice setup" >&2; exit 1; }
 mkdir -p "$(dirname "$STATE")" 2>/dev/null || true
 
 # One caller upgrades; the rest wait for it and then read its result, so a
@@ -57,7 +60,7 @@ pip=("$VENV/bin/pip")
 [[ $EUID -eq 0 && "$owner" != root ]] && pip=(runuser -u "$owner" -- "$VENV/bin/pip")
 
 before=$(ver)
-if ! timeout 120 "${pip[@]}" install --quiet --disable-pip-version-check --upgrade "$REQ" >&2; then
+if ! timeout 120 "${pip[@]}" install --quiet --disable-pip-version-check --require-hashes -r "$LOCK" >&2; then
   echo "edge-tts-heal: could not upgrade edge-tts (${before:-unknown} kept)" >&2
   exit 1
 fi
@@ -69,5 +72,5 @@ if [[ -n "$after" && "$before" != "$after" ]]; then
   echo "edge-tts-heal: upgraded edge-tts ${before:-unknown} -> $after" >&2
   exit 0
 fi
-echo "edge-tts-heal: edge-tts ${after:-unknown} is already the newest" >&2
+echo "edge-tts-heal: edge-tts ${after:-unknown} is already the pinned one" >&2
 exit 1

@@ -246,6 +246,23 @@ step_apt() {
   ok "ffmpeg installed"
 }
 
+# DIVE-11187: edge-tts is installed only from this hash-locked file: one version
+# of it and of each package it needs, and pip refuses any other file. Microsoft
+# rotates the token edge-tts sends now and then; the answer is a release that
+# raises the pin, never "whatever is newest tonight".
+EDGE_TTS_LOCK="${EDGE_TTS_LOCK:-/usr/local/lib/5dive/edge-tts.lock}"
+# Two installers write this path (the voice plugin and the API's own copy), so
+# the newer pin stays: neither can put an older edge-tts back.
+edge_lock_version() { sed -n 's/^edge-tts==\([0-9.]*\).*/\1/p' | head -1; }
+install_edge_lock() {
+  local have="" ship
+  ship=$(edge_lock_version < "$(payload edge-tts.lock)")
+  [[ -s "$EDGE_TTS_LOCK" ]] && have=$(edge_lock_version < "$EDGE_TTS_LOCK")
+  [[ -n "$have" && "$have" != "$ship" && "$(printf '%s\n' "$have" "$ship" | sort -V | tail -1)" == "$have" ]] && return 0
+  mkdir -p "$(dirname "$EDGE_TTS_LOCK")"
+  write_atomic "$EDGE_TTS_LOCK" 644 < "$(payload edge-tts.lock)"
+}
+
 step_pip() {
   say "Step 2/6 — faster-whisper + edge-tts (pip, claude venv)"
   # DIVE-5614, solar-shell 2026-10-05: Ubuntu's python3 has no ensurepip until
@@ -277,10 +294,6 @@ step_pip() {
   # 1.2.1 still passes: every transcribe 500s. Hold av below 19 until a
   # faster-whisper release stops passing it. Re-running this step on a box that
   # already got av 19 downgrades it.
-  # edge-tts talks to an unofficial Microsoft endpoint whose client token
-  # Microsoft rotates; 7.2.8 got a 403 on 2026-10-17 and 7.3.1 works. The floor
-  # keeps a cached older wheel off a fresh install. The box's nightly upgrades
-  # edge-tts past it from then on (5dive-setup-voice tts, DIVE-6436).
   # DIVE-7559: under local-only mode edge-tts is left out. It is Microsoft's
   # online voice and 5dive-speak is off there, so installing it only adds a
   # client for a service the box must never call.
@@ -289,7 +302,9 @@ step_pip() {
     ok "faster-whisper installed (local-only mode: no edge-tts, speaking is off)"
     return 0
   fi
-  as_claude "$VENV/bin/pip" install --quiet --upgrade faster-whisper 'edge-tts>=7.3.1' 'av<19'
+  as_claude "$VENV/bin/pip" install --quiet --upgrade faster-whisper 'av<19'
+  install_edge_lock
+  as_claude "$VENV/bin/pip" install --quiet --require-hashes -r "$EDGE_TTS_LOCK"
   # edge-tts is used directly by agents; whisper is called via the HTTP service
   # below, so no need to symlink faster-whisper.
   if [[ -x "$VENV/bin/edge-tts" ]]; then
@@ -441,7 +456,7 @@ step_service() {
 # DIVE-7409: 5dive-speak upgrades edge-tts itself when Microsoft refuses the
 # old one, and a seat cannot write the venv. One sudoers line lets every seat
 # run edge-tts-heal, as root, with NO arguments ("" in sudoers), so all a seat
-# can make it do is upgrade one package, at most once an hour. Checked by
+# can make it do is install the pinned edge-tts, at most once an hour. Checked by
 # visudo before it goes live: a bad file in sudoers.d breaks sudo box-wide.
 EDGE_HEAL_BIN="${EDGE_HEAL_BIN:-/usr/local/lib/5dive/edge-tts-heal}"
 EDGE_HEAL_SUDOERS="${EDGE_HEAL_SUDOERS:-/etc/sudoers.d/5dive-edge-tts-heal}"
@@ -450,7 +465,7 @@ install_edge_heal_sudoers() {
   tmp="$(mktemp "$(dirname "$EDGE_HEAL_SUDOERS")/.5dive-edge-tts-heal.XXXXXX")" || { warn "could not write $EDGE_HEAL_SUDOERS"; return 0; }
   printf '%s\n' \
     "# Managed by 5dive voice setup. Do not edit by hand; setup rewrites it." \
-    "# Any seat may upgrade edge-tts after Microsoft refuses the old one: one exact" \
+    "# Any seat may install the pinned edge-tts after Microsoft refuses the old one: one exact" \
     "# command, no arguments, rate-limited inside to once an hour." \
     "%claude ALL=(root) NOPASSWD: $EDGE_HEAL_BIN \"\"" > "$tmp"
   chmod 440 "$tmp"
@@ -484,6 +499,7 @@ step_wrapper() {
   write_atomic /usr/local/bin/5dive-video-digest 755 < "$(payload 5dive-video-digest.sh)"
   ok "5dive-video-digest installed at /usr/local/bin/5dive-video-digest"
 
+  install_edge_lock
   write_atomic "$EDGE_HEAL_BIN" 755 < "$(payload edge-tts-heal.sh)"
   install_edge_heal_sudoers
 
@@ -706,7 +722,7 @@ main() {
   # Fail on an incomplete plugin tree BEFORE the first apt install, not in the
   # middle of step 4 with a service already enabled.
   local p
-  for p in whisper-service.py voice-backend.sh 5dive-transcribe.sh 5dive-speak.sh 5dive-video-digest.sh edge-tts-heal.sh; do
+  for p in whisper-service.py voice-backend.sh 5dive-transcribe.sh 5dive-speak.sh 5dive-video-digest.sh edge-tts-heal.sh edge-tts.lock; do
     payload "$p" >/dev/null
   done
   case "$cmd" in

@@ -1,5 +1,15 @@
 ## Unreleased
 
+### Fixed — voice 1.13.1 mirror: edge-tts is installed from a hash-locked file (DIVE-11187)
+
+- `plugins/voice` re-synced byte for byte from 5dive-ai/5dive-voice `9faafea` (1.13.1). Setup and the self-repair install the one version in `lib/edge-tts.lock`, with hashes, and never a newer one on their own. When Microsoft refuses that version, a voice release raises the pin.
+
+### Fixed — devteam 0.4.12: the commands that grade a delivery run with the delivering seat's own rights (DIVE-11187)
+
+- `task deliver` runs the row's check, its control and its mutants through the CLI's own-rights helper. Takes effect with the CLI release that carries the helper.
+- A check or mutant another standard seat stored is not run as the maker: read it and pass it back with `--verify="<the check>"` / `--mutant="<the mutant>"`. One from an admin seat or the owner runs as before.
+- `tests/devteam/task_deliver_own_rights_unit.sh`: 14 arms.
+
 ### Added — cloudbeds 0.1.0: a hotel's agents read its Cloudbeds bookings with the hotel's own API key (DIVE-11158)
 
 - lodar 2026-12-21: hotel staff agents (Desk, Tally, Theo) stay generic office help until they can read the hotel's booking system. New plugin `cloudbeds@5dive-plugins`, verb `5dive cloudbeds` plus a skill every agent reads. Read only: `status`, `arrivals [DATE]`, `departures [DATE]`, `availability FROM [TO] [--adults --children --rooms]`, `balances [--from --to]`, `reservation ID`, each with `--json` and `--property=ID`.
