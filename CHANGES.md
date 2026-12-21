@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Fixed — telegram 0.5.168, telegram-codex 0.5.79, telegram-grok 0.5.52, telegram-agy 0.5.52, telegram-opencode 0.5.24, telegram-pi 0.1.21: a 409 no longer names another seat's bridge as the rival poller (DIVE-11119)
+
+- teal-fox triage DIVE-11116: on a 409 Conflict, `pollguard.ts` listed every Telegram bridge on the box as "other local pollers" for this bot. Another seat's bridge runs under its own uid on its own bot, so it is not a rival. A seat read another seat's healthy bridge as the poller and asked an admin to kill it; the real second poller (off the box) went unnamed.
+- `localPollerCandidates` (byte copy in all six bridges) reads each candidate's uid from `/proc/<pid>/status`. Only same-uid candidates are rivals; other-uid matches, and any whose uid cannot be read, are logged apart as "other Telegram bridges on this box (token not checked, another seat's own bot)". With no same-uid candidate the log says the token is in use somewhere else. `bot.conflict` keeps `local_rivals` (same uid only) and adds `other_bridges_token_not_checked`.
+- `test/dive11119-409-rival-uid.test.ts`: 37 arms over a fake `/proc` for every copy, including the same-uid duplicate negative control; 37 red on the pre-fix tree. DIVE-7825 and DIVE-8896 pins moved to the new wording.
+
 ### Added — memory-cap 0.1.0: an opt-in memory cap for every agent, moved out of the 5dive CLI (DIVE-11087)
 
 - The 5dive CLI no longer caps agent memory (DIVE-11084: a default cap stopped heavy jobs such as video editing on servers that never asked for one). A server that wants the cap now installs `memory-cap@5dive-plugins` and runs `sudo 5dive memory-cap on`.

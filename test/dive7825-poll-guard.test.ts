@@ -138,13 +138,13 @@ describe('pollguard: a 409 from a second getUpdates consumer is a deaf window, n
     const conflictFile = join(dir, 'bot.conflict')
     let clock = 1_000
     const lines: string[] = []
-    const guard = createPollGuard({ lastPollFile, log: l => lines.push(l), now: () => clock, rivals: () => ['pid 77 (ppid 1): bun /x/telegram-agy/server.ts'] })
+    const guard = createPollGuard({ lastPollFile, log: l => lines.push(l), now: () => clock, rivals: () => ({ rivals: ['pid 77 (ppid 1): bun /x/telegram-agy/server.ts'], others: [] }) })
     touchLastPoll(lastPollFile, 1)
 
     for (let i = 0; i < 5; i++) { clock += 3_000; expect(await guard(() => Promise.resolve(CONFLICT), 'getUpdates', { timeout: 30 })).toEqual(CONFLICT) }
     expect(readFileSync(lastPollFile, 'utf8')).toBe('1') // red before DIVE-8896: every 409 touched it
     expect(lines[0]).toMatch(/^getUpdates failed \(1 in a row\): 409 Conflict, another process is polling this bot token and owner messages go to it, not here \(Conflict: terminated/)
-    expect(lines[1]).toBe('getUpdates 409: other local pollers on this box: pid 77 (ppid 1): bun /x/telegram-agy/server.ts')
+    expect(lines[1]).toBe('getUpdates 409: other local pollers under this seat: pid 77 (ppid 1): bun /x/telegram-agy/server.ts')
     expect(lines.length).toBe(2) // rate-limited, not one line per retry
     const rec = JSON.parse(readFileSync(conflictFile, 'utf8'))
     expect(rec).toMatchObject({ since: 4_000, last: 16_000, count: 5, local_rivals: ['pid 77 (ppid 1): bun /x/telegram-agy/server.ts'] })
@@ -158,7 +158,7 @@ describe('pollguard: a 409 from a second getUpdates consumer is a deaf window, n
 
   test('409 with no local rival says the token is used elsewhere', async () => {
     const lines: string[] = []
-    const guard = createPollGuard({ lastPollFile: join(tmp(), 'lp'), log: l => lines.push(l), rivals: () => [] })
+    const guard = createPollGuard({ lastPollFile: join(tmp(), 'lp'), log: l => lines.push(l), rivals: () => ({ rivals: [], others: [] }) })
     await guard(() => Promise.resolve(CONFLICT), 'getUpdates', { timeout: 30 })
     expect(lines[1]).toBe('getUpdates 409: no other poller on this box, so the token is in use somewhere else')
   })
@@ -187,6 +187,7 @@ describe('pollguard: a 409 from a second getUpdates consumer is a deaf window, n
       mkdirSync(join(proc, String(pid)))
       writeFileSync(join(proc, String(pid), 'cmdline'), argv.join('\0') + '\0')
       writeFileSync(join(proc, String(pid), 'stat'), `${pid} (bun) S ${ppid} 1 1 0`)
+      writeFileSync(join(proc, String(pid), 'status'), `Name:\tbun\nUid:\t1001\t1001\t1001\t1001\n`)
     }
     mk(10, ['bun', '/home/a/.gemini/extensions/telegram-agy/server.ts'], 1)
     mk(11, ['bun', '/home/a/.gemini/extensions/telegram-agy/server.ts'], 5)
@@ -195,7 +196,7 @@ describe('pollguard: a 409 from a second getUpdates consumer is a deaf window, n
     mk(14, ['bun', '/srv/app/server.ts'], 1)
     mk(15, ['curl', 'https://api.telegram.org/bot123456789:AAHfake_token-value_abcdefghijk/getUpdates', 'telegram-discover'], 9)
     mkdirSync(join(proc, 'self'))
-    expect(localRivalPollers(11, proc)).toEqual([
+    expect(localRivalPollers(11, proc, 1001)).toEqual([
       'pid 10 (ppid 1): bun /home/a/.gemini/extensions/telegram-agy/server.ts',
       'pid 12 (ppid 1): bun /usr/lib/5dive/team-bot-listener.ts',
       'pid 13 (ppid 9): bash /usr/bin/5dive agent telegram-discover aisha',
