@@ -1,5 +1,14 @@
 ## Unreleased
 
+### Added — cloudbeds 0.1.0: a hotel's agents read its Cloudbeds bookings with the hotel's own API key (DIVE-11158)
+
+- lodar 2026-12-21: hotel staff agents (Desk, Tally, Theo) stay generic office help until they can read the hotel's booking system. New plugin `cloudbeds@5dive-plugins`, verb `5dive cloudbeds` plus a skill every agent reads. Read only: `status`, `arrivals [DATE]`, `departures [DATE]`, `availability FROM [TO] [--adults --children --rooms]`, `balances [--from --to]`, `reservation ID`, each with `--json` and `--property=ID`.
+- Cloudbeds API v1.3 (`getHotels`, `getHotelDetails`, `getReservations` paged to the end, `getReservation`, `getAvailableRoomTypes`), key as `x-api-key`. "today" is the hotel's date from its Cloudbeds timezone. A 429 is retried once.
+- The key is the owner's own, saved through the secret link (`task need --type=secret --secret-key=CLOUDBEDS_API_KEY --connector=tools`) into `tools.sh`; read from the environment, else that one line (never sourced). It reaches curl on stdin (`-K -`), never argv, and a Cloudbeds error that echoes it is masked.
+- A Cloudbeds error sent as HTTP 200 with `success: false` is an error (exit 7), never an empty hotel. Big hotels work: lists move on stdin, not as one argument (Linux caps that at 128 KB, about 400 bookings). A list cut at 2000 bookings says INCOMPLETE, and `--json` carries `truncated` and `note` (DIVE-11189).
+- README carries the owner's how-to (where to click in Cloudbeds, and what a plan without API access shows).
+- `test/cloudbeds-plugin.test.ts`: 29 arms against a stub Cloudbeds API; three mutations (key on argv, no balance filter, server clock for "today") each turn arms red. Not yet run against a real Cloudbeds property: a sandbox comes by email request to Cloudbeds.
+
 ### Fixed — browser 1.118.3 mirror: a check or take-over ask's picture is readable by the partner download (DIVE-11100)
 
 - `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser main 31befe3 (1.118.3, #233). The ask's snapshot now goes to `~/.5dive-browser-asks` under the seat's home, so a 0700 `~/.cache/5dive-browser` no longer turns the partner's file read into a 502. Day-old pictures in the old folder are cleared.

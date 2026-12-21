@@ -90,6 +90,13 @@
       "category": "productivity",
       "source": "./plugins/hosted",
       "homepage": "https://github.com/5dive-ai/5dive-plugins/tree/main/plugins/hosted"
+    },
+    {
+      "name": "cloudbeds",
+      "description": "Your hotel's agents read its Cloudbeds bookings with the hotel's own API key: today's arrivals and departures, free rooms on a date, and unpaid balances. Read only: nothing is booked, changed or cancelled.",
+      "category": "productivity",
+      "source": "./plugins/cloudbeds",
+      "homepage": "https://github.com/5dive-ai/5dive-plugins/tree/main/plugins/cloudbeds"
     }
   ]
 }
