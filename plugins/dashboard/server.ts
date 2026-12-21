@@ -40,6 +40,7 @@ import { API_BASE_FILE_DEFAULT, readApiBaseFile, resolveApiBase } from './apibas
 import { DEFAULT_TIMINGS, startGrokDispatcher, tmuxPane } from './grokdispatch.ts'
 import { AGY_DEFAULT_TIMINGS, startAgyDispatcher } from './agydispatch.ts'
 import { OWNER_CHAT_RULE } from './ownerchatrule.ts'
+import { makeConnectorMirror, telegramTarget } from './connectormirror.ts'
 import { openclawTurn, openclawTurnTimeoutS, startOpenclawDispatcher } from './openclawdispatch.ts'
 import { cliTurn, cliTurnTimeoutS, readerActive, startCliDispatcher } from './clidispatch.ts'
 import { makeRouteProbe, makeSessionInjector, formatInjection, PaneDialogOpen } from './channelroute.ts'
@@ -509,6 +510,9 @@ const mcp = new Server(
       '',
       'Replies to source="dashboard" messages must use THIS reply tool, never the telegram one — each channel routes to its own surface.',
       '',
+      // DIVE-11151: the owner's own assistant writes here too (connectormirror.ts).
+      'A message whose user ends in "(via connector)", such as user="ChatGPT (via connector)", was sent by the owner\'s own AI assistant through the 5dive connector, not typed by the owner. Answer it with this reply tool like any other: the assistant reads your answer here and carries on, and a copy of the exchange goes to the owner\'s Telegram by itself. Do not send it on Telegram yourself.',
+      '',
       'If channels are off in this session, a dashboard message is typed into the session instead, behind a "[dashboard] Inbound 5dive dashboard chat message" line, as the same <channel> tag. Answer it the same way: this reply tool, with its chat_id.',
       '',
       'Voice notes: a message whose text starts with "[voice note]" was SPOKEN by the user in the web chat; the rest of the text is its transcript, made on this box. If the tag has attachment_kind="voice" and audio_path instead, the note was not heard yet: run `5dive-transcribe <audio_path>` and answer what it says. Either way it is a voice note and the user is waiting in a live conversation: reply FIRST, before any other tool (no memory, journal or Telegram lookups unless the note asks for them), with ONE reply call that sets voice: true. That sends your text and then speaks it as a voice note made on this box, so do not run 5dive-speak yourself. Keep that reply short and spoken: one to three sentences, no lists, links or code. A typed message gets text only.',
@@ -751,9 +755,19 @@ function noteInbound(chatId: string, text: string): void {
   } catch {}
 }
 
+// DIVE-11151: the agent's answer to a message the owner's ChatGPT (or Claude)
+// sent through the connector is copied to the owner's Telegram (connectormirror.ts).
+const TELEGRAM_STATE_DIR = process.env.TELEGRAM_STATE_DIR ?? join(homedir(), '.claude', 'channels', 'telegram')
+const connectorMirror = makeConnectorMirror({
+  agent: AGENT || 'agent',
+  target: () => telegramTarget(TELEGRAM_STATE_DIR),
+  log: line => process.stderr.write(`dashboard channel: ${line}\n`),
+})
+
 let dispatcherInboxSeq = 0
 async function deliverInbound(id: string, text: string, meta: Record<string, unknown>): Promise<void> {
   noteInbound(String(meta.chat_id ?? 'dashboard'), text)
+  connectorMirror.inbound(String(meta.chat_id ?? 'dashboard'), meta.user, text)
   if (!DISPATCHER_ADAPTER) {
     const chatId = String(meta.chat_id ?? 'dashboard')
     if (answerLimitOffer(chatId, text)) return
@@ -1829,6 +1843,8 @@ async function sendReplyAndVoice(args: ReplyArgs, voice: VoiceReply | null): Pro
     process.stderr.write(`dashboard channel: this relay cannot carry this question (5dive self-update brings it); question sent as text\n`)
     res = await postReply(chatId, numberedText(text, question), sent, null, false)
   }
+  // DIVE-11151: a clear chat only (an encrypted one returned above); never waits on Telegram.
+  if (rawText.trim()) void connectorMirror.replied(chatId, rawText).catch(() => {})
   const j = (await res.json().catch(() => null)) as { id?: number } | null
   const sentLine = `sent (id: ${j?.id ?? '?'})`
   if (!voice) return sentLine

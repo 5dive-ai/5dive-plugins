@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Added — dashboard 0.5.59: a message the owner's ChatGPT sends an agent is copied, with the answer, to his Telegram (DIVE-11151)
+
+- lodar 2026-12-21: when the ChatGPT he connected (the 5dive connector) wrote to an agent, the agent answered in the app chat, and with Telegram as his home channel he had to keep switching to see it.
+- The answer still goes to the app chat with the reply tool, and that is where ChatGPT reads it (`agents_read`, or its `agent.message` event). Its conversation carries on by itself. New `connectormirror.ts`: an inbound whose sender is `<name> (via connector)` (5dive-api `inboxSender`) opens a 30-minute window on that chat. Each answer the agent sends on it in a clear chat then also goes to the owner's Telegram DM, sent by the agent's own bot as one plain message: "via ChatGPT, in your app chat", ChatGPT's message (first copy only), then the agent's answer. The owner's DM comes from `last-human-chat.json` when it is on the allowlist, otherwise from the first `allowFrom` entry. A group or topic is never a target. With no Telegram there is no copy. A Telegram failure is logged and never fails the reply. `FIVEDIVE_NOTIFY_DRYRUN` logs instead of sending. The owner writing on that chat closes the window.
+- The agent's instructions now say who `(via connector)` is, and that it should answer with the reply tool and not send the message on Telegram itself.
+- `test/dive11151-connector-mirror.test.ts`: 17 arms, including negative controls (the owner's own message, another chat, a late answer, no Telegram) and the server.ts wiring.
+
 ### Fixed — telegram 0.5.168, telegram-codex 0.5.79, telegram-grok 0.5.52, telegram-agy 0.5.52, telegram-opencode 0.5.24, telegram-pi 0.1.21: a 409 no longer names another seat's bridge as the rival poller (DIVE-11119)
 
 - teal-fox triage DIVE-11116: on a 409 Conflict, `pollguard.ts` listed every Telegram bridge on the box as "other local pollers" for this bot. Another seat's bridge runs under its own uid on its own bot, so it is not a rival. A seat read another seat's healthy bridge as the poller and asked an admin to kill it; the real second poller (off the box) went unnamed.
