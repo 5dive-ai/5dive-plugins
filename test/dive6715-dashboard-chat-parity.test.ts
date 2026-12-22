@@ -99,6 +99,38 @@ describe('1. a reply written in the session reaches the web chat', () => {
     expect(outbox().map(o => o.text)).toEqual(['Answer to b'])
   })
 
+  // quinn's transcripts: a reply to ANOTHER message must not count as this one's answer.
+  const A = () => dashId('do A', '900')
+  const B = () => dashId('do B', '901')
+  const A2 = () => dashId('do A', '900', ' redelivery="true"')
+  const relayed = (...entries: unknown[]) => {
+    rmSync(state(), { recursive: true, force: true })
+    const { stdout } = runHook('stop-reply-relay.ts', { transcript_path: transcript(entries) })
+    return { texts: outbox().map(o => o.text), blocked: stdout.includes('"block"') }
+  }
+
+  test('A unanswered, B answered, A again: the text is relayed, and silence still blocks', () => {
+    expect(relayed(A(), B(), dashReply(), A2(), said('A is done'))).toEqual({ texts: ['A is done'], blocked: false })
+    expect(relayed(A(), B(), dashReply(), A2())).toEqual({ texts: [], blocked: true })
+    // One reply for two waiting messages proves nothing about B either.
+    expect(relayed(A(), B(), dashReply(), dashId('do B', '901', ' redelivery="true"'), said('B is done')).texts).toEqual(['B is done'])
+  })
+
+  test('every earlier copy counts: A answered on its second copy, then a third copy relays nothing', () => {
+    expect(relayed(A(), B(), dashReply(), A2(), dashReply(), A2(), note)).toEqual({ texts: [], blocked: false })
+    expect(relayed(A(), A2(), dashReply(), A2(), note)).toEqual({ texts: [], blocked: false })
+  })
+
+  test('a reply that failed, went to another chat, or was only a reaction is not an answer', () => {
+    const failedReply = { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'mcp__plugin_dashboard_dashboard__reply', input: { chat_id: '41', text: 'x' } }] } }
+    const error = { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: 'dashboard reply failed' }] } }
+    const elsewhere = ran('mcp__plugin_dashboard_dashboard__reply', { chat_id: '42', text: 'x' })
+    const react = ran('mcp__plugin_dashboard_dashboard__react', { chat_id: '41', message_id: '900', emoji: '👀' })
+    for (const first of [[failedReply, error], [elsewhere], [react]]) {
+      expect(relayed(A(), ...first, A2(), said('A is done')).texts).toEqual(['A is done'])
+    }
+  })
+
   test('a Telegram turn and an older web-chat message are not the web chat’s', () => {
     runHook('stop-reply-relay.ts', { transcript_path: transcript([dashIn('old'), dashReply(), tgIn('hello'), said('Hi there')]) })
     expect(outbox()).toEqual([])

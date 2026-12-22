@@ -6,7 +6,7 @@
 
 ### Fixed — dashboard 0.5.60: a message delivered twice no longer puts the agent's own note in the owner's chat (DIVE-11309)
 
-- The app chat can hand an agent the same message again after it was answered. The agent wrote "Already answered in chat, so nothing resent" in its session, and the end-of-turn hook sent that to the owner as a reply. A second delivery of an answered message now relays nothing; a second delivery of an unanswered one still does.
+- The app chat can hand an agent the same message again after it was answered. The agent wrote "Already answered in chat, so nothing resent" in its session, and the end-of-turn hook sent that to the owner as a reply. A second delivery of an answered message now relays nothing; a second delivery of an unanswered one still does, also when another message was answered in between.
 
 ### Fixed — browser 1.118.5 mirror: owner-only settings have one place (DIVE-11276)
 

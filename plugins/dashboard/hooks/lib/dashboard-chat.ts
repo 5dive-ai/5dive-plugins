@@ -25,22 +25,27 @@ const REPLY_TOOL_RE = /^mcp__plugin_dashboard_dashboard__(?:reply|react|edit_mes
 
 export type DashboardInbound = { chatId: string; text: string; index: number; messageId?: string }
 
+/** The web-chat messages one transcript entry carries, in order. */
+function dashboardInboundsAt(e: TranscriptEntry, index: number): DashboardInbound[] {
+  if (e.type !== 'user') return []
+  const out: DashboardInbound[] = []
+  const texts = entryTexts(e.message?.content ?? '')
+  const inEnvelope = texts.some(t => A2A_ENVELOPE_RE.test(t))
+  for (const t of texts) {
+    if (inEnvelope && !ANCHORED_RE.test(t)) continue
+    for (const m of t.matchAll(TAG_RE_G)) {
+      const chatId = /chat_id="([^"]+)"/.exec(m[0])?.[1] ?? 'dashboard'
+      const messageId = /<channel [^>]*\bmessage_id="([^"]+)"/.exec(m[0])?.[1]
+      out.push({ chatId, text: m[1] ?? '', index, ...(messageId ? { messageId } : {}) })
+    }
+  }
+  return out
+}
+
 /** The last web-chat message in the transcript, or null when there is none. */
 export function lastDashboardInbound(entries: TranscriptEntry[]): DashboardInbound | null {
   let last: DashboardInbound | null = null
-  entries.forEach((e, index) => {
-    if (e.type !== 'user') return
-    const texts = entryTexts(e.message?.content ?? '')
-    const inEnvelope = texts.some(t => A2A_ENVELOPE_RE.test(t))
-    for (const t of texts) {
-      if (inEnvelope && !ANCHORED_RE.test(t)) continue
-      for (const m of t.matchAll(TAG_RE_G)) {
-        const chatId = /chat_id="([^"]+)"/.exec(m[0])?.[1] ?? 'dashboard'
-        const messageId = /<channel [^>]*\bmessage_id="([^"]+)"/.exec(m[0])?.[1]
-        last = { chatId, text: m[1] ?? '', index, ...(messageId ? { messageId } : {}) }
-      }
-    }
-  })
+  entries.forEach((e, index) => { last = dashboardInboundsAt(e, index).pop() ?? last })
   return last
 }
 
@@ -61,21 +66,48 @@ export function answeredAfter(entries: TranscriptEntry[], index: number): boolea
 
 /**
  * DIVE-11309: the control plane offers a collected message again under its own id
- * (pending-redelivery.ts), so an answered message can open a second turn. What the
- * agent writes there ("already answered, nothing resent") is a note to itself, and
- * the Stop hook sent it to the owner. True when `inbound` is a message this session
- * was handed before and answered after that first time, before this copy arrived.
+ * (pending-redelivery.ts), answered or not. After an answer, what the agent writes on
+ * the second copy ("already answered, nothing resent") is a note to itself, and the
+ * Stop hook sent it to the owner. True only when an earlier reply clearly belongs to
+ * `inbound`: it was sent, to this chat, while no OTHER web-chat message was waiting.
+ * Two messages and one reply prove nothing about either, so that is false and the text
+ * is relayed: a stray note costs less than a lost answer.
  */
 export function answeredEarlier(entries: TranscriptEntry[], inbound: DashboardInbound): boolean {
   // "0" is the server's stand-in for a dropped message with no id, never an identity.
   if (!inbound.messageId || inbound.messageId === '0') return false
-  for (let i = 0; i < inbound.index; i++) {
-    const seen = lastDashboardInbound(entries.slice(i, i + 1))
-    if (seen?.messageId === inbound.messageId && seen.chatId === inbound.chatId) {
-      return answeredAfter(entries.slice(0, inbound.index), i)
-    }
+  const before = entries.slice(0, inbound.index)
+  const failed = failedToolIds(before)
+  const key = (m: DashboardInbound, n: number) => (m.messageId && m.messageId !== '0' ? `${m.chatId}:${m.messageId}` : `${m.chatId}#${m.index}.${n}`)
+  const target = key(inbound, 0)
+  const waiting = new Set<string>()
+  for (let i = 0; i < before.length; i++) {
+    dashboardInboundsAt(before[i], i).forEach((m, n) => waiting.add(key(m, n)))
+    if (!sentReplyTo(before[i], inbound.chatId, failed)) continue
+    if (waiting.size === 1 && waiting.has(target)) return true
+    waiting.clear()
   }
   return false
+}
+
+/** Tool calls that came back as an error: a reply among them reached nobody. */
+function failedToolIds(entries: TranscriptEntry[]): Set<string> {
+  const out = refusedTooLongIds(entries)
+  for (const e of entries) {
+    if (e.type !== 'user' || !Array.isArray(e.message?.content)) continue
+    for (const b of e.message.content as Array<{ type?: string; tool_use_id?: string; is_error?: boolean }>) {
+      if (b?.type === 'tool_result' && b.is_error === true && b.tool_use_id) out.add(b.tool_use_id)
+    }
+  }
+  return out
+}
+
+/** Does this entry send a reply (not a reaction or an edit) to `chatId`? */
+function sentReplyTo(e: TranscriptEntry, chatId: string, failed: Set<string>): boolean {
+  if (e.type !== 'assistant' || !Array.isArray(e.message?.content)) return false
+  return (e.message.content as Array<{ type?: string; name?: string; id?: string; input?: { chat_id?: unknown } }>).some(b =>
+    b?.type === 'tool_use' && b.name === 'mcp__plugin_dashboard_dashboard__reply' &&
+    !(b.id && failed.has(b.id)) && String(b.input?.chat_id || 'dashboard') === chatId)
 }
 
 function inLang(lang: Lang, secs: number): string {
