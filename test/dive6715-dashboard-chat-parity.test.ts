@@ -11,7 +11,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { resolveAnswer } from '../plugins/dashboard/hooks/lib/dashboard-chat.ts'
+import { answeredEarlier, lastDashboardInbound, resolveAnswer } from '../plugins/dashboard/hooks/lib/dashboard-chat.ts'
+import type { TranscriptEntry } from '../plugins/dashboard/hooks/lib/types.ts'
 import { newestInboundSource } from '../plugins/telegram/hooks/lib/transcript.ts'
 import { makeWorkStatus } from '../plugins/dashboard/workstatus.ts'
 import { numberedText, parseLink, parseQuestion } from '../plugins/dashboard/question.ts'
@@ -129,6 +130,35 @@ describe('1. a reply written in the session reaches the web chat', () => {
     for (const first of [[failedReply, error], [elsewhere], [react]]) {
       expect(relayed(A(), ...first, A2(), said('A is done')).texts).toEqual(['A is done'])
     }
+  })
+
+  test('A answered, C still waiting, A again: C’s text is relayed, and silence still blocks', () => {
+    const C = () => dashId('do C', '902')
+    expect(relayed(A(), dashReply(), C(), A2(), said('C is done'))).toEqual({ texts: ['C is done'], blocked: false })
+    expect(relayed(A(), dashReply(), C(), A2())).toEqual({ texts: [], blocked: true })
+    expect(relayed(A(), dashReply(), A2(), note)).toEqual({ texts: [], blocked: false })
+  })
+
+  test('only a repeat with nothing else open counts as answered, in any order', () => {
+    const C = () => dashId('do C', '902')
+    const asBlocks = (...es: ReturnType<typeof dashId>[]) => ({ type: 'user', message: { role: 'user', content: es.map(e => ({ type: 'text', text: e.message.content })) } })
+    const together = { type: 'user', message: { role: 'user', content: C().message.content + A2().message.content } }
+    const R = dashReply
+    const answered = (...entries: unknown[]) => {
+      const es = entries as TranscriptEntry[]
+      return answeredEarlier(es, lastDashboardInbound(es)!)
+    }
+    expect(answered(A(), R(), A2())).toBe(true)
+    expect(answered(A(), R(), C(), R(), A2())).toBe(true)
+    expect(answered(A(), R(), A2(), note, A2())).toBe(true)
+    // one reply for two messages, before or after A's own answer
+    expect(answered(A(), R(), B(), C(), R(), A2())).toBe(false)
+    expect(answered(B(), A(), R(), A2())).toBe(false)
+    expect(answered(A(), R(), B(), C(), R(), R(), A2())).toBe(false)
+    // C arrived in the same entry as the repeat
+    expect(answered(A(), R(), together)).toBe(false)
+    // the repeat landed while the agent was at work on C, which had only an "on it"
+    expect(answered(A(), R(), C(), R(), asBlocks(A2()))).toBe(false)
   })
 
   test('a Telegram turn and an older web-chat message are not the web chat’s', () => {

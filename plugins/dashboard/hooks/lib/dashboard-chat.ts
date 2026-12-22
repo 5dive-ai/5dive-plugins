@@ -68,26 +68,35 @@ export function answeredAfter(entries: TranscriptEntry[], index: number): boolea
  * DIVE-11309: the control plane offers a collected message again under its own id
  * (pending-redelivery.ts), answered or not. After an answer, what the agent writes on
  * the second copy ("already answered, nothing resent") is a note to itself, and the
- * Stop hook sent it to the owner. True only when an earlier reply clearly belongs to
- * `inbound`: it was sent, to this chat, while no OTHER web-chat message was waiting.
- * Two messages and one reply prove nothing about either, so that is false and the text
- * is relayed: a stray note costs less than a lost answer.
+ * Stop hook sent it to the owner. True only when that text cannot be anyone's answer:
+ *   - this copy opened the turn (landing mid-turn, the text may be about that work);
+ *   - EVERY web-chat message so far, this one included, got its own reply: one sent to
+ *     its chat after a copy of it and before the next web-chat message.
+ * Two messages and one reply leave one of them open, whichever it was for. Anything
+ * unclear is false and the text is relayed: a stray note costs less than a lost answer.
  */
 export function answeredEarlier(entries: TranscriptEntry[], inbound: DashboardInbound): boolean {
   // "0" is the server's stand-in for a dropped message with no id, never an identity.
   if (!inbound.messageId || inbound.messageId === '0') return false
-  const before = entries.slice(0, inbound.index)
-  const failed = failedToolIds(before)
+  if (inbound.index !== turnStart(entries)) return false
   const key = (m: DashboardInbound, n: number) => (m.messageId && m.messageId !== '0' ? `${m.chatId}:${m.messageId}` : `${m.chatId}#${m.index}.${n}`)
-  const target = key(inbound, 0)
-  const waiting = new Set<string>()
-  for (let i = 0; i < before.length; i++) {
-    dashboardInboundsAt(before[i], i).forEach((m, n) => waiting.add(key(m, n)))
-    if (!sentReplyTo(before[i], inbound.chatId, failed)) continue
-    if (waiting.size === 1 && waiting.has(target)) return true
-    waiting.clear()
+  const upTo = entries.slice(0, inbound.index + 1)
+  const failed = failedToolIds(upTo)
+  const open = new Set<string>()
+  const answered = new Set<string>()
+  let newest: { key: string; chatId: string } | null = null
+  for (let i = 0; i < upTo.length; i++) {
+    dashboardInboundsAt(upTo[i], i).forEach((m, n) => {
+      newest = { key: key(m, n), chatId: m.chatId }
+      if (!answered.has(newest.key)) open.add(newest.key)
+    })
+    const n = newest as { key: string; chatId: string } | null
+    if (n && sentReplyTo(upTo[i], n.chatId, failed)) {
+      open.delete(n.key)
+      answered.add(n.key)
+    }
   }
-  return false
+  return open.size === 0
 }
 
 /** Tool calls that came back as an error: a reply among them reached nobody. */
