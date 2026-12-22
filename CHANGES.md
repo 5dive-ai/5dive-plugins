@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Fixed — telegram 0.5.169, telegram-codex 0.5.80, telegram-grok 0.5.53, telegram-agy 0.5.53, telegram-opencode 0.5.25, telegram-pi 0.1.22: Yes/No buttons also when a link or a sentence follows the question (DIVE-11195)
+
+- lodar 2026-12-21: "Have a read. Shall all three go live?" with a link on the line below got no buttons. `yesNoChoice()` wanted the '?' to be the last character, and counted a '?' inside a link as a second question.
+- Links (http, https, t.me) are cut out before any rule runs. The one yes/no question may be followed by a link, a file name, or up to two short sentences (240 characters).
+- No buttons, as before: two questions, "A or B?", what/which/how (en, ru), a quoted or fenced question, the opt-out marker. A numbered choice still wins. New with words after the question: none when they ask for something typed ("Tell me which server."), answer it ("Yes, since ten.") or add the other half ("Or wait."), nor for a question to pass on ("Ask it: …"), a heading ("The cause? …"), one in brackets, a blockquote or a list. A wh-word after "and" now counts as an open question.
+- `tna.ts` stays one byte copy in all six bridges, now pinned by a test. The tap path is unchanged.
+
 ### Fixed — voice 1.13.1 mirror: edge-tts is installed from a hash-locked file (DIVE-11187)
 
 - `plugins/voice` re-synced byte for byte from 5dive-ai/5dive-voice `9faafea` (1.13.1). Setup and the self-repair install the one version in `lib/edge-tts.lock`, with hashes, and never a newer one on their own. When Microsoft refuses that version, a voice release raises the pin.

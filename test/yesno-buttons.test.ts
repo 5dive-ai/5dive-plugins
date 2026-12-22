@@ -6,7 +6,7 @@
 import { describe, test, expect } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { yesNoChoice } from '../plugins/telegram/tna'
+import { optionChoices, yesNoChoice } from '../plugins/telegram/tna'
 
 describe('yesNoChoice — wh-questions suppressed (DIVE-1429)', () => {
   const NO = [
@@ -47,6 +47,75 @@ describe('yesNoChoice — pre-existing carve-outs preserved', () => {
   test('multiple "?" → no keyboard', () => expect(yesNoChoice('really? are you sure?')).toBe(false))
 })
 
+// DIVE-11195: a link or a sentence after the question no longer costs the buttons.
+describe('yesNoChoice — the question need not be last (DIVE-11195)', () => {
+  const YES = [
+    'Have a read. Shall all three go live?\n\nhttps://5dive.com/drafts/three',
+    'Drafts: https://x.example/y?v=2 and two more. Shall all three go live?',
+    'Have a read. Shall all three go live?\nhttps://x.example/y?v=2&t=1',
+    'Have a read. Shall all three go live? t.me/five/12?single',
+    'Should I open https://x.example/y?',
+    'Shall this go live?\n[the draft](https://x.example/y?v=2)',
+    'Post this one?\nlaunch-notes.md',
+    '**Shall all three go live?**',
+    'Change the key now? I do it myself, and the box keeps running.',
+    "Delete it anyway? I'd keep it until Friday.",
+    'Can I look on teal-fox now? Read-only, I change nothing.',
+    "Merge it now? I'll send you the link after.",
+    'Публикуем все три? Сделаю сам, сайт не остановится.',
+  ]
+  test.each(YES)('buttons: %j', q => expect(yesNoChoice(q)).toBe(true))
+})
+
+describe('yesNoChoice — still none with words after the question (DIVE-11195)', () => {
+  const NO: [string, string][] = [
+    ['two questions', 'Ship it? I can wait. Or shall I hold?'],
+    ['two questions around a link', 'Ship it? https://x.example/y Is Friday better?'],
+    ['A or B', 'Ship now or wait? Both are ready.'],
+    ['A or B around a version', 'Ship 0.5 or 0.6? Both are ready.'],
+    ['the other half of a choice', 'Ship it? Or wait until Monday.'],
+    ['«A или B»', 'Сейчас или завтра? Оба варианта готовы.'],
+    ['what', 'What is next? I am free.'],
+    ['which + link', 'Which one goes live?\nhttps://x.example/y'],
+    ['how', 'Done. How should I proceed? I have both ready.'],
+    ['a wh-word in an earlier clause', 'Of these, which one, the first? Both are ready.'],
+    ['ru wh', 'Какой берём? Оба готовы.'],
+    ['quoted question', 'I\'ll ask "ready?" later. Then I merge.'],
+    ['question in a code block', '```\nReady?\n```\nThat is the draft.'],
+    ['question in a blockquote', '> Ready to switch? Start today.\nThat is the draft.'],
+    ['only a link has a ?', 'Done: https://x.example/y?v=2'],
+    ['asks for something typed', 'Want me to set it up? Tell me which server.'],
+    ['asks for something typed (send)', 'Want me to set it up? Then send the logo.'],
+    ['asks for something typed (ru)', 'Настроить? Напишите, на каком сервере.'],
+    ['a wh-word in the tail', 'Want me to set it up? Which server is up to you.'],
+    ['a question to pass on', "Ask it: which tools do you use, and which jobs eat most of the owner's time? That picks the right logos."],
+    ['a polar question to pass on', 'Ask it: do you use Slack? That picks the right logos.'],
+    ['answers itself', 'Is it live? Yes, since ten.'],
+    ['a heading', 'The cause? A stale lock.'],
+    ['in brackets', 'I fixed the lock (remember it?) and shipped.'],
+    ['a list item', '1. Ship it? Ready.\n2. Hold.'],
+    ['a list after it', 'Go on? Steps:\n1. merge\n2. deploy'],
+    ['a long tail', 'Tired of tabs? One. Two. Three. Four.'],
+  ]
+  test.each(NO)('none: %s', (_, q) => expect(yesNoChoice(q)).toBe(false))
+  test('the wh-word after "and" counts at the end too', () =>
+    expect(yesNoChoice('Ask it: the tools it has, and which jobs take long?')).toBe(false))
+})
+
+describe('a numbered choice still wins, and the opt-out still holds (DIVE-11195)', () => {
+  const CHOICE = 'Ship which one?\n1. ⭐ the short draft\n2. the long draft'
+  test('a choice list gets option buttons, not Yes/No', () => {
+    expect(optionChoices(CHOICE)).toHaveLength(2)
+    expect(yesNoChoice(CHOICE)).toBe(false)
+  })
+  test('server.ts strips the marker before it looks for a question', () => {
+    const src = readFileSync(join(import.meta.dir, '..', 'plugins', 'telegram', 'server.ts'), 'utf8')
+    const fn = src.slice(src.indexOf('function yesNoButtons('))
+    expect(fn.indexOf('YN_SUPPRESS.test(text)')).toBeGreaterThan(0)
+    expect(fn.indexOf('YN_SUPPRESS.test(text)')).toBeLessThan(fn.indexOf('!yesNoChoice(text)'))
+  })
+})
+
 // Parity: the wh-guard must live in every shipped tna.ts, not just the baseline,
 // or a fork DM regresses the exact bug we just fixed.
 describe('yesNoChoice shipped across all telegram plugins (DIVE-1429 parity)', () => {
@@ -57,4 +126,6 @@ describe('yesNoChoice shipped across all telegram plugins (DIVE-1429 parity)', (
     expect(src).toContain('export function yesNoChoice')
     expect(src).toMatch(/WH_OPENER_RE\s*=\s*\/\^\(what\|which\|who/)
   })
+  test.each(ALL)('%s/tna.ts is the same file (DIVE-11195)', p =>
+    expect(readFileSync(join(PLUGINS, p, 'tna.ts'), 'utf8')).toBe(readFileSync(join(PLUGINS, 'telegram', 'tna.ts'), 'utf8')))
 })
