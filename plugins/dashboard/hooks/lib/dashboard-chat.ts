@@ -23,7 +23,7 @@ const TAG_RE_G = /<channel source="(?:plugin:dashboard:dashboard|dashboard)"[^>]
 const ANCHORED_RE = /^\s*<channel source="(?:plugin:dashboard:dashboard|dashboard)"/
 const REPLY_TOOL_RE = /^mcp__plugin_dashboard_dashboard__(?:reply|react|edit_message)$/
 
-export type DashboardInbound = { chatId: string; text: string; index: number }
+export type DashboardInbound = { chatId: string; text: string; index: number; messageId?: string }
 
 /** The last web-chat message in the transcript, or null when there is none. */
 export function lastDashboardInbound(entries: TranscriptEntry[]): DashboardInbound | null {
@@ -36,7 +36,8 @@ export function lastDashboardInbound(entries: TranscriptEntry[]): DashboardInbou
       if (inEnvelope && !ANCHORED_RE.test(t)) continue
       for (const m of t.matchAll(TAG_RE_G)) {
         const chatId = /chat_id="([^"]+)"/.exec(m[0])?.[1] ?? 'dashboard'
-        last = { chatId, text: m[1] ?? '', index }
+        const messageId = /<channel [^>]*\bmessage_id="([^"]+)"/.exec(m[0])?.[1]
+        last = { chatId, text: m[1] ?? '', index, ...(messageId ? { messageId } : {}) }
       }
     }
   })
@@ -53,6 +54,25 @@ export function answeredAfter(entries: TranscriptEntry[], index: number): boolea
     if (e.type !== 'assistant' || !Array.isArray(e.message?.content)) continue
     for (const b of e.message.content as Array<{ type?: string; name?: string; id?: string }>) {
       if (b?.type === 'tool_use' && typeof b.name === 'string' && REPLY_TOOL_RE.test(b.name) && !(b.id && refused.has(b.id))) return true
+    }
+  }
+  return false
+}
+
+/**
+ * DIVE-11309: the control plane offers a collected message again under its own id
+ * (pending-redelivery.ts), so an answered message can open a second turn. What the
+ * agent writes there ("already answered, nothing resent") is a note to itself, and
+ * the Stop hook sent it to the owner. True when `inbound` is a message this session
+ * was handed before and answered after that first time, before this copy arrived.
+ */
+export function answeredEarlier(entries: TranscriptEntry[], inbound: DashboardInbound): boolean {
+  // "0" is the server's stand-in for a dropped message with no id, never an identity.
+  if (!inbound.messageId || inbound.messageId === '0') return false
+  for (let i = 0; i < inbound.index; i++) {
+    const seen = lastDashboardInbound(entries.slice(i, i + 1))
+    if (seen?.messageId === inbound.messageId && seen.chatId === inbound.chatId) {
+      return answeredAfter(entries.slice(0, inbound.index), i)
     }
   }
   return false

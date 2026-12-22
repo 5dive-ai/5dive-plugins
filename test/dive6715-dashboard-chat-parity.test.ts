@@ -74,6 +74,31 @@ describe('1. a reply written in the session reaches the web chat', () => {
     expect(outbox()).toEqual([])
   })
 
+  // DIVE-11309: the control plane offers a collected message again under the same id.
+  const dashId = (text: string, id: string, extra = '') => ({
+    type: 'user',
+    message: { role: 'user', content: `<channel source="plugin:dashboard:dashboard" chat_id="41" message_id="${id}" user="owner" ts="2026-12-22T16:55:00Z"${extra}>${text}</channel>` },
+  })
+  const note = said('Already answered in chat, so nothing resent.')
+
+  test('a second delivery of an answered message relays nothing, and is not blocked for silence', () => {
+    const again = dashId('connect my Airbnb', '900', ' redelivery="true"')
+    runHook('stop-reply-relay.ts', { transcript_path: transcript([dashId('connect my Airbnb', '900'), dashReply(), dashId('and Booking', '901'), dashReply(), again, note]) })
+    expect(outbox()).toEqual([])
+    expect(runHook('stop-reply-relay.ts', { transcript_path: transcript([dashId('connect my Airbnb', '900'), dashReply(), again]) }).stdout).toBe('')
+  })
+
+  test('a second delivery of an UNANSWERED message, and a new message with the same words, still relay', () => {
+    runHook('stop-reply-relay.ts', { transcript_path: transcript([dashId('hello', '900'), said('…'), dashId('hello', '900', ' redelivery="true"'), said('Hi there')]) })
+    expect(outbox().map(o => o.text)).toEqual(['Hi there'])
+    rmSync(state(), { recursive: true, force: true })
+    runHook('stop-reply-relay.ts', { transcript_path: transcript([dashId('hello', '900'), dashReply(), dashId('hello', '902'), said('Hello again')]) })
+    expect(outbox().map(o => o.text)).toEqual(['Hello again'])
+    rmSync(state(), { recursive: true, force: true })
+    runHook('stop-reply-relay.ts', { transcript_path: transcript([dashId('a', '0'), dashReply(), dashId('b', '0'), said('Answer to b')]) })
+    expect(outbox().map(o => o.text)).toEqual(['Answer to b'])
+  })
+
   test('a Telegram turn and an older web-chat message are not the web chat’s', () => {
     runHook('stop-reply-relay.ts', { transcript_path: transcript([dashIn('old'), dashReply(), tgIn('hello'), said('Hi there')]) })
     expect(outbox()).toEqual([])

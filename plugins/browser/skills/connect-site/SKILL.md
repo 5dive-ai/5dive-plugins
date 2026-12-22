@@ -70,6 +70,11 @@ With nothing saved, ask from your own seat:
 5dive browser connect-request <site> --reason="<one line: why you need it>"
 ```
 
+**Booking.com has two logins.** A hotel or property owner's guest messages, reservations and reviews
+are behind `admin.booking.com`; `booking.com` is a traveller's account and shows none of them. Ask for
+the one the job needs: `connect-request admin.booking.com`, or `connect-request booking.com --main-login`
+for travel. Being signed in to one never means the other is connected.
+
 Your paired owner gets a Telegram message with a **Connect <site>** button. Nothing is
 bound until they tap it. Their tap opens the browser on the box and sends them the
 one-time link as code, from root, not from you: you never see it, so you cannot spend it.

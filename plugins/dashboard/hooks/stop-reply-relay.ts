@@ -11,6 +11,8 @@
 //   no web-chat message this turn            → nothing (a Telegram, a2a or
 //                                              autonomous turn is not ours)
 //   the dashboard reply tool ran after it    → nothing (loose text is narration)
+//   a second delivery of a message already    → nothing (DIVE-11309: the text is a
+//   answered                                    note to itself, not an answer)
 //   text written after it, no reply          → send that text into the chat
 //   no text, no tool at all, a real message  → block the Stop once so the agent
 //                                              answers (stop_hook_active = the
@@ -26,6 +28,7 @@ import { readEntries, transcriptSize, isBareAck } from './lib/transcript'
 import { emitBlock } from './lib/output'
 import {
   answeredAfter,
+  answeredEarlier,
   assistantTextsAfter,
   holdTurnEnd,
   signalTurnEnded,
@@ -99,6 +102,10 @@ if (holdTurnEnd(entries)) {
 const inbound = turnDashboardInbound(entries)
 if (!inbound) process.exit(0)
 if (answeredAfter(entries, inbound.index)) process.exit(0)
+if (answeredEarlier(entries, inbound)) {
+  log(`message ${inbound.messageId} was delivered again after its answer; nothing relayed`)
+  process.exit(0)
+}
 
 const texts = assistantTextsAfter(entries, inbound.index)
 if (texts.length > 0) {

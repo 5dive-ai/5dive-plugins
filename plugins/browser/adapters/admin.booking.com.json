@@ -1,0 +1,11 @@
+{
+  "_comment": "Booking.com for hotel and property owners (the extranet), DIVE-11309. SIGNED OUT, MEASURED 2026-12-22 in fresh contexts at 1280 and 390 wide: https://admin.booking.com/ goes straight to account.booking.com/sign-in, title 'Sign in to manage your property', 2 matches of that title and 1 of name=\"loginname\", with no cookie sheet in front. A deep extranet address signed out keeps its admin.booking.com address and shows 'Let's confirm you are human', so an address alone is not proof: a page with that title never reads signed in (LANDED_BOT_CHECK_TITLE). SIGNED IN is NOT measured (no property login here): it is read from the address the front page lands on, the extranet_ng or groups pages, and any other landing reads UNKNOWN, never authenticated.",
+  "site": "admin.booking.com",
+  "probe": {
+    "url": "https://admin.booking.com/",
+    "logged_out_when_dom_matches": "Sign in to manage your property|name=[\"']?loginname",
+    "logged_in_when_url_matches": "^https://admin\\.booking\\.com/hotel/hoteladmin/(extranet_ng|groups)/",
+    "wait_ms": 20000
+  },
+  "actions": {}
+}

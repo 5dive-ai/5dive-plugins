@@ -438,11 +438,14 @@ usage() {
                                       #   reaches another seat's browser.
   5dive browser driver [--json]       # which browser on this box is open and who is using it now
                                       #   (an agent, a person, or nobody). Read-only.
-  5dive browser connect-request <site> [--reason=<why>] [--saved-failed]
+  5dive browser connect-request <site> [--reason=<why>] [--main-login] [--saved-failed]
                                       # a login your owner's Vault already holds for the
                                       # site is not asked for: nothing is sent and you are
                                       # told its name; sign in with it (act, "saved").
                                       # --saved-failed: that sign-in was refused, ask anyway.
+                                      # A site with two logins (booking.com: travellers;
+                                      # admin.booking.com: hotel owners) sends nothing until
+                                      # you name one; --main-login means the site's own.
                                       # ask your paired owner, over Telegram, to log in:
                                       # they get a "Connect <site>" button, their tap opens
                                       # the one-time link, their "Done" tap checks the login.
@@ -3060,6 +3063,23 @@ _site_url() {
     *)   echo "https://$b.com/" ;;
   esac
 }
+# TWO LOGINS UNDER ONE NAME (DIVE-11309). booking.com signs in a traveller; the
+# hotel owner's guest messages are behind admin.booking.com, another account. An
+# owner asked to "connect Booking.com" got the traveller page. An adapter's
+# `logins` names each: "main" is its own, every other key is the site to ask for.
+_site_logins() {  # <site> -> "<key><TAB><what it is for>" lines, or nothing
+  local a; a="$(_adapter_path "$1")"
+  [[ -f "$a" ]] && jq -r '.logins // {} | to_entries[] | "\(.key)\t\(.value)"' "$a" 2>/dev/null
+}
+_which_login() {  # <verb> <site>: dies, naming each login, when the site has more than one
+  local k what list=""
+  while IFS=$'\t' read -r k what; do
+    [[ -n "$k" ]] || continue
+    if [[ "$k" == main ]]; then list+=$'\n'"  $what: 5dive browser $1 $2 --main-login"
+    else list+=$'\n'"  $what: 5dive browser $1 $k"; fi
+  done < <(_site_logins "$2")
+  [[ -z "$list" ]] || die "$E_USAGE" "nothing was sent: $2 has separate logins, and one does not open the other. Ask again for the one this job needs (keep your --reason):$list"
+}
 _site_logged_out_marker() {
   local a; a="$(_adapter_path "$1")"
   [[ -f "$a" ]] && jq -r '.probe.logged_out_when_dom_matches // empty' "$a"
@@ -3085,7 +3105,7 @@ _site_logged_in_marker() {
 # a signed-in session is sent to. `logged_in_when_url_matches` lets the served
 # probe read that address; `wait_ms` gives one slow app a longer wait without
 # making every adapter pay it. Both optional; absent, the probe is unchanged.
-LANDED_BOT_CHECK_TITLE='<title>[^<]*(just a moment|verifying your connection|attention required|checking your browser)'
+LANDED_BOT_CHECK_TITLE='<title>[^<]*(just a moment|verifying your connection|attention required|checking your browser|confirm you are human)'
 _site_logged_in_url() {
   local a; a="$(_adapter_path "$1")"
   [[ -f "$a" ]] && jq -r '.probe.logged_in_when_url_matches // empty' "$a"
@@ -12290,7 +12310,13 @@ _route_site() {  # _route_site <url> -> the profile name
   case "${#hits[@]}" in
     0) printf '%s\n' "$PUBLIC_SITE" ;;
     1) printf '%s\n' "${hits[0]}" ;;
-    *) die "$E_USAGE" "$host has ${#hits[@]} connected accounts: ${hits[*]}. Which one acts is the owner's call — ask them, then name it: 5dive browser <verb> <profile> $url" ;;
+    *)
+      # DIVE-11309: a host that is one of a site's named logins is that login's.
+      for s in "${hits[@]}"; do
+        [[ " ${hits[*]} " == *" $host "* ]] && _site_logins "$s" | grep -F "$host"$'\t' >/dev/null \
+          && { printf '%s\n' "$host"; return 0; }
+      done
+      die "$E_USAGE" "$host has ${#hits[@]} connected accounts: ${hits[*]}. Which one acts is the owner's call — ask them, then name it: 5dive browser <verb> <profile> $url" ;;
   esac
 }
 
@@ -15736,11 +15762,12 @@ cmd_connect_priv() {
 # `connect-request` — the agent's verb. Unprivileged: it only hands the request
 # to root, which is where the code is minted and the button sent.
 cmd_connect_request() {
-  local site="" reason="" rc=0 challenge=0 url="" sf=()
+  local site="" reason="" rc=0 challenge=0 url="" sf=() main=0
   while (($#)); do
     case "$1" in
       --reason=*) reason="${1#*=}" ;;
       --challenge) challenge=1 ;;
+      --main-login) main=1 ;;   # DIVE-11309: the site's own login, not its other one
       --saved-failed) sf=(saved-failed) ;;   # DIVE-9792: the Vault's login was refused
       --url=*) url="${1#*=}" ;;
       -h|--help) usage; return 0 ;;
@@ -15761,6 +15788,7 @@ cmd_connect_request() {
     printf '%s\0' challenge "$site" "$url" "$reason" | "${CONNECT_PRIV[@]}" || rc=$?
   else
     [[ -z "$url" ]] || die "$E_USAGE" "--url goes with --challenge (the page you were stopped on)"
+    (( main )) || _which_login connect-request "$site"
     printf '%s\0' request "$site" "$reason" "${sf[@]}" | "${CONNECT_PRIV[@]}" || rc=$?
   fi
   if (( rc == 1 )) && [[ "${CONNECT_PRIV[0]}" == sudo ]] && ! sudo -n -l /usr/local/bin/5dive browser _connect >/dev/null 2>&1; then
@@ -15773,13 +15801,15 @@ cmd_connect_request() {
 # Unprivileged, like connect-request, and through the same grant: root mints the
 # Connect code and the save link and sends the one message.
 cmd_login_ask() {
-  local site="" url="" rc=0 sf=()
+  local site="" url="" rc=0 sf=() main=0
   while (($#)); do
     case "$1" in
       --url=*) url="${1#*=}" ;;
+      --main-login) main=1 ;;   # DIVE-11309
       --saved-failed) sf=(saved-failed) ;;   # DIVE-9792: the Vault's login was refused
       -h|--help)
-        printf '%s login-ask <site> [--url=<sign-in page>] [--saved-failed]\n' "$PROG"
+        printf '%s login-ask <site> [--url=<sign-in page>] [--main-login] [--saved-failed]\n' "$PROG"
+        printf '  A site with two logins (booking.com, admin.booking.com) is asked for by name; --main-login: its own.\n'
         printf '  A login the Vault already holds for the site is not asked for: nothing is sent, and you are\n'
         printf '  told its name to sign in with. --saved-failed: that sign-in was refused, so ask anyway.\n'
         printf '  At a sign-in form with nothing saved: one owner message with "Sign in once" (recommended)\n'
@@ -15793,6 +15823,7 @@ cmd_login_ask() {
   [[ -n "$site" ]] || die "$E_USAGE" "which site? e.g. 5dive browser login-ask github.com"
   _valid_site "$site" && [[ "$site" != "$PUBLIC_SITE" ]] || die "$E_USAGE" "'$site' is not a site a person can log in to"
   [[ -z "$url" ]] || _connect_page_ok "$site" "$url" || die "$E_USAGE" "--url must be the http(s) sign-in page on $site, got: $url"
+  [[ -n "$url" ]] || (( main )) || _which_login login-ask "$site"
   printf '%s\0' login-ask "$site" "$url" "${sf[@]}" | "${CONNECT_PRIV[@]}" || rc=$?
   if (( rc == 1 )) && [[ "${CONNECT_PRIV[0]}" == sudo ]] && ! sudo -n -l /usr/local/bin/5dive browser _connect >/dev/null 2>&1; then
     die "$E_PERM" "this seat has no grant to message the owner. Never ask for the password in chat: the owner saves the login in the 5dive app's Vault."
