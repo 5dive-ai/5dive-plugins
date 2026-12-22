@@ -85,9 +85,9 @@ _gate_gh() {
 seed() {
   db "DELETE FROM tasks WHERE id=$1;" >/dev/null 2>&1
   db "INSERT INTO tasks(id, ident, title, status, priority, assignee, created_by, created_at,
-                        project_key, delivery_ref, verify_command, result)
+                        project_key, delivery_ref, verify_command, derived_actor, result)
       VALUES($1, '$2', 'seeded row', 'in_progress', 'high', 'maker', 'harness', datetime('now'),
-             'dive', $(sqlq "$3"), 'true', $(sqlq "$4"));" >/dev/null 2>&1
+             'dive', $(sqlq "$3"), 'true', $(sqlq "$(task_actor "")"), $(sqlq "$4"));" >/dev/null 2>&1
 }
 result_of() { db "SELECT COALESCE(result,'') FROM tasks WHERE ident='$1';"; }
 status_of() { db "SELECT COALESCE(status,'') FROM tasks WHERE ident='$1';"; }
@@ -209,8 +209,8 @@ G_RES="$(result_of DIVE-606)"
 
 # --- H) An UNBOUND row is untouched -----------------------------------------
 db "DELETE FROM tasks WHERE id=607;" >/dev/null 2>&1
-db "INSERT INTO tasks(id, ident, title, status, priority, assignee, created_by, created_at, project_key, verify_command)
-    VALUES(607, 'DIVE-607', 'unbound row', 'in_progress', 'high', 'maker', 'harness', datetime('now'), 'dive', 'true');" \
+db "INSERT INTO tasks(id, ident, title, status, priority, assignee, created_by, created_at, project_key, verify_command, derived_actor)
+    VALUES(607, 'DIVE-607', 'unbound row', 'in_progress', 'high', 'maker', 'harness', datetime('now'), 'dive', 'true', $(sqlq "$(task_actor "")"));" \
   >/dev/null 2>&1
 GH_HEAD="$TREE_SHA"
 RC="$(run_in "$TREE" DIVE-607)"
