@@ -1,5 +1,13 @@
 ## Unreleased
 
+### Fixed — browser 1.118.6 mirror: Booking.com for hotel owners, and a sign-in nobody made (DIVE-11309)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser 1.118.6.
+
+### Fixed — dashboard 0.5.60: a message delivered twice no longer puts the agent's own note in the owner's chat (DIVE-11309)
+
+- The app chat can hand an agent the same message again after it was answered. The agent wrote "Already answered in chat, so nothing resent" in its session, and the end-of-turn hook sent that to the owner as a reply. A second delivery of an answered message now relays nothing, but only when every message in the chat so far got its own reply. If any is still open, the text is sent as before.
+
 ### Fixed — browser 1.118.5 mirror: owner-only settings have one place (DIVE-11276)
 
 - `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser 1.118.5 (this also brings 1.118.4's lessons).

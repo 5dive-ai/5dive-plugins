@@ -11,7 +11,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { resolveAnswer } from '../plugins/dashboard/hooks/lib/dashboard-chat.ts'
+import { answeredEarlier, lastDashboardInbound, resolveAnswer } from '../plugins/dashboard/hooks/lib/dashboard-chat.ts'
+import type { TranscriptEntry } from '../plugins/dashboard/hooks/lib/types.ts'
 import { newestInboundSource } from '../plugins/telegram/hooks/lib/transcript.ts'
 import { makeWorkStatus } from '../plugins/dashboard/workstatus.ts'
 import { numberedText, parseLink, parseQuestion } from '../plugins/dashboard/question.ts'
@@ -72,6 +73,92 @@ describe('1. a reply written in the session reaches the web chat', () => {
   test('a turn that used the reply tool relays nothing (the loose text is narration)', () => {
     runHook('stop-reply-relay.ts', { transcript_path: transcript([dashIn('hi'), said('Let me check.'), dashReply(), said('Replied.')]) })
     expect(outbox()).toEqual([])
+  })
+
+  // DIVE-11309: the control plane offers a collected message again under the same id.
+  const dashId = (text: string, id: string, extra = '') => ({
+    type: 'user',
+    message: { role: 'user', content: `<channel source="plugin:dashboard:dashboard" chat_id="41" message_id="${id}" user="owner" ts="2026-12-22T16:55:00Z"${extra}>${text}</channel>` },
+  })
+  const note = said('Already answered in chat, so nothing resent.')
+
+  test('a second delivery of an answered message relays nothing, and is not blocked for silence', () => {
+    const again = dashId('connect my Airbnb', '900', ' redelivery="true"')
+    runHook('stop-reply-relay.ts', { transcript_path: transcript([dashId('connect my Airbnb', '900'), dashReply(), dashId('and Booking', '901'), dashReply(), again, note]) })
+    expect(outbox()).toEqual([])
+    expect(runHook('stop-reply-relay.ts', { transcript_path: transcript([dashId('connect my Airbnb', '900'), dashReply(), again]) }).stdout).toBe('')
+  })
+
+  test('a second delivery of an UNANSWERED message, and a new message with the same words, still relay', () => {
+    runHook('stop-reply-relay.ts', { transcript_path: transcript([dashId('hello', '900'), said('…'), dashId('hello', '900', ' redelivery="true"'), said('Hi there')]) })
+    expect(outbox().map(o => o.text)).toEqual(['Hi there'])
+    rmSync(state(), { recursive: true, force: true })
+    runHook('stop-reply-relay.ts', { transcript_path: transcript([dashId('hello', '900'), dashReply(), dashId('hello', '902'), said('Hello again')]) })
+    expect(outbox().map(o => o.text)).toEqual(['Hello again'])
+    rmSync(state(), { recursive: true, force: true })
+    runHook('stop-reply-relay.ts', { transcript_path: transcript([dashId('a', '0'), dashReply(), dashId('b', '0'), said('Answer to b')]) })
+    expect(outbox().map(o => o.text)).toEqual(['Answer to b'])
+  })
+
+  // quinn's transcripts: a reply to ANOTHER message must not count as this one's answer.
+  const A = () => dashId('do A', '900')
+  const B = () => dashId('do B', '901')
+  const A2 = () => dashId('do A', '900', ' redelivery="true"')
+  const relayed = (...entries: unknown[]) => {
+    rmSync(state(), { recursive: true, force: true })
+    const { stdout } = runHook('stop-reply-relay.ts', { transcript_path: transcript(entries) })
+    return { texts: outbox().map(o => o.text), blocked: stdout.includes('"block"') }
+  }
+
+  test('A unanswered, B answered, A again: the text is relayed, and silence still blocks', () => {
+    expect(relayed(A(), B(), dashReply(), A2(), said('A is done'))).toEqual({ texts: ['A is done'], blocked: false })
+    expect(relayed(A(), B(), dashReply(), A2())).toEqual({ texts: [], blocked: true })
+    // One reply for two waiting messages proves nothing about B either.
+    expect(relayed(A(), B(), dashReply(), dashId('do B', '901', ' redelivery="true"'), said('B is done')).texts).toEqual(['B is done'])
+  })
+
+  test('every earlier copy counts: A answered on its second copy, then a third copy relays nothing', () => {
+    expect(relayed(A(), B(), dashReply(), A2(), dashReply(), A2(), note)).toEqual({ texts: [], blocked: false })
+    expect(relayed(A(), A2(), dashReply(), A2(), note)).toEqual({ texts: [], blocked: false })
+  })
+
+  test('a reply that failed, went to another chat, or was only a reaction is not an answer', () => {
+    const failedReply = { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'mcp__plugin_dashboard_dashboard__reply', input: { chat_id: '41', text: 'x' } }] } }
+    const error = { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: 'dashboard reply failed' }] } }
+    const elsewhere = ran('mcp__plugin_dashboard_dashboard__reply', { chat_id: '42', text: 'x' })
+    const react = ran('mcp__plugin_dashboard_dashboard__react', { chat_id: '41', message_id: '900', emoji: '👀' })
+    for (const first of [[failedReply, error], [elsewhere], [react]]) {
+      expect(relayed(A(), ...first, A2(), said('A is done')).texts).toEqual(['A is done'])
+    }
+  })
+
+  test('A answered, C still waiting, A again: C’s text is relayed, and silence still blocks', () => {
+    const C = () => dashId('do C', '902')
+    expect(relayed(A(), dashReply(), C(), A2(), said('C is done'))).toEqual({ texts: ['C is done'], blocked: false })
+    expect(relayed(A(), dashReply(), C(), A2())).toEqual({ texts: [], blocked: true })
+    expect(relayed(A(), dashReply(), A2(), note)).toEqual({ texts: [], blocked: false })
+  })
+
+  test('only a repeat with nothing else open counts as answered, in any order', () => {
+    const C = () => dashId('do C', '902')
+    const asBlocks = (...es: ReturnType<typeof dashId>[]) => ({ type: 'user', message: { role: 'user', content: es.map(e => ({ type: 'text', text: e.message.content })) } })
+    const together = { type: 'user', message: { role: 'user', content: C().message.content + A2().message.content } }
+    const R = dashReply
+    const answered = (...entries: unknown[]) => {
+      const es = entries as TranscriptEntry[]
+      return answeredEarlier(es, lastDashboardInbound(es)!)
+    }
+    expect(answered(A(), R(), A2())).toBe(true)
+    expect(answered(A(), R(), C(), R(), A2())).toBe(true)
+    expect(answered(A(), R(), A2(), note, A2())).toBe(true)
+    // one reply for two messages, before or after A's own answer
+    expect(answered(A(), R(), B(), C(), R(), A2())).toBe(false)
+    expect(answered(B(), A(), R(), A2())).toBe(false)
+    expect(answered(A(), R(), B(), C(), R(), R(), A2())).toBe(false)
+    // C arrived in the same entry as the repeat
+    expect(answered(A(), R(), together)).toBe(false)
+    // the repeat landed while the agent was at work on C, which had only an "on it"
+    expect(answered(A(), R(), C(), R(), asBlocks(A2()))).toBe(false)
   })
 
   test('a Telegram turn and an older web-chat message are not the web chat’s', () => {
