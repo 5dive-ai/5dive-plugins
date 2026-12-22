@@ -196,14 +196,16 @@ literal_sends() {
     "${1:-src}" --include='*.sh' \
     | awk 'END {print NR}'
 }
-# `send to ${reviewer}` is English inside a failure message, not a recipient —
-# the one exemption, named rather than regexed around, because a filter nobody
-# can read is how the next literal gets in. END-OF-LINE counts: `5dive agent
+# Two exemptions, named rather than regexed around, because a filter nobody can
+# read is how the next literal gets in. `send to ${reviewer}` is English inside a
+# failure message, not a recipient. `send owner` is a RESERVED recipient, not a
+# seat: it reaches the box's own human on every box, so no roster can lack it
+# (DIVE-11308). Each is a whole word: `owner-desk` is a seat. END-OF-LINE counts: `5dive agent
 # send main` with nothing after it is the commonest shape of all and the old
 # trailing-[[:space:]] requirement scored it 0.
 literal_a2a() {
   grep -rnE "^[^#]*5dive agent send ${_SEAT}([[:space:]]|\$)" "${1:-src}" --include='*.sh' \
-    | grep -vE '5dive agent send to([[:space:]]|$)' \
+    | grep -vE '5dive agent send (to|owner)([[:space:]]|$)' \
     | awk 'END {print NR}'
 }
 # The iteration-1 guards, kept ONLY as the control the shape mutants are read
@@ -215,7 +217,7 @@ literal_sends_narrow() {
 }
 literal_a2a_narrow() {
   grep -rnE '^[^#]*5dive agent send [a-z][a-z0-9_-]*[[:space:]]' "${1:-src}" --include='*.sh' \
-    | grep -v '5dive agent send to ' \
+    | grep -vE '5dive agent send (to|owner) ' \
     | awk 'END {print NR}'
 }
 t "C1 no shell file under src/ addresses a send to a literal seat name" "0" "$(literal_sends src)"
@@ -274,6 +276,14 @@ t "D7 MUTANT (a2a at END OF LINE): \`5dive agent send main\` with nothing after 
   "1 0" "$(shape_mutant '  sudo 5dive agent send main' a2a)"
 t "D8 ...and the named exemption still holds at end of line: \`agent send to\` is English" \
   "0 0" "$(shape_mutant '  die "could not 5dive agent send to"' a2a)"
+t "D9 \`agent send owner\` is the reserved recipient, not a seat: exempt in both guards" \
+  "0 0" "$(shape_mutant '  sudo 5dive agent send owner "hello"' a2a)"
+t "D10 ...at end of line too" \
+  "0 0" "$(shape_mutant '  sudo 5dive agent send owner' a2a)"
+t "D11 CONTROL: a real seat name in the same place still fails, in both guards" \
+  "1 1" "$(shape_mutant '  sudo 5dive agent send main "hello"' a2a)"
+t "D12 CONTROL: a seat whose name only starts with owner still fails, in both guards" \
+  "1 1" "$(shape_mutant '  sudo 5dive agent send owner-desk "hello"' a2a)"
 
 # ── E. THE WRITE: cmd_task_verify, driven end to end ─────────────────────────
 # Iteration 1 graded this diff's delivery.sh half behaviourally and its loops.sh
