@@ -232,7 +232,7 @@ export function optionChoices(text: string): ParsedOption[] {
 
 // DIVE-332 / DIVE-1429: pure core of the Yes/No detector (sibling of optionChoices).
 // True when a message reads as a POLAR (yes/no) question, so server.ts should attach
-// the ✅Yes / ❌No keyboard. Fires ONLY on a single trailing '?', with no "A or B?"
+// the ✅Yes / ❌No keyboard. Fires ONLY on a single '?', with no "A or B?"
 // choice and no wh-word opener (what/which/who/where/when/why/how). Wh-questions are
 // OPEN — a Yes/No answer can't address them — so 'here. what's up?' must NOT get
 // buttons (DIVE-1429: lodar hit that false keyboard three times). The suppress marker
@@ -255,16 +255,66 @@ const isWhOpener = (s: string): boolean => WH_OPENER_RE.test(s) || WH_OPENER_RU_
 const QUOTED_RE = /```[\s\S]*?```|`[^`\n]*`|"[^"\n]*"|“[^”\n]*”|«[^»\n]*»|(?<![\p{L}\p{N}])'[^'\n]*'(?![\p{L}\p{N}])/gu
 const unquoted = (text: string): string =>
   text.replace(QUOTED_RE, m => m.startsWith('```') ? '``````' : m[0]! + m[m.length - 1]!)
+// DIVE-11195: the question no longer has to be the last thing in the message.
+// "Shall all three go live?" with a link on the line below got no buttons, and
+// neither did "Change the key now? I do it myself.". Links are cut out first (one
+// may carry its own '?'). Then the one '?' may be followed by a short tail: a link,
+// a file name, one or two sentences. The tail and the question pass stricter rules
+// than a question that ends the message, because a wrong keyboard on a message that
+// asks nothing is worse than a missed one.
+const LINK_RE = /(?:https?:\/\/|(?<![\p{L}\p{N}./@-])t\.me\/)[^\s<>"'`«»“”]*[^\s<>"'`«»“”?!.,:;*_~)\]}]/giu
+const TAIL_MAX_CHARS = 240
+const TAIL_MAX_SENTENCES = 2
+// "and which …", "so what …", «а какой …»: the wh-word sits after a joining word.
+const LEAD_IN_RE = /^(?:(?:and|but|so|then|also|now|well|ok|okay|и|а|но|ну|так|тогда)(?![\p{L}\p{N}])[\s,]*)+/iu
+// The words after the question want something typed ("Tell me which server.").
+const TYPED_ASK_RE = /\b(?:tell|give|send|show|remind)\s+(?:me|us)\b|\blet\s+(?:me|us)\s+know\b|(?:^|[.!,;:\n—–(-]\s*|\b(?:please|just|and|then|so|or|to)\s+)(?:reply|answer|respond|type|write|paste|send|say|name|pick|choose|share|add|attach|list|describe|enter|fill|specify)\b/iu
+const TYPED_ASK_RU_RE = /(?<![\p{L}\p{N}])(?:скажи|подскажи|напиши|пришли|отправь|ответь|дай|назови|укажи|выбери|опиши|уточни|сообщи|перечисли|введи|вставь|кинь|скинь)(?:те)?(?![\p{L}\p{N}])/iu
+// The tail answers the question itself ("Is it live? Yes, since ten.") or adds the
+// other half of a choice ("Ship it? Or wait until Monday.").
+const SELF_ANSWER_RE = /^(?:yes|yep|yeah|no|nope|not yet|or|да|нет|пока нет|ещё нет|еще нет|или)(?![\p{L}\p{N}])/iu
+// "The cause? A stale lock.", "Result? Green.": a heading with a question mark.
+const HEADING_RE = /^(?:(?:the|a|an|my|our|his|her|their|its)\s|(?:result|results|reason|cause|problem|catch|bottom line|итог|результат|причина|проблема)$)/i
+// The question is one to pass on: "Ask it: …", «Спроси его: …».
+const PASS_ON_RE = /(?:\bask(?:s|ed|ing)?\b|(?<![\p{L}\p{N}])(?:спрос\p{L}*|спраш\p{L}*))[^:]*:/iu
+const clausesOf = (s: string): string[] => s.split(/[,;:—–]/).map(c => c.trim()).filter(Boolean)
+const hasOr = (s: string): boolean => /\bor\b/i.test(s) || OR_RU_RE.test(s)
+
+// What stands after the '?': nothing to say no to, and short enough to still be
+// about that question.
+function tailAllowsYesNo(tail: string): boolean {
+  if (tail.length > TAIL_MAX_CHARS) return false
+  if (tail.split('\n').some(l => OPTION_LINE_RE.test(l))) return false
+  if (tail.includes('```')) return false
+  const sentences = tail.split(/\n|[.!…](?=\s|$)/).map(x => x.replace(/^[^\p{L}\p{N}]+/u, '')).filter(Boolean)
+  if (sentences.length > TAIL_MAX_SENTENCES) return false
+  if (sentences.some(x => SELF_ANSWER_RE.test(x) || isWhOpener(x.replace(LEAD_IN_RE, '')))) return false
+  return !TYPED_ASK_RE.test(tail) && !TYPED_ASK_RU_RE.test(tail)
+}
+
 export function yesNoChoice(text: string): boolean {
-  const trimmed = unquoted(text ?? '').trimEnd()
-  if (!trimmed.endsWith('?')) return false
-  if ((trimmed.match(/\?/g) ?? []).length !== 1) return false
-  // Isolate the trailing question (last sentence/line) and skip "... or ...?".
-  const lastQ = (trimmed.split(/[\n.!?]/).filter(s => s.trim()).pop() ?? '').trim()
-  if (/\bor\b/i.test(lastQ) || OR_RU_RE.test(lastQ)) return false
-  const lastClause = (lastQ.split(/[,;:—–]/).filter(s => s.trim()).pop() ?? '').trim()
-  if (isWhOpener(lastQ) || isWhOpener(lastClause)) return false
-  return true
+  const body = unquoted((text ?? '').replace(LINK_RE, '')).trimEnd()
+  if ((body.match(/\?/g) ?? []).length !== 1) return false
+  const at = body.indexOf('?')
+  const head = body.slice(0, at)
+  // Isolate the question (last sentence/line before the '?') and skip "... or ...?".
+  const lastQ = (head.split(/[\n.!]/).filter(s => s.trim()).pop() ?? '').trim()
+  if (hasOr(lastQ)) return false
+  const lastClause = clausesOf(lastQ).pop() ?? ''
+  if (isWhOpener(lastQ) || isWhOpener(lastClause.replace(LEAD_IN_RE, ''))) return false
+  const after = body.slice(at + 1)
+  if (!after) return true
+
+  // Something follows the '?'. A '?' glued to a word, or inside brackets, is not
+  // the message's question.
+  if (!/^[*_~|"'”»]*(?:\s|$)/.test(after)) return false
+  // The whole question, not cut at the dot in "0.5" or "notes.md".
+  const line = head.slice(head.lastIndexOf('\n') + 1)
+  const q = (line.split(/[.!…]\s+/).pop() ?? '').replace(/^[^\p{L}\p{N}]+/u, '').trim()
+  if (!q || /^\s*>/.test(line) || OPTION_LINE_RE.test(line)) return false
+  if (hasOr(q) || HEADING_RE.test(q) || PASS_ON_RE.test(q)) return false
+  if (clausesOf(q).some(c => isWhOpener(c.replace(LEAD_IN_RE, '')))) return false
+  return tailAllowsYesNo(after.trim())
 }
 
 // DIVE-1115: evidence flags a verified-human tap attaches to `5dive task answer`.
