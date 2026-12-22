@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed — browser 1.118.5 mirror: owner-only settings have one place (DIVE-11276)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser 1.118.5 (this also brings 1.118.4's lessons).
+
 ### Fixed — telegram 0.5.169, telegram-codex 0.5.80, telegram-grok 0.5.53, telegram-agy 0.5.53, telegram-opencode 0.5.25, telegram-pi 0.1.22: Yes/No buttons also when a link or a sentence follows the question (DIVE-11195)
 
 - lodar 2026-12-21: "Have a read. Shall all three go live?" with a link on the line below got no buttons. `yesNoChoice()` wanted the '?' to be the last character, and counted a '?' inside a link as a second question.

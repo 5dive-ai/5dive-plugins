@@ -114,6 +114,18 @@ BOX_SEAT="${FIVEDIVE_BROWSER_BOX_SEAT:-claude}"
 # an explicit override that silently still read two other places would be worse
 # than no override at all.
 _SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# DIVE-11276: OWNER-ONLY SETTINGS HAVE ONE PLACE. The harness has one uid and no
+# root, so it keeps the policy, the gates and the grants in files of its own
+# through FIVEDIVE_BROWSER_* test settings. Those count only in a copy that belongs
+# to whoever runs it (a checkout); the CLI installs plugins as root, so a box
+# always reads the fixed place. -O is bash's own test; root never reads them.
+_OWN_COPY=0
+[[ $EUID -ne 0 && -O "$_SELF_DIR/$(basename "${BASH_SOURCE[0]}")" && -O "$_SELF_DIR" ]] && _OWN_COPY=1
+_own_copy_env() {  # <variable> <value on a box>
+  if (( _OWN_COPY )) && [[ -n "${!1:-}" ]]; then printf '%s\n' "${!1}"; else printf '%s\n' "$2"; fi
+}
+# The directory the owner's policy and gates live in: the profile store's fixed path on a box.
+_owner_files_root() { if (( _OWN_COPY )); then printf '%s\n' "$PROFILE_ROOT"; else printf '/var/lib/5dive/browser-profiles\n'; fi; }
 ADAPTER_PKG_DIR="$(cd "$_SELF_DIR/.." && pwd)/adapters"
 ADAPTER_SEAT_SUBDIR=".adapters"
 READ_EXTRACTOR="${FIVEDIVE_BROWSER_EXTRACTOR:-$(cd "$_SELF_DIR/.." && pwd)/lib/extract.bundle.cjs}"
@@ -8477,7 +8489,7 @@ _look_page_md() {  # <after.json>
 # asking. Only `allow` is turned to ask; `always` never is. The mark is the seat's own file, so this is a guard against a
 # page steering an honest agent, not against an agent set on getting around it.
 PAGE_READ_KINDS="publish send"
-PAGE_READ_WINDOW="${FIVEDIVE_BROWSER_PAGE_READ_WINDOW:-1800}"
+PAGE_READ_WINDOW="$(_own_copy_env FIVEDIVE_BROWSER_PAGE_READ_WINDOW 1800)"
 _page_read_file() { local d; d="$(_approval_dir)" || return 1; printf '%s\n' "$d/.page-read"; }
 _page_read_mark() {  # <url> — never fatal: a capture that could not be marked is still a capture
   local f; f="$(_page_read_file)" || return 0
@@ -9482,7 +9494,8 @@ RUN_EXPECT_WAIT_DEFAULT=5000
 
 _approval_dir() {  # _approval_dir [<seat>] — where a seat's pending asks and grants live
   local seat="${1:-$(_seat)}" home
-  if [[ -n "${FIVEDIVE_BROWSER_APPROVAL_DIR:-}" ]]; then printf '%s\n' "$FIVEDIVE_BROWSER_APPROVAL_DIR"; return 0; fi
+  local own; own="$(_own_copy_env FIVEDIVE_BROWSER_APPROVAL_DIR "")"
+  if [[ -n "$own" ]]; then printf '%s\n' "$own"; return 0; fi
   home="$(getent passwd "$seat" 2>/dev/null | cut -d: -f6)"
   [[ -n "$home" ]] || return 1
   printf '%s\n' "$home/.5dive/browser-approvals"
@@ -9492,8 +9505,8 @@ _approval_dir() {  # _approval_dir [<seat>] — where a seat's pending asks and 
 # root-owned file by accident. It is not a defence against an agent with sudo
 # that decides to forge its owner's consent — nothing inside the box is — and it
 # is not pretending to be one. The override exists for the harness, which has
-# one uid and no root.
-_grant_uid() { printf '%s\n' "${FIVEDIVE_BROWSER_GRANT_UID:-0}"; }
+# one uid and no root; an installed copy ignores it (_own_copy_env, DIVE-11276).
+_grant_uid() { _own_copy_env FIVEDIVE_BROWSER_GRANT_UID 0; }
 
 # ...BUT ROOT REACHED FROM A SEAT IS NOT THE OWNER (DIVE-4982). Measured: an agent
 # seat ran `sudo 5dive browser approve <its own ask>` and was granted, recorded as
@@ -9528,7 +9541,7 @@ _sudo_is_seat() { [[ "${SUDO_USER:-}" == agent-* ]]; }
 # `approvals policy set sign=allow` (or always) turns it off.
 APPROVAL_KINDS="pay publish send delete sign"
 APPROVAL_DEFAULTS='{"pay":"ask","publish":"allow","send":"allow","delete":"allow","sign":"ask"}'
-_policy_file() { printf '%s\n' "${FIVEDIVE_BROWSER_APPROVAL_POLICY:-$PROFILE_ROOT/.approval-policy.json}"; }
+_policy_file() { printf '%s\n' "$(_own_copy_env FIVEDIVE_BROWSER_APPROVAL_POLICY "$(_owner_files_root)/.approval-policy.json")"; }
 _policy_owned() {  # the owner's file as an object, {} when there is no file that counts
   local f cur='{}'; f="$(_policy_file)"
   if [[ -f "$f" && ! -L "$f" && "$(stat -c %u "$f" 2>/dev/null)" == "$(_grant_uid)" ]]; then
@@ -11701,7 +11714,8 @@ cmd_tools() {
 # approved before it approves it, and a grant is bound to the exact steps, expires,
 # and is spent by one run.
 _approval_request_files() {
-  if [[ -n "${FIVEDIVE_BROWSER_APPROVAL_DIR:-}" ]]; then ls -1 "$FIVEDIVE_BROWSER_APPROVAL_DIR"/*.json 2>/dev/null; return 0; fi
+  local own; own="$(_own_copy_env FIVEDIVE_BROWSER_APPROVAL_DIR "")"
+  if [[ -n "$own" ]]; then ls -1 "$own"/*.json 2>/dev/null; return 0; fi
   local h
   while IFS=: read -r _ _ _ _ _ h _; do
     [[ -d "$h/.5dive/browser-approvals" ]] && ls -1 "$h/.5dive/browser-approvals"/*.json 2>/dev/null
@@ -11790,7 +11804,7 @@ cmd_approval_policy() {
 # What NEVER turns off (it is not a gate): a password the owner did not save, a
 # code or link pasted into chat, any mail but the site's own verification mail.
 GATE_KINDS="code robot"
-_gates_file() { printf '%s\n' "${FIVEDIVE_BROWSER_GATES_FILE:-$PROFILE_ROOT/.sign-in-gates.json}"; }
+_gates_file() { printf '%s\n' "$(_own_copy_env FIVEDIVE_BROWSER_GATES_FILE "$(_owner_files_root)/.sign-in-gates.json")"; }
 _gates_owned() {  # the owner's file as {site:[kinds]}, {} when there is none that counts
   local f cur='{}'; f="$(_gates_file)"
   if [[ -f "$f" && ! -L "$f" && "$(stat -c %u "$f" 2>/dev/null)" == "$(_grant_uid)" ]]; then
