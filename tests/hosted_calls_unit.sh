@@ -116,7 +116,7 @@ printf 'BOX_API_TOKEN=box-api-1111\n' > "$TMP/box-api.env"
 run allowance --json >/dev/null
 chk "1k box-api.env there: its key is the bearer, not the dashboard key" "Bearer box-api-1111" "$(lastreq .auth)"
 rm -f "$TMP/box-api.env"
-for v in calls first-job handover partner premium-team; do
+for v in calls first-job handover partner premium-team reports; do
   chk "1k bin/$v reads box-api.env before connectord.env" 1 \
     "$(awk '/box-api.env/{k=NR} /s\/\^CONNECTORD_TOKEN=/{c=NR} END{print (k && c && k < c) ? 1 : 0}' "plugins/hosted/bin/$v")"
 done
