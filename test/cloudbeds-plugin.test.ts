@@ -64,6 +64,7 @@ beforeAll(() => {
   let seen429 = false
   server = Bun.serve({
     port: 0,
+    hostname: '127.0.0.1', // without it Bun listens on every address
     fetch(r) {
       const u = new URL(r.url)
       const method = u.pathname.split('/').pop() || ''
