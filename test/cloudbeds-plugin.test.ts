@@ -11,11 +11,14 @@
 //   S  the key reaches Cloudbeds as x-api-key, is never on curl's argv, and is never
 //      printed, not even when Cloudbeds echoes it back in an error
 //   A  availability: the stay's dates and party reach getAvailableRoomTypes; only room
-//      types with rooms free are listed
+//      types with rooms free are listed. The stub answers as the real API does (DIVE-11190):
+//      one entry per room type AND rate plan, roomRate = the whole stay. A room is counted
+//      once, and a stay's price is never called a price per night
 //   B  balances: every page is read; only non-cancelled bookings that owe money; total
 //   D  arrivals/departures: "today" is the HOTEL's date (getHotelDetails timezone);
 //      cancelled bookings are left out
-//   R  reservation: total, paid, owed, rooms (assigned and not)
+//   R  reservation: total, paid, owed, rooms (assigned and not); an overpaid booking
+//   P  --property the key cannot read: names the ones it reads, never blames the key
 //   E  401/403/429 paths: plain messages and exit codes; a 429 is retried once; --json
 //      errors are one {ok:false} line on stdout; HTTP 200 + success:false is an error,
 //      never an empty hotel (DIVE-11189)
@@ -39,7 +42,7 @@ let stubs = ''
 let argvLog = ''
 let server: ReturnType<typeof Bun.serve>
 // Per-test behaviour switches.
-let mode: 'ok' | '401' | '403' | '429once' | '429always' | '200false' | 'page2false' = 'ok'
+let mode: 'ok' | '401' | '403' | '429once' | '429always' | '200false' | 'page2false' | 'wrongprop' = 'ok'
 let bigHotel = 0 // >0: getReservations pages through this many bookings, each owing 1
 let hotelTz = 'Pacific/Kiritimati' // UTC+14: its "today" is rarely the runner's
 
@@ -61,6 +64,7 @@ beforeAll(() => {
   let seen429 = false
   server = Bun.serve({
     port: 0,
+    hostname: '127.0.0.1', // without it Bun listens on every address
     fetch(r) {
       const u = new URL(r.url)
       const method = u.pathname.split('/').pop() || ''
@@ -70,18 +74,25 @@ beforeAll(() => {
       if (mode === '429always' || (mode === '429once' && !seen429)) { seen429 = true; return new Response('slow down', { status: 429 }) }
       if (mode === '200false') return Response.json({ success: false, message: 'Property is not available' })
       if (mode === 'page2false' && u.searchParams.get('pageNumber') === '2') return Response.json({ success: false, message: 'Property is not available' })
+      // The real API's answers for a property the key cannot read (seen 2026-12-23).
+      if (mode === 'wrongprop' && r.headers.get('x-property-id')) return method === 'getHotels'
+        ? Response.json({ success: false, message: "None of the included property id's match the access_token user's property id" })
+        : Response.json({ success: false, message: 'User who approved this connection is not active anymore' }, { status: 401 })
       if (r.headers.get('x-api-key') !== KEY) return Response.json({ success: false, message: 'bad key' }, { status: 401 })
       switch (method) {
         case 'getHotels':
           return Response.json({ success: true, data: [{ propertyID: '1001', propertyName: 'Hotel Test', propertyCurrency: { currencyCode: 'EUR' }, propertyTimezone: hotelTz }] })
         case 'getHotelDetails':
           return Response.json({ success: true, data: { propertyID: '1001', propertyTimezone: hotelTz } })
-        case 'getAvailableRoomTypes':
-          return Response.json({ success: true, data: [{ propertyID: '1001', propertyCurrency: [{ currencyCode: 'EUR' }], propertyRooms: [
-            { roomTypeName: 'Deluxe Queen', roomsAvailable: 3, roomRate: 120, maxGuests: 2 },
-            { roomTypeName: 'Family Suite', roomsAvailable: 0, roomRate: 210, maxGuests: 4 },
-            { roomTypeName: 'Dorm Bed', roomsAvailable: '5', roomRate: 30, maxGuests: 1 },
-          ] }], count: 3, total: 3 })
+        case 'getAvailableRoomTypes': {
+          const nights = (Date.parse(u.searchParams.get('endDate')!) - Date.parse(u.searchParams.get('startDate')!)) / 86400000
+          return Response.json({ success: true, data: [{ propertyID: '1001', propertyCurrency: { currencyCode: 'EUR' }, propertyRooms: [
+            { roomTypeID: '11', roomTypeName: 'Deluxe Queen', ratePlanNamePublic: 'default', roomsAvailable: 3, roomRate: 120 * nights, maxGuests: '2' },
+            { roomTypeID: '11', roomTypeName: 'Deluxe Queen', ratePlanNamePublic: 'Breakfast', roomsAvailable: 3, roomRate: 130 * nights + 0.1, maxGuests: '2' },
+            { roomTypeID: '12', roomTypeName: 'Family Suite', ratePlanNamePublic: 'default', roomsAvailable: 0, roomRate: 210 * nights, maxGuests: '4' },
+            { roomTypeID: '13', roomTypeName: 'Dorm Bed', ratePlanNamePublic: 'default', roomsAvailable: '5', roomRate: 30 * nights, maxGuests: '1' },
+          ] }], roomCount: 4, count: 1, total: 1 })
+        }
         case 'getReservations': {
           const page = Number(u.searchParams.get('pageNumber') || '1')
           if (bigHotel) {
@@ -97,15 +108,18 @@ beforeAll(() => {
             // balances: a full first page, then a short second one
             if (page === 1) {
               const data = Array.from({ length: 100 }, (_, i) => res(`Guest ${i}`, `P1-${i}`, 'checked_out', 0))
-              data[7] = res('Ana Owes', 'R7', 'checked_in', 85.5)
+              data[7] = res('Ana Owes', 'R7', 'checked_in', 85.1)
+              data[9] = res('Al Overpaid', 'R11', 'checked_in', -120)
               data[8] = res('Cancelled Owes', 'R8', 'canceled', 300)
               return Response.json({ success: true, data, count: 100, total: 102 })
             }
-            return Response.json({ success: true, data: [res('Bo Owes', 'R9', 'confirmed', 40, '2026-12-28', '2026-12-30'), res('Paid Up', 'R10', 'confirmed', 0)], count: 2, total: 102 })
+            return Response.json({ success: true, data: [res('Bo Owes', 'R9', 'confirmed', 40.2, '2026-12-28', '2026-12-30'), res('Cy Owes', 'R12', 'confirmed', 0.1, '2026-12-28', '2026-12-30'), res('Paid Up', 'R10', 'confirmed', 0)], count: 2, total: 102 })
           }
           return Response.json({ success: true, data: [res('Cy Arrives', 'R1', 'confirmed', 0), res('Di Cancelled', 'R2', 'canceled', 0), res('Ed No Show', 'R3', 'no_show', 0)], count: 3, total: 3 })
         }
         case 'getReservation':
+          if (u.searchParams.get('reservationID') === 'OVER') return Response.json({ success: true, data: { reservationID: 'OVER', guestName: 'Al Overpaid',
+            status: 'confirmed', startDate: '2026-12-23', endDate: '2026-12-27', total: 1908, balance: -120, balanceDetailed: { grandTotal: 1908, paid: 2028 }, assigned: [], unassigned: [] } })
           return Response.json({ success: true, data: { reservationID: u.searchParams.get('reservationID'), guestName: 'Cy Arrives', status: 'confirmed',
             startDate: '2026-12-24', endDate: '2026-12-26', total: 240, balance: 140,
             balanceDetailed: { grandTotal: 240, paid: 100 },
@@ -208,7 +222,9 @@ describe('A: availability', () => {
     expect(q.get('adults')).toBe('2')
     expect(q.get('rooms')).toBe('1')
     expect(q.get('children')).toBe('0')
-    expect(r.stdout).toContain('Deluxe Queen: 3 free, 120 EUR a night')
+    expect(r.stdout).toContain('Deluxe Queen: 3 free\n    120 EUR for 1 night, rate "default"\n    130.1 EUR for 1 night, rate "Breakfast"')
+    expect(r.stdout).toContain('8 in all')
+    expect(r.stdout).toContain('before any taxes and fees')
     expect(r.stdout).toContain('Dorm Bed: 5 free')
     expect(r.stdout).not.toContain('Family Suite')
     // explicit dates never ask for the hotel's timezone
@@ -219,8 +235,22 @@ describe('A: availability', () => {
     const j = JSON.parse(r.stdout)
     expect(j.ok).toBe(true)
     expect(j.check_out).toBe('2026-12-27')
+    expect(j.nights).toBe(3)
+    // 3 queens on two rate plans + 5 dorm beds: 8 rooms, not 11
     expect(j.rooms_free).toBe(8)
     expect(j.room_types.length).toBe(2)
+    const queen = j.room_types.find((x: { room_type: string }) => x.room_type === 'Deluxe Queen')
+    expect(queen.available).toBe(3)
+    expect(queen.rates).toEqual([
+      { plan: 'default', stay_total: 360, average_per_night: 120 },
+      { plan: 'Breakfast', stay_total: 390.1, average_per_night: 130.03 },
+    ])
+  })
+  test("a longer stay: the price is the stay's, with the average beside it", async () => {
+    const r = await cb(['availability', '2026-12-24', '2026-12-27'])
+    expect(r.stdout).toContain('360 EUR for 3 nights (average 120 EUR a night), rate "default"')
+    expect(r.stdout.match(/Deluxe Queen/g)!.length).toBe(1)
+    expect(r.stdout).not.toContain('360 EUR a night')
   })
   test('a check-out before the check-in is refused before any call', async () => {
     const r = await cb(['availability', '2026-12-24', '2026-12-20'])
@@ -237,16 +267,17 @@ describe('B: unpaid balances', () => {
     expect(pages).toEqual(['1', '2'])
     const q = reqs.find(x => x.path === 'getReservations')!.q
     expect(q.get('checkOutFrom')).toBe(hotelToday(-30))
-    expect(q.get('checkOutTo')).toBe(hotelToday(90))
+    expect(q.get('checkOutTo')).toBe(hotelToday(365))
     const j = JSON.parse(r.stdout)
-    expect(j.reservations.map((x: { id: string }) => x.id)).toEqual(['R7', 'R9'])
-    expect(j.total_owed).toBe(125.5)
+    expect(j.reservations.map((x: { id: string }) => x.id)).toEqual(['R7', 'R9', 'R12'])
+    // 85.1 + 0.1 + 40.2 is 125.39999999999999 in floating point
+    expect(j.total_owed).toBe(125.4)
   })
   test('plain text names each guest and the total', async () => {
     const r = await cb(['balances', '--from=2026-12-01', '--to=2026-12-31'])
     expect(r.stdout).toContain('#R7  Ana Owes')
-    expect(r.stdout).toContain('owes 85.5')
-    expect(r.stdout).toContain('total owed: 125.5')
+    expect(r.stdout).toContain('owes 85.1')
+    expect(r.stdout).toContain('total owed: 125.4 ')
     expect(r.stdout).not.toContain('Cancelled Owes')
   })
 })
@@ -287,6 +318,40 @@ describe('R: one reservation', () => {
     expect(r.stdout).toContain('total 240, paid 100, owes 140')
     expect(r.stdout).toContain('room: Deluxe Queen (101)')
     expect(r.stdout).toContain('room: Family Suite (not assigned yet)')
+  })
+})
+
+describe('R2: an overpaid booking', () => {
+  test('reads as paid too much, never "owes -120"', async () => {
+    const r = await cb(['reservation', 'OVER'])
+    expect(r.stdout).toContain('total 1908, paid 2028, paid 120 too much')
+    expect(r.stdout).not.toContain('owes')
+  })
+})
+
+describe('P: a property the key cannot read', () => {
+  for (const args of [['status'], ['balances'], ['availability', '2026-12-24'], ['reservation', 'R1']]) {
+    test(`names the properties it reads, never asks for a new key: ${args[0]}`, async () => {
+      mode = 'wrongprop'
+      try {
+        const r = await cb([...args, '--property=1'])
+        expect(r.code).toBe(64)
+        expect(r.stderr).toContain('does not read property 1. It reads: 1001')
+        expect(r.stderr).not.toContain('refused the key')
+        const j = await cb([...args, '--property=1', '--json'])
+        expect(j.stdout.trim().split('\n').length).toBe(1)
+        expect(JSON.parse(j.stdout).ok).toBe(false)
+      } finally { mode = 'ok' }
+    })
+  }
+  test('a refused key with --property still says the key was refused', async () => {
+    mode = '401'
+    try {
+      const r = await cb(['status', '--property=1001'])
+      expect(r.code).toBe(5)
+      expect(r.stderr).toContain('refused the key')
+      expect(r.stdout + r.stderr).not.toContain(KEY)
+    } finally { mode = 'ok' }
   })
 })
 
