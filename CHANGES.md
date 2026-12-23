@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Added — hosted 0.7.1: `5dive calls status` gives the call's recording link (DIVE-11355)
+
+- `data.recording_url` is the recording of an ended call, so the team can attach it for the owner. The link works for about 30 minutes and is new on every read. It is null when nobody answered, or while 5dive's API does not send one yet.
+- `5dive calls place` answers `lines_busy` when every phone line is in a call: nothing was dialled, tell the owner it is waiting, and try again in a minute. It used to read as a refused call.
+- The help says what a good opening line holds: who is calling, that it is an AI, and the first question.
+
 ### Fixed — browser 1.119.0 mirror: the owner is asked on pages in more languages too (DIVE-11411)
 
 - `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser 1.119.0. Pay, publish, send and delete buttons are known in more languages, not only English; a language that is not in the list is not covered. A step's `"kind"` now counts on every site and can only raise.

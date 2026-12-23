@@ -149,6 +149,12 @@ answer 403 '{"error":"not_included"}';      chk "2j 403" not_included "$(run pla
 answer 503 '{"error":"calls_unavailable"}'; chk "2k 503" not_ready    "$(run place --json <<<"$CALL" | jq -r .data.status)"
 answer 502 '{"error":"call_failed"}';       chk "2l 502" failed       "$(run place --json <<<"$CALL" | jq -r .data.status)"
 
+answer 502 '{"error":"lines_busy","retry_after_seconds":60}'
+out=$(run place --json <<<"$CALL")
+chk "2m busy lines are not a failure" lines_busy "$(jq -r .data.status <<<"$out")"
+chk "2n says when to try again" 60 "$(jq -r .data.retry_after_seconds <<<"$out")"
+chk "2o says what to tell the owner" 1 "$(jq -r '.data.next' <<<"$out" | grep -c 'Tell the owner')"
+
 # ── 3 bad stdin ──────────────────────────────────────────────────────────────
 answer 200 '{}'
 ( JSON_MODE=1; cmd_calls place <<<"not json" ) >/dev/null 2>&1; rc=$?
@@ -159,11 +165,12 @@ chk "3c a JSON array refused" 1 "$(( rc != 0 ))"
 chk "3d nothing sent" 0 "$(nreq)"
 
 # ── 4 status ─────────────────────────────────────────────────────────────────
-answer 200 '{"id":7,"status":"ended","ended_reason":"customer-ended-call","summary":"Price 400 EUR/t.","transcript":"...","seconds":95}'
+answer 200 '{"id":7,"status":"ended","ended_reason":"customer-ended-call","summary":"Price 400 EUR/t.","transcript":"...","recording_url":"https://rec.example/7.wav","seconds":95}'
 out=$(run status 7 --json)
 chk "4a GET /server/calls/7" "GET /server/calls/7" "$(lastreq '.method + " " + .path')"
 chk "4b call_status" ended "$(jq -r .data.call_status <<<"$out")"
 chk "4c summary" "Price 400 EUR/t." "$(jq -r .data.summary <<<"$out")"
+chk "4c2 the recording's link (DIVE-11355)" "https://rec.example/7.wav" "$(jq -r .data.recording_url <<<"$out")"
 answer 200 '{}'
 ( JSON_MODE=1; cmd_calls status '7/../../x' ) >/dev/null 2>&1; rc=$?
 chk "4d non-digit id refused" 1 "$(( rc != 0 ))"
