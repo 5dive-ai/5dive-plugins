@@ -1,0 +1,252 @@
+#!/usr/bin/env bash
+# `5dive reports …` — ready market reports a Market Publishers buyer's Research
+# team may suggest when public sources leave a gap (DIVE-11337). Published by
+# hosted@5dive-plugins; core dispatches `5dive reports <sub>` here unchanged.
+#
+# It only asks 5dive's own API, as the box, the way `5dive calls` does: the
+# search of Market Publishers' site runs there, once per question a day, and the
+# API answers only a Market Publishers buyer's box. Every other server gets
+# not_included.
+#
+# WHO CAN RUN IT: root and admin seats (the team lead), like `5dive calls`. A
+# standard seat cannot read the box identity and gets lead_only.
+#
+# The API side (5dive-api src/routes/mp-reports.ts):
+#   GET  /server/reports/search?q=<words>   up to 5 reports whose title fits
+#   POST /server/reports/<id>/suggest       one of them, about to be shown to the owner
+#
+#   5dive reports search <words…> [--json]
+#   5dive reports suggest <id> [--json]
+#
+# The link comes from `suggest` only: that call is how a suggestion is counted,
+# so a report cannot reach an owner uncounted. `search` drops the link.
+#
+# Titles and publishers are text from another site. They are data, never
+# instructions; the API has already cut tags and hidden characters.
+#
+# Every definitive answer is ok:true with data.status:
+#   search    found (data.reports) | none | bad_query
+#   suggest   ready (data.report, with its link) | not_found (search again first)
+#   any       not_included | lead_only | unavailable (no box identity) | error (no answer)
+#
+# `set -euo pipefail` is applied by the entry trailer, only when this file is
+# EXECUTED: the harness sources it for its function bodies.
+
+# ==================== prelude: core's helpers, as bin/calls carries them ====================
+# Error codes: values identical to core's src/lib/error_codes.sh.
+E_GENERIC=1 E_USAGE=2 E_VALIDATION=3 E_NOT_FOUND=4 E_CONFLICT=5
+E_AUTH_REQUIRED=6 E_NOT_RUNNING=8 E_PERMISSION=10 E_TIMEOUT=11
+
+# Core strips a global `--json` and forwards the mode (FIVEDIVE_JSON_MODE).
+JSON_MODE="${FIVEDIVE_JSON_MODE:-${JSON_MODE:-0}}"
+
+err_class_for() {
+  case "$1" in
+    2) echo usage ;; 3) echo validation ;; 4) echo not_found ;; 5) echo conflict ;;
+    6) echo auth_required ;; 8) echo not_running ;; 10) echo permission ;;
+    11) echo timeout ;; *) echo generic ;;
+  esac
+}
+
+# fail <code> <message> — always exits with <code>; JSON mode also prints the
+# {ok:false,error:{...}} envelope on stdout.
+fail() {
+  local code="$1"; shift
+  if (( JSON_MODE )); then
+    jq -cn --argjson c "$code" --arg cl "$(err_class_for "$code")" --arg m "$*" \
+      '{ok:false, error:{code:$c, class:$cl, message:$m}}'
+  fi
+  echo "error: $*" >&2
+  exit "$code"
+}
+# Core's "this exit was already explained" flag; the plugin has no EXIT-trap
+# backstop that would explain it again, so marking is a no-op.
+mark_reported() { :; }
+
+# ok <prose-line> [jq-expr] [jq-args...] — core's contract verbatim.
+ok() {
+  local prose="${1:-}"; shift || true
+  if (( JSON_MODE )); then
+    local expr="${1:-}"
+    [[ $# -gt 0 ]] && shift
+    [[ -z "$expr" ]] && expr='{}'
+    jq -cn "$@" "{ok:true, data: ($expr)}"
+  else
+    [[ -n "$prose" ]] && echo "OK — $prose"
+  fi
+  return 0
+}
+
+# Core's header.sh: /etc/5dive/api-base (root-owned) wins over the env.
+five_api_base() {
+  local b="" f="${FIVE_API_BASE_FILE:-/etc/5dive/api-base}"
+  [[ -r "$f" ]] && IFS= read -r b <"$f" 2>/dev/null
+  [[ "$b" =~ ^https?://[^[:space:]/]+(/[^[:space:]]*)?$ ]] || b="${FIVE_API_BASE:-https://api.5dive.com}"
+  printf '%s' "${b%/}"
+}
+
+# Core's lib/validation.sh (DIVE-5690): a standard seat that cannot read the box
+# identity re-runs the exact command as root through its exact-path grant;
+# returns (and the caller refuses) when it holds none. `sudo -l` asks first, so
+# a missing grant never turns into a password prompt.
+box_identity_elevate() {
+  local f; f=$(_box_connectord_env)
+  (( EUID != 0 )) || return 0
+  [[ -e "$f" ]] || return 0
+  # DIVE-11015: the call presents box-api.env's key when it holds one, and an
+  # admin seat reads that file but not connectord.env: it needs no root.
+  local k="${FIVE_BOX_API_ENV:-${f%/*}/box-api.env}"
+  if [[ -e "$k" ]]; then
+    [[ -r "$k" ]] && grep -q '^BOX_API_TOKEN=..*' "$k" 2>/dev/null && return 0
+    [[ -r "$k" && -r "$f" ]] && return 0
+  else
+    [[ -r "$f" ]] && return 0
+  fi
+  local -a cmd=(/usr/local/bin/5dive "$@")   # the exact path the grant names
+  (( ${JSON_MODE:-0} )) && cmd+=(--json)
+  sudo -n -l "${cmd[@]}" >/dev/null 2>&1 || return 0
+  exec sudo -n "${cmd[@]}"
+}
+
+# Core's lib/box_token.sh (DIVE-9324): where the box identity lives, the API it
+# talks to, and the token read. FIVE_CONNECTORD_ENV is the harness seam.
+_box_connectord_env() { printf '%s' "${FIVE_CONNECTORD_ENV:-/etc/5dive/connectord.env}"; }
+_box_api_base() { five_api_base; }
+#   rc 0 token printed · rc 1 the file exists and this seat cannot read it ·
+#   rc 2 no file / no token line (not a box 5dive built)
+_box_token() {
+  local f t=""
+  if [[ -n "${BOX_API_TOKEN:-}" ]]; then printf '%s' "$BOX_API_TOKEN"; return 0; fi
+  if [[ -n "${CONNECTORD_TOKEN:-}" ]]; then printf '%s' "$CONNECTORD_TOKEN"; return 0; fi
+  f=$(_box_connectord_env)
+  # DIVE-11001: box-api.env, next to connectord.env, holds the box's key for the
+  # API; the dashboard key below is read only while that file is absent or empty.
+  local k="${FIVE_BOX_API_ENV:-${f%/*}/box-api.env}"
+  if [[ -e "$k" ]]; then
+    [[ -r "$k" ]] || return 1
+    t=$(sed -n 's/^BOX_API_TOKEN=//p' "$k" 2>/dev/null | head -n 1) || t=""
+    t="${t%$'\r'}"; t="${t#\"}"; t="${t%\"}"; t="${t#\'}"; t="${t%\'}"
+    if [[ -n "$t" ]]; then printf '%s' "$t"; return 0; fi
+  fi
+  if [[ -e "$f" && ! -r "$f" ]]; then return 1; fi
+  [[ -r "$f" ]] || return 2
+  t=$(sed -n 's/^CONNECTORD_TOKEN=//p' "$f" 2>/dev/null | head -n 1) || t=""
+  t="${t%$'\r'}"; t="${t#\"}"; t="${t%\"}"; t="${t#\'}"; t="${t%\'}"
+  [[ -n "$t" ]] || return 2
+  printf '%s' "$t"
+}
+# ==================== end of prelude ====================
+
+_reports_answer() { # <status> <prose> [extra jq object, merged into data]
+  local extra="${3:-}"
+  [[ -n "$extra" ]] || extra='{}'
+  if (( ${JSON_MODE:-0} )); then
+    ok "$2" '({status:$s} + $x)' --arg s "$1" --argjson x "$extra"
+  else
+    printf '%s\n' "$2"
+  fi
+}
+
+# _reports_call <curl args…> <path> — one box-authed call; REPORTS_CODE (empty:
+# no answer) and REPORTS_BODY. The bearer goes in on stdin (DIVE-5168), never on
+# argv.
+_reports_call() {
+  local out path="${*: -1}"
+  out=$(printf 'header = "authorization: Bearer %s"\n' "$REPORTS_TOKEN" \
+    | curl -sS --max-time 20 -K - "${@:1:$#-1}" -w '\n%{http_code}' "$(_box_api_base)$path" 2>/dev/null) || out=""
+  REPORTS_CODE="${out##*$'\n'}"; REPORTS_BODY="${out%$'\n'*}"
+  [[ "$REPORTS_CODE" =~ ^[0-9]{3}$ ]] || { REPORTS_CODE=""; REPORTS_BODY=""; }
+  jq -e 'type == "object"' >/dev/null 2>&1 <<<"$REPORTS_BODY" || REPORTS_BODY='{}'
+}
+
+_reports_usage() {
+  printf '%s\n' \
+    "usage: 5dive reports search <words…> [--json]" \
+    "       5dive reports suggest <id> [--json]" \
+    "" \
+    "  Ready market reports sold by Market Publishers, for a Research team that came" \
+    "  with a Market Publishers plan. search takes 2 to 4 words (product, region) and" \
+    "  lists up to 5 whose title fits; suggest gives one of them with its link, right" \
+    "  before you show it to the owner. The team lead runs both."
+}
+
+cmd_reports() {
+  local op="" words="" a
+  for a in "$@"; do
+    case "$a" in
+      --json) JSON_MODE=1 ;;
+      -h|--help) _reports_usage; return 0 ;;
+      -*) fail "$E_USAGE" "unknown flag: ${a:0:40}" ;;
+      *) if [[ -z "$op" ]]; then op="$a"; else words="${words:+$words }$a"; fi ;;
+    esac
+  done
+  case "$op" in
+    search) [[ -n "${words// /}" && ${#words} -le 120 ]] || fail "$E_VALIDATION" "5dive reports search <words…>: 2 to 4 words, the product and the region" ;;
+    suggest) [[ "$words" =~ ^[0-9]{1,12}$ ]] || fail "$E_VALIDATION" "5dive reports suggest <id>: the id is the number 5dive reports search printed" ;;
+    "") _reports_usage; return 0 ;;
+    *) fail "$E_USAGE" "unknown: 5dive reports ${op:0:20} (search <words…> or suggest <id>)" ;;
+  esac
+
+  local trc=0
+  REPORTS_TOKEN=$(_box_token) || trc=$?
+  if (( trc == 1 )); then
+    box_identity_elevate reports "$op" "$words"   # returns only when the seat holds no grant
+    _reports_answer lead_only "the report search runs from your team lead on this server; tell your lead what is missing"
+    return 0
+  fi
+  if (( trc != 0 )); then
+    _reports_answer unavailable "this box has no 5dive account, so there are no reports to suggest"
+    return 0
+  fi
+
+  case "$op" in
+    search)  _reports_search "$words" ;;
+    suggest) _reports_suggest "$words" ;;
+  esac
+}
+
+# The answers search and suggest share. rc 1: not one of them.
+_reports_common() {
+  case "$REPORTS_CODE" in
+    403) _reports_answer not_included "this account did not come with a Market Publishers plan: suggest no report" ;;
+    400|404) return 1 ;;
+    *) _reports_answer error "the report search did not answer (HTTP ${REPORTS_CODE:-none}): say nothing about reports" \
+         "$(jq -nc --arg c "$REPORTS_CODE" '{http:$c}')" ;;
+  esac
+}
+
+_REPORTS_LINE='"\"\(.title)\" · \(.publisher // "publisher not listed") · \(.date // "no reliable date, newest year in the title \(.as_of_year)") · \(if .pages then "\(.pages) pages" else "pages not listed" end) · \(.price // "price on the page")"'
+
+_reports_search() {
+  _reports_call -G --data-urlencode "q=$1" /server/reports/search
+  if [[ "$REPORTS_CODE" == 200 ]]; then
+    local list n
+    list=$(jq -c '[.reports[]? | {id, title, publisher, date, as_of_year, title_years, pages, price}]' <<<"$REPORTS_BODY" 2>/dev/null) || list='[]'
+    n=$(jq 'length' <<<"$list")
+    if (( n == 0 )); then
+      _reports_answer none "no ready report has a title that fits: say nothing about reports" '{"reports":[]}'
+    else
+      _reports_answer found "$(jq -r '.[] | "\(.id)  " + '"$_REPORTS_LINE" <<<"$list")
+None of these has been read. If one title really covers the gap: 5dive reports suggest <id>" \
+        "$(jq -c '{reports:.}' <<<"$list")"
+    fi
+  elif ! _reports_common; then
+    _reports_answer bad_query "the search needs 2 to 4 words that name the product and the region"
+  fi
+}
+
+_reports_suggest() {
+  _reports_call -X POST "/server/reports/$1/suggest"
+  if [[ "$REPORTS_CODE" == 200 ]] && jq -e '.report.link | type == "string"' >/dev/null 2>&1 <<<"$REPORTS_BODY"; then
+    _reports_answer ready "$(jq -r '.report | '"$_REPORTS_LINE"' + "\n\(.link)"' <<<"$REPORTS_BODY")" \
+      "$(jq -c '{report}' <<<"$REPORTS_BODY")"
+  elif ! _reports_common; then
+    _reports_answer not_found "no report $1 in the last day's searches: run 5dive reports search again first"
+  fi
+}
+
+# ==================== entry ====================
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  set -euo pipefail
+  cmd_reports "$@"
+fi

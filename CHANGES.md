@@ -4,6 +4,11 @@
 
 - `plugins/voice` re-synced byte for byte from 5dive-ai/5dive-voice 1.13.2. The hash-locked file left out `async-timeout`, which only Python 3.10 (Ubuntu 22.04) needs, so pip refused the whole file and voice setup stopped there. A server that already failed installs it when setup runs again.
 
+### Added — hosted 0.7.0: `5dive reports`, ready market reports a Research team may suggest (DIVE-11337)
+
+- On a Market Publishers buyer's server, the team lead can search Market Publishers' ready reports by title (`5dive reports search <words>`) and take one with its link to show the owner (`5dive reports suggest <id>`). The search runs on 5dive's API; any other server gets `not_included`.
+- The link comes from `suggest` only, so every suggestion is counted.
+
 ### Fixed — browser 1.118.6 mirror: Booking.com for hotel owners, and a sign-in nobody made (DIVE-11309)
 
 - `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser 1.118.6.
