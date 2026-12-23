@@ -1,7 +1,7 @@
 {
   "name": "hosted",
-  "description": "Commands and helpers that only work on a server 5dive built, because they talk to 5dive's own servers as that server: `5dive partner hire` (a partner client's agent hires a colleague from the partner's catalogue), the owner's first job at hire (`5dive agent first-job`), the call minutes a plan includes (`5dive calls`), the pre-sale handover to the first hire (`5dive handover`), a premium team to its newest version (`5dive team update`), and the native-push helper agents' hooks call when they fail. 5dive's install adds it on every server 5dive built; a self-hosted server has no use for it.",
-  "version": "0.6.4",
+  "description": "Commands and helpers that only work on a server 5dive built, because they talk to 5dive's own servers as that server: `5dive partner hire` (a partner client's agent hires a colleague from the partner's catalogue), the owner's first job at hire (`5dive agent first-job`), the call minutes a plan includes (`5dive calls`), the ready market reports a Research team may suggest (`5dive reports`), the pre-sale handover to the first hire (`5dive handover`), a premium team to its newest version (`5dive team update`), and the native-push helper agents' hooks call when they fail. 5dive's install adds it on every server 5dive built; a self-hosted server has no use for it.",
+  "version": "0.7.0",
   "author": {
     "name": "5dive",
     "email": "support@5dive.com"
@@ -15,7 +15,8 @@
     "first-job",
     "handover",
     "premium-team",
-    "calls"
+    "calls",
+    "reports"
   ],
   "fivedive": {
     "contract": "1",
@@ -42,6 +43,10 @@
       {
         "name": "calls",
         "summary": "on a 5dive-built server: the phone call minutes the plan includes (allowance, place, status), run by the team lead"
+      },
+      {
+        "name": "reports",
+        "summary": "on a Market Publishers buyer's server: ready market reports the Research team may suggest (search, suggest), run by the team lead"
       }
     ],
     "trust": {
