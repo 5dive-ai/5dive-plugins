@@ -78,6 +78,7 @@ function startApi(uploads: Record<string, string>) {
   let wake: (() => void) | null = null
   const api = Bun.serve({
     port: 0,
+    hostname: '127.0.0.1',
     idleTimeout: 60,
     async fetch(req) {
       const url = new URL(req.url)

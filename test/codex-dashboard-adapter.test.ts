@@ -37,6 +37,7 @@ describe('Codex dashboard adapter end to end', () => {
     const outbound: any[] = []
     const api = Bun.serve({
       port: 0,
+      hostname: '127.0.0.1',
       async fetch(req) {
         const url = new URL(req.url)
         if (url.pathname === '/server/messages/pending') return Response.json({ pending })
@@ -125,6 +126,7 @@ describe('Codex dashboard adapter end to end', () => {
     const outbound: any[] = []
     const api = Bun.serve({
       port: 0,
+      hostname: '127.0.0.1',
       async fetch(req) {
         const url = new URL(req.url)
         if (url.pathname === '/server/messages/pending') return Response.json({ pending: [] })

@@ -31,6 +31,7 @@ function fakeBotApi() {
   let conflicts = 0
   const server = Bun.serve({
     port: 0,
+    hostname: '127.0.0.1',
     async fetch(req) {
       const method = new URL(req.url).pathname.split('/').pop()!
       let body: any = {}
