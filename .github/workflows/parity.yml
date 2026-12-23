@@ -141,6 +141,7 @@ jobs:
           browser_signin_refused_unit.sh
           browser_sign_pdf_unit.sh
           browser_doc_read_unit.sh
+          browser_more_languages_unit.sh
         env:
           BROWSER_UPSTREAM_DIR: ${{ runner.temp }}/5dive-browser
           BROWSER_MIRROR_BRANCH: ${{ github.head_ref || github.ref_name }}

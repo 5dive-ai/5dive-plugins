@@ -12,12 +12,14 @@
 # The key never touches argv (curl reads its header from stdin, so `ps` cannot see it),
 # and no output path prints it: errors quote Cloudbeds' message, never the request.
 #
-# Cloudbeds API v1.3 (https://api.cloudbeds.com/api/v1.3), checked 2026-12-21:
+# Cloudbeds API v1.3 (https://api.cloudbeds.com/api/v1.3), checked live 2026-12-23:
 #   getHotels                  status: which properties the key can read
 #   getHotelDetails            the property's timezone, so "today" is the hotel's today
 #   getReservations            arrivals, departures, balances (pageSize max 100)
 #   getReservation             one booking: total, paid, balance, rooms
-#   getAvailableRoomTypes      free rooms by type for a stay
+#   getAvailableRoomTypes      free rooms by type for a stay. One entry per room type AND
+#                              rate plan, each with the type's full count; roomRate is one
+#                              room's total for the whole stay, before taxes and fees
 # Rate limit is 10 requests/second for every endpoint; a 429 is retried once.
 #
 # 5dive takes `--json` out of the arguments and sets FIVEDIVE_JSON_MODE=1; a literal
@@ -57,7 +59,7 @@ usage() {
   5dive $VERB balances [--from=DATE] [--to=DATE]
                                               bookings that still owe money, by
                                               check-out date (default: 30 days ago
-                                              to 90 days ahead)
+                                              to a year ahead)
   5dive $VERB reservation ID                  one booking: dates, rooms, total, paid, owed
 
 DATE is YYYY-MM-DD, today or tomorrow (the hotel's own date).
@@ -92,6 +94,19 @@ load_key() {
 
 # ---- one API call --------------------------------------------------------------------
 
+# With --property, Cloudbeds refuses a property the key cannot read in words that blame
+# the key ("User who approved this connection is not active anymore"). Ask which
+# properties the key does read, and say that instead when it is the reason.
+check_property() {
+  [[ -n "$PROPERTY" ]] || return 0
+  local ids
+  ids="$(printf 'header = "x-api-key: %s"\n' "$CLOUDBEDS_API_KEY" \
+         | curl -sS --max-time 30 -K - "$API_BASE/getHotels" 2>/dev/null \
+         | jq -r 'select(.success == true) | [.data[].propertyID | tostring] | join(", ")' 2>/dev/null || true)"
+  [[ -n "$ids" && ", $ids," != *", $PROPERTY,"* ]] || return 0
+  die "this key does not read property $PROPERTY. It reads: $ids. The key itself works" 64
+}
+
 # api <method> [name=value ...]: GET <base>/<method>?..., body on stdout.
 # Fails with Cloudbeds' own message on an HTTP error or success:false.
 api() {
@@ -116,7 +131,8 @@ api() {
   msg="${msg//"$CLOUDBEDS_API_KEY"/[key]}"
   case "$code" in
     200) ;;
-    401) die "Cloudbeds refused the key (401${msg:+: $msg}). It may have been deleted or mistyped; the owner can create a new one and paste it through a new secure link" 5 ;;
+    401) check_property
+         die "Cloudbeds refused the key (401${msg:+: $msg}). It may have been deleted or mistyped; the owner can create a new one and paste it through a new secure link" 5 ;;
     403) die "the key is not allowed to do $method (403${msg:+: $msg}). In Cloudbeds, edit the key's scopes: it needs read access to reservations, rooms and hotel. Some Cloudbeds plans do not include API access at all" 5 ;;
     429) die "Cloudbeds says too many requests (limit: 10 a second). Wait a moment and try again" 6 ;;
     *)   die "Cloudbeds answered $code to $method${msg:+: $msg}" 7 ;;
@@ -125,6 +141,7 @@ api() {
   # Cloudbeds also sends errors as HTTP 200 with success:false. Compare directly: jq's
   # `.success // true` turns false into true, and the error then reads as an empty hotel.
   if jq -e '.success == false' >/dev/null <<<"$body"; then
+    check_property
     die "Cloudbeds could not do $method${msg:+: $msg}" 7
   fi
   printf '%s' "$body"
@@ -191,9 +208,12 @@ print_cut_note() {  # <{truncated, list}>
   if [[ "$(jq '.truncated' <<<"$1")" == true ]]; then printf '%s\n' "$CUT_NOTE"; fi
 }
 
+# Money is rounded to cents: adding decimals in floating point gives 89084.10000000002.
+CENTS='def cents: . * 100 | round / 100; '
+
 # The fields an agent needs, one shape for every list. `rooms` is filled only when
 # includeAllRooms=true was asked; each room's type name is kept, nothing else.
-SLIM='[.[] | {
+SLIM="$CENTS"'[.[] | {
   id: (.reservationID // "" | tostring),
   guest: (.guestName // ""),
   status: (.status // ""),
@@ -201,7 +221,7 @@ SLIM='[.[] | {
   check_out: (.endDate // ""),
   adults: ((.adults // 0) | tonumber? // 0),
   children: ((.children // 0) | tonumber? // 0),
-  balance: ((.balance // 0) | tonumber? // 0),
+  balance: ((.balance // 0) | tonumber? // 0 | cents),
   rooms: [(.rooms // [])[] | (.roomTypeName // .roomName // empty)],
   property: (.propertyID // "" | tostring)
 }]'
@@ -213,7 +233,7 @@ print_list() {  # <json array> <title> <empty-line>
   printf '%s (%s):\n' "$title" "$n"
   jq -r '.[] | "  #\(.id)  \(.guest)  \(.check_in) to \(.check_out)  \(.status)"
            + (if (.rooms | length) > 0 then "  " + (.rooms | join(", ")) else "" end)
-           + (if .balance > 0 then "  owes \(.balance)" else "" end)' <<<"$list"
+           + (if .balance > 0 then "  owes \(.balance)" elif .balance < 0 then "  paid \(-.balance) too much" else "" end)' <<<"$list"
 }
 
 cmd_arrivals_departures() {  # <arrivals|departures> [DATE]
@@ -247,15 +267,15 @@ cmd_balances() {
   done
   ensure_tz
   if [[ -n "$from" ]]; then from="$(day "$from")"; else from="$(day today -30)"; fi
-  if [[ -n "$to" ]]; then to="$(day "$to")"; else to="$(day today 90)"; fi
+  if [[ -n "$to" ]]; then to="$(day "$to")"; else to="$(day today 365)"; fi
   [[ "$from" > "$to" ]] && die "--from ($from) is after --to ($to)" 64
   local got list
   got="$(reservations "checkOutFrom=$from" "checkOutTo=$to" \
          | jq -c ".list |= ($SLIM | map(select(.status != \"canceled\" and .balance > 0)) | sort_by(.check_out))")"
   if (( JSON )); then
     jq -c --arg f "$from" --arg t "$to" --arg note "$CUT_NOTE" \
-      '{ok: true, kind: "balances", check_out_from: $f, check_out_to: $t, count: (.list | length),
-        total_owed: ([.list[].balance] | add // 0), truncated}
+      "$CENTS"'{ok: true, kind: "balances", check_out_from: $f, check_out_to: $t, count: (.list | length),
+        total_owed: ([.list[].balance] | add // 0 | cents), truncated}
        + (if .truncated then {note: $note} else {} end) + {reservations: .list}' <<<"$got"
   else
     print_cut_note "$got"
@@ -263,7 +283,7 @@ cmd_balances() {
     print_list "$list" "bookings that still owe money, checking out $from to $to" \
       "No unpaid balances on bookings checking out $from to $to."
     local n; n="$(jq length <<<"$list")"
-    (( n > 0 )) && printf '  total owed: %s (in the hotel'"'"'s currency)\n' "$(jq '[.[].balance] | add' <<<"$list")"
+    (( n > 0 )) && printf '  total owed: %s (in the hotel'"'"'s currency)\n' "$(jq "$CENTS"'[.[].balance] | add | cents' <<<"$list")"
     return 0
   fi
 }
@@ -286,28 +306,47 @@ cmd_availability() {
   from="$(day "$from")"
   if [[ -n "$to" ]]; then to="$(day "$to")"; else to="$(day "$from" 1)"; fi
   [[ "$from" < "$to" ]] || die "the check-out date ($to) must be after the check-in date ($from)" 64
-  local p body list
+  local p body list nights
+  nights=$(( ($(date -u -d "$to" +%s) - $(date -u -d "$from" +%s)) / 86400 ))
   p="$(prop_arg)"
   body="$(api getAvailableRoomTypes ${p:+"propertyIDs=$PROPERTY"} "startDate=$from" "endDate=$to" \
           "rooms=$rooms" "adults=$adults" "children=$children" pageSize=100)"
-  list="$(jq -c '[(.data // [])[] as $p | ($p.propertyRooms // [])[] | {
+  # One line per room type, with its rate plans under it: adding up the raw entries would
+  # count every room once per plan.
+  list="$(jq -c --argjson nights "$nights" "$CENTS"'[(.data // [])[] as $p | ($p.propertyRooms // [])[] | {
+      room_type_id: (.roomTypeID // .roomTypeName // "" | tostring),
       room_type: (.roomTypeName // ""),
       available: ((.roomsAvailable // 0) | tonumber? // 0),
-      rate: (.roomRate // null),
+      plan: (.ratePlanNamePublic // .ratePlanNamePrivate // ""),
+      total: ((.roomRate | tonumber?) // null),
       currency: (($p.propertyCurrency | if type == "array" then .[0] else . end) // {} | .currencyCode // null),
-      max_guests: (.maxGuests // null),
+      max_guests: ((.maxGuests | tonumber?) // null),
       property: ($p.propertyID // "" | tostring)
-    }] | map(select(.available > 0))' <<<"$body")"
+    }] | map(select(.available > 0)) | group_by([.property, .room_type_id]) | map({
+      room_type: .[0].room_type,
+      available: (map(.available) | max),
+      max_guests: .[0].max_guests,
+      property: .[0].property,
+      currency: .[0].currency,
+      rates: [.[] | select(.total != null) | {plan, stay_total: (.total | cents), average_per_night: (.total / $nights | cents)}]
+    })' <<<"$body")"
   if (( JSON )); then
-    jq -c --arg f "$from" --arg t "$to" --argjson a "$adults" --argjson c "$children" --argjson r "$rooms" \
-      '{ok: true, kind: "availability", check_in: $f, check_out: $t, adults: $a, children: $c, rooms: $r,
-        rooms_free: ([.[].available] | add // 0), room_types: .}' <<<"$list"
+    jq -c --arg f "$from" --arg t "$to" --argjson a "$adults" --argjson c "$children" --argjson r "$rooms" --argjson n "$nights" \
+      '{ok: true, kind: "availability", check_in: $f, check_out: $t, nights: $n, adults: $a, children: $c, rooms: $r,
+        rooms_free: ([.[].available] | add // 0),
+        rates_note: "each rate is for one room, before any taxes and fees the hotel adds", room_types: .}' <<<"$list"
   else
     if [[ "$(jq length <<<"$list")" == 0 ]]; then
       printf 'No free rooms for %s adult(s), %s child(ren), %s room(s), %s to %s.\n' "$adults" "$children" "$rooms" "$from" "$to"
     else
-      printf 'Free rooms, %s to %s (%s adult(s), %s child(ren), %s room(s)):\n' "$from" "$to" "$adults" "$children" "$rooms"
-      jq -r '.[] | "  \(.room_type): \(.available) free" + (if .rate != null then ", \(.rate)\(if .currency then " " + .currency else "" end) a night" else "" end)' <<<"$list"
+      printf 'Free rooms, %s to %s (%s adult(s), %s child(ren), %s room(s)): %s in all\n' "$from" "$to" "$adults" "$children" "$rooms" \
+        "$(jq '[.[].available] | add' <<<"$list")"
+      jq -r --argjson n "$nights" '.[] | (.currency // "" | if . == "" then "" else " " + . end) as $cur
+        | "  \(.room_type): \(.available) free",
+          (.rates[] | "    \(.stay_total)\($cur) for "
+             + (if $n == 1 then "1 night" else "\($n) nights (average \(.average_per_night)\($cur) a night)" end)
+             + (if .plan == "" then "" else ", rate \"\(.plan)\"" end))' <<<"$list"
+      printf '  (prices are for one room, before any taxes and fees the hotel adds)\n'
     fi
   fi
 }
@@ -319,15 +358,15 @@ cmd_reservation() {
   local p body r
   p="$(prop_arg)"
   body="$(api getReservation "reservationID=$id" ${p:+"$p"})"
-  r="$(jq -c '.data as $d | ((($d.balanceDetailed // {}) | if type == "array" then (.[0] // {}) else . end) // {}) as $b | {
+  r="$(jq -c "$CENTS"'.data as $d | ((($d.balanceDetailed // {}) | if type == "array" then (.[0] // {}) else . end) // {}) as $b | {
       id: ($d.reservationID // "" | tostring),
       guest: ($d.guestName // ""),
       status: ($d.status // ""),
       check_in: ($d.startDate // ""),
       check_out: ($d.endDate // ""),
-      total: (($d.total // $b.grandTotal // 0) | tonumber? // 0),
-      paid: (($b.paid // 0) | tonumber? // 0),
-      balance: (($d.balance // 0) | tonumber? // 0),
+      total: (($d.total // $b.grandTotal // 0) | tonumber? // 0 | cents),
+      paid: (($b.paid // 0) | tonumber? // 0 | cents),
+      balance: (($d.balance // 0) | tonumber? // 0 | cents),
       rooms: [(($d.assigned // []) + ($d.unassigned // []))[] | {
         room_type: (.roomTypeName // ""), room: (.roomName // null), guest: (.guestName // null),
         check_in: (.startDate // null), check_out: (.endDate // null)}]
@@ -336,7 +375,7 @@ cmd_reservation() {
     jq -c '{ok: true, kind: "reservation", reservation: .}' <<<"$r"
   else
     jq -r '"Booking #\(.id): \(.guest), \(.check_in) to \(.check_out), \(.status)",
-           "  total \(.total), paid \(.paid), owes \(.balance)",
+           "  total \(.total), paid \(.paid), " + (if .balance < 0 then "paid \(-.balance) too much" else "owes \(.balance)" end),
            (.rooms[] | "  room: \(.room_type)" + (if .room then " (\(.room))" else " (not assigned yet)" end))' <<<"$r"
   fi
 }

@@ -68,6 +68,7 @@ function validate(s, n, typeRefusal = aria.typeRefusal, typeDelay = aria.typeDel
     throw new Error(`step ${n}: '${s.op}' is not a position or page-script step`);
   }
   if (typeof s.intent === 'string' && s.intent) out.intent = s.intent;
+  if (aria.STEP_KINDS.includes(s.kind)) out.kind = s.kind;
   return out;
 }
 
@@ -171,7 +172,16 @@ async function hitAt(page, x, y) {
 }
 
 // THE OWNER'S FOUR, for a step by position: null, or { cls, label, payload, at }.
-async function pointRisk(page, s) {
+// A step's own "kind" raises it, as it does by ref (aria.raiseTo, DIVE-11411).
+async function pointRisk(page, s, opts) {
+  const risk = await readPointRisk(page, s);
+  const cls = aria.raiseTo(s, risk, opts || {});
+  if (!cls) return risk;
+  let payload = {};
+  try { payload = await page.evaluate(aria._payloadIn, { sel: null, op: 'click', cls, payloadOf: true }); } catch (e) { payload = {}; }
+  return { cls, label: aria.cleanText(`${risk ? risk.label : `${s.op} at (${s.x}, ${s.y})`} (marked ${cls} by the agent)`), payload: aria.cleanPayload(payload), at: { x: s.x, y: s.y } };
+}
+async function readPointRisk(page, s) {
   if (!s || (s.op !== 'click_at' && s.op !== 'type_at')) return null;
   let pt;
   try { pt = await cssPoint(page, s); } catch (e) { return null; }   // refused at the act, not here

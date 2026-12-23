@@ -137,6 +137,9 @@ with `--approved=<id>`. Going to the checkout page is not paying: only the butto
 the policy; `approvals policy set careful` (the owner's, never yours) makes all four ask.
 **Do not rephrase the steps** to get past a stop: a renamed button is still an order placed. If
 a step will pay and `act` does not stop it, ask first anyway.
+**On a page that is not in English, mark the step**: `{"op":"click","selector":"…","kind":"send"}`
+(`pay`, `publish`, `send` or `delete`). `act` knows the usual buttons in many languages, not in all,
+and a marked step follows the owner's policy whatever the button says.
 
 ## Sign-in checks are yours to clear
 

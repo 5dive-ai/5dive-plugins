@@ -84,6 +84,18 @@ is not caught. A key counts too: Ctrl/Cmd+Enter is a send anywhere, and so is a 
 composer with no form around it (a `contenteditable`, a `textarea` or a `[role=textbox]`, the way a
 chat box sends); a plain Enter in a formless search box is not.
 
+**More languages (DIVE-11411).** The four kinds are read in English and in the languages listed in
+`lib/risk-words.cjs` (its keys are language codes). **A language that is not a key there is not
+covered**, and in a listed one only the usual button words are: an unusual word is missed, as an
+unusual English one is. Three things do not depend on the list. A label that names the send shortcut
+(Ctrl/Cmd+Enter) is a send. On a page that declares an unlisted language, or whose label is in a script
+no list uses, the submit button of a form with text in its message box is a send; a button driven by
+script with no form around it is not caught there. And a step may say what it does:
+`"kind":"pay|publish|send|delete"` holds it to that kind whatever the label says, by selector and by
+position. A mark only raises: when the label and the mark differ, the one the owner's policy stops is
+the answer. Asking on every unknown label was measured and left out: on 6 public message forms, all in
+English, it would have added 11 stops, none of them on a send.
+
 `run` reads the same policy where the adapter's action says **`"guard": true`** (DIVE-4984): a
 recipe is a reviewed file, but when its arguments choose the recipient and the words — a mail —
 sending is still the owner's call. The ask records the `--key=value` arguments and `approve` shows

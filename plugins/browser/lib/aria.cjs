@@ -39,6 +39,7 @@
 // the marked element is then addressed with an ordinary CSS attribute selector,
 // which means the rest of the executor needs no ref-awareness at all.
 
+const words = require('./risk-words.cjs');
 const cp = require('child_process');
 const path = require('path');
 
@@ -925,11 +926,38 @@ const RISK = [
 ];
 const POST_LEAD = /^post\b/i;
 const GOES_KINDS = /^(link|tab|radio|option)$/;
+// MORE LANGUAGES (DIVE-11411). The words above are English and \b sees ASCII letters
+// only, so on a page in another language no button was ever one of the owner's: a
+// mail went out right after a page read, with nobody asked. English is read first
+// and exactly as before; then, only for a label it says nothing about:
+//   1. the same kinds in the languages of lib/risk-words.cjs;
+//   2. a label that names the send shortcut (Ctrl/Cmd+Enter) is a send;
+//   3. a label nothing here can read (the page declares a language with no list, or
+//      the label is in a script no list is in), on the submit button of a form whose
+//      message box has text in it, is a send.
+// WHY 3 ASKS AND NOT MORE. Asking on every unknown label in a compose form would
+// stop on "Next", "Save" and each toolbar button, in English too. A page in a covered
+// language is answered by its list, unknown word and all, as an unknown English word
+// always was. Where there is no list the guard knows nothing, and the one control
+// that submits what was just written is the one worth a question. It is `send`, so it
+// follows the owner's policy: it runs under standard and asks after a page was read.
 function classifyLabel(label, ctl) {
   const l = String(label || '').replace(/\s+/g, ' ').trim();
   if (!l) return null;
   const c = (ctl && typeof ctl === 'object') ? ctl : {};
   const goes = GOES_KINDS.test(String(c.kind || ''));
+  const en = classifyEnglish(l, c, goes);
+  if (en) return en;
+  for (const [cls] of RISK) {
+    if (goes && (cls === 'publish' || cls === 'send')) continue;
+    if (words.says(cls, l, { goes, readForm: !!c.readForm })) return cls;
+  }
+  if (goes) return null;
+  if (words.sendsByShortcut(l)) return 'send';
+  if (c.compose && !c.readForm && words.unread(l, c.lang)) return 'send';
+  return null;
+}
+function classifyEnglish(l, c, goes) {
   for (const [cls, re] of RISK) {
     if (goes && (cls === 'publish' || cls === 'send')) continue;
     if (cls === 'publish') {
@@ -942,7 +970,9 @@ function classifyLabel(label, ctl) {
   return null;
 }
 // What kind of control a step acts on, for classifyLabel (DIVE-10009). In the
-// page, like _labelIn: { kind: 'link'|'tab'|'radio'|'option'|'', readForm }.
+// page, like _labelIn: { kind: 'link'|'tab'|'radio'|'option'|'', readForm, lang, compose }.
+// `lang` is what the page declares for the control's part of it; `compose` says it is
+// the submit button of a form whose message box has text in it (DIVE-11411).
 // A link is an <a> with a real href (not "#", not javascript:) and no role that
 // makes it a button; a <label> for a radio is the radio. For a press, readForm is
 // the form the Enter submits.
@@ -969,7 +999,16 @@ function _controlIn(arg) {
   var form = el.form || (el.closest && el.closest('form')) || null;
   var readForm = !!(form && (attr(form, 'method') === 'get' || attr(form, 'role') === 'search'));
   if (!readForm) { try { readForm = !!(el.closest && el.closest('[role=search],search')); } catch (e) { readForm = false; } }
-  return { kind: kind, readForm: readForm };
+  var lang = '', compose = false;
+  try { var at = el.closest && el.closest('[lang]'); lang = attr(at || document.documentElement, 'lang'); } catch (e) { lang = ''; }
+  var type = attr(el, 'type');
+  if (form && form.querySelectorAll && ((tag(el) === 'button' && (!type || type === 'submit')) || (tag(el) === 'input' && (type === 'submit' || type === 'image')))) {
+    try {
+      var boxes = form.querySelectorAll('textarea,[contenteditable=""],[contenteditable=true],[contenteditable=plaintext-only]');
+      for (var i = 0; i < boxes.length && !compose; i++) compose = !!String(boxes[i].value || boxes[i].innerText || '').trim();
+    } catch (e) { compose = false; }
+  }
+  return { kind: kind, readForm: readForm, lang: lang, compose: compose };
 }
 // WHAT THE AGENT TYPED, AND NEVER A PASSWORD (DIVE-10009). A stop whose page
 // showed nothing is asked with the text the act typed before it; a field that is
@@ -1133,10 +1172,15 @@ function _payloadIn(arg) {
       if (line) { out.first_line = cut(line, 200); break; }
     }
   } else if (arg.cls === 'pay') {
-    var money = /(?:[$€£¥₽₹]|\b(?:USD|EUR|GBP|RUB|INR|JPY|CAD|AUD)\b)\s?\d(?:[\d.,]*\d)?|\d(?:[\d.,]*\d)?\s?(?:[$€£¥₽₹]|\b(?:USD|EUR|GBP|RUB|INR|JPY|CAD|AUD)\b)/;
+    // DIVE-11411: more currencies, and a "Total" line in more languages (a subtotal is
+    // another word, or has letters around it). Without one the first price on the page
+    // was shown to the owner as the amount.
+    var cur = '(?:[$€£¥₽₹₺₴₩฿₫₪元円원]|zł|kr|\\b(?:USD|EUR|GBP|RUB|INR|JPY|CAD|AUD|CHF|PLN|TRY|UAH|KRW|BRL|THB)\\b)';
+    var money = new RegExp(cur + '\\s?\\d(?:[\\d.,]*\\d)?|\\d(?:[\\d.,]*\\d)?\\s?' + cur);
+    var sum = /(?:^|[^\p{L}\p{M}-])(?:total|totale|totaal|gesamt|gesamtsumme|gesamtbetrag|razem|do zapłaty|celkem|összesen|totalt|yhteensä|toplam|genel toplam|итого|всего|разом|усього|разам|общо|σύνολο|الإجمالي|المجموع|جمع کل|סה["״]כ|कुल|tổng cộng|jumlah|合计|合計|总计|總計|총액|합계|รวมทั้งหมด|ยอดรวม)(?![\p{L}\p{M}])/iu;
     var m = text(el).match(money);
     if (!m) { var lines = String((root.innerText || root.textContent || '')).split(/\r?\n/);
-      for (var j = 0; j < lines.length && !m; j++) if (/\btotal\b/i.test(lines[j])) m = lines[j].match(money);
+      for (var j = 0; j < lines.length && !m; j++) if (sum.test(lines[j])) m = lines[j].match(money);
       if (!m) m = String(root.innerText || root.textContent || '').match(money); }
     if (m) out.amount = norm(m[0]);
     var payee = first('[aria-label*="payee" i],[data-payee],[name=payee]');
@@ -1175,7 +1219,33 @@ function cleanPayload(p) {
   return out;
 }
 
-async function stepRisk(page, step, sel) {
+// THE AGENT'S OWN MARK COUNTS, AND ONLY RAISES (DIVE-11411). A step may carry
+// "kind": pay, publish, send or delete, for a button whose label does not say it.
+// Input mode always honoured it; here it was dropped in silence. A marked step is
+// that kind whatever the label says, and is never LESS than what the label says:
+// when both are named and differ, the one the owner's policy stops is the answer.
+//   allow  the kinds the owner's policy lets run (the loops' allow_kinds)
+//   as     an approved step read again: the kind the owner said yes to
+const STEP_KINDS = ['pay', 'publish', 'send', 'delete'];
+const kindOf = (step) => (step && STEP_KINDS.includes(step.kind) ? step.kind : null);
+function raiseTo(step, risk, { allow = null, as = null } = {}) {  // the kind to raise to, or null
+  const kind = kindOf(step);
+  if (!kind || (risk && risk.cls === kind)) return null;
+  if (!risk || as === kind) return kind;
+  if (as) return null;
+  return Array.isArray(allow) && allow.includes(risk.cls) && !allow.includes(kind) ? kind : null;
+}
+async function stepRisk(page, step, sel, opts) {
+  const risk = await readRisk(page, step, sel);
+  const cls = raiseTo(step, risk, opts || {});
+  if (!cls) return risk;
+  let at = page, inSel = sel || null, says = risk ? risk.label : '', payload = {};
+  if (inSel) { try { ({ at, sel: inSel } = await frameFor(page, sel)); } catch (e) { at = page; inSel = sel; } }
+  if (!says && inSel) { try { says = await at.evaluate(_labelIn, { sel: inSel, op: 'click', riskOf: true }); } catch (e) { says = ''; } }
+  try { payload = await at.evaluate(_payloadIn, { sel: inSel, op: step.op, cls, payloadOf: true }); } catch (e) { payload = {}; }
+  return { cls, label: cleanText(`${says || step.op} (marked ${cls} by the agent)`), payload: cleanPayload(payload) };
+}
+async function readRisk(page, step, sel) {
   // DIVE-10699: an upload of a document the owner saved (bin/browser sets
   // `document` on it, from the root hop, whatever the agent wrote) asks EVERY
   // time: kind document is in no policy and no preset, so it is never allowed.
@@ -1200,9 +1270,11 @@ async function stepRisk(page, step, sel) {
   // one: the element's own label, the field rule included (Space in a text box types).
   if (step.op === 'press' && /^(Space| )$/i.test(String(step.key || ''))) step = { ...step, op: 'click' };
   if (step.op === 'press') {
-    const key = String(step.key || '');
+    // DIVE-11411: the keypad's Enter, a raw line break and the left/right modifiers
+    // press the same keys under other names.
+    const key = String(step.key || '').replace(/(^|\+)(NumpadEnter|[\r\n])$/i, '$1Enter');
     if (!/(^|\+)Enter$/i.test(key)) return null;
-    if (/(Control|Meta|Ctrl|Cmd)\+/i.test(key)) { cls = 'send'; label = key; }
+    if (/(Control|Meta|Ctrl|Cmd)(Left|Right)?\+/i.test(key)) { cls = 'send'; label = key; }
     else if (/^Enter$/i.test(key)) {
       let composer = false;
       try { composer = (await at.evaluate(_composerIn, { sel: inSel, op: step.op, composerOf: true })) === true; } catch (e) { composer = false; }
@@ -2000,7 +2072,7 @@ module.exports = { movedSince, INTERACTIVE, pageWalk, walk, snapshot, resolveRef
   isRef, render, REF_PREFIX,
   splitRef, frameList, frameFor, FRAME_PREFIX, ENTER_FRAME,
   typeDelay, typeRefusal, typeKeys, TYPE_DELAY_DEFAULT, TYPE_DELAY_MAX,
-  classifyLabel, _controlIn, _plainFieldIn, plainField, stepRisk, approvalHolds, pageAfter, showExpect, _showIn, stepErrorText, NEEDS_OWNER_PREFIX, E_NEEDS_OWNER, OWNER_ALLOWED_PREFIX,
+  classifyLabel, raiseTo, STEP_KINDS, _controlIn, _plainFieldIn, plainField, stepRisk, approvalHolds, pageAfter, showExpect, _showIn, stepErrorText, NEEDS_OWNER_PREFIX, E_NEEDS_OWNER, OWNER_ALLOWED_PREFIX,
   STEP_FAILED_PREFIX, failedStep,
   redirectWhy, checkLanding, E_REDIRECTED,
   _payloadIn, _labelIn, cleanText, cleanPayload, cutUnits,

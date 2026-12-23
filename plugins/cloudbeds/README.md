@@ -11,10 +11,12 @@ sudo 5dive plugin add cloudbeds@5dive-plugins
 ## Connect Cloudbeds (for the hotel owner)
 
 1. In Cloudbeds, open **Account > Apps & Marketplace > API Credentials**.
-2. Click **New Credentials**. Tick the **read** scopes for **reservations**, **rooms**
-   and **hotel**, and pick your property.
-3. Click **Create key** and copy it.
-4. Ask your agent to "connect Cloudbeds". It sends you a one-time secure link: paste the
+2. Click **New Credentials**, give it a name, fill in what the form asks and save.
+3. On its line, in the **API KEY** column, click **Create**. Tick the **read** scopes for
+   **reservations**, **rooms** and **hotel**, then **Create**.
+4. A pop-up window opens: sign in and click **Allow Access**. The key is shown there
+   **once**: copy it. No window? Your browser blocked the pop-up; allow it and try again.
+5. Ask your agent to "connect Cloudbeds". It sends you a one-time secure link: paste the
    key there, never in chat.
 
 The key does not expire while it is used at least once every 30 days.
@@ -35,6 +37,8 @@ your plan.
 ```
 
 `--json` on any command; `--property=ID` for a key that reads several properties.
+`balances` looks at check-outs from 30 days ago to a year ahead; prices in `availability`
+are for one room, for the whole stay, before any taxes and fees the hotel adds.
 "today" is the hotel's date (its Cloudbeds timezone), not the server's.
 
 ## How it works

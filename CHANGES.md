@@ -6,6 +6,20 @@
 - `5dive calls place` answers `lines_busy` when every phone line is in a call: nothing was dialled, tell the owner it is waiting, and try again in a minute. It used to read as a refused call.
 - The help says what a good opening line holds: who is calling, that it is an AI, and the first question.
 
+### Fixed — browser 1.119.0 mirror: the owner is asked on pages in more languages too (DIVE-11411)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser 1.119.0. Pay, publish, send and delete buttons are known in more languages, not only English; a language that is not in the list is not covered. A step's `"kind"` now counts on every site and can only raise.
+- CI also runs 5dive-browser's more-languages harness on this copy.
+
+### Fixed — cloudbeds 0.1.1: right room counts and prices, found on Cloudbeds' own test hotel (DIVE-11190)
+
+- `availability` counted every free room once per rate plan (20 free instead of 10). A room type is now listed once, with its rates under it.
+- `availability` printed the price of the whole stay as the price per night (517 "a night" for three nights). It now says what the total covers, gives the average per night, and says taxes and fees may come on top. `--json`: `rate` is replaced by `rates` (`plan`, `stay_total`, `average_per_night`).
+- `balances` looks a year ahead instead of 90 days, and totals are rounded to cents. A guest who overpaid reads "paid 120 too much", not "owes -120".
+- `--property=` with an ID the key cannot read says so and lists the ones it reads, instead of telling the owner to make a new key.
+- The steps for making the key match what Cloudbeds shows (API KEY column, pop-up window, key shown once).
+- `test/cloudbeds-plugin.test.ts`: 36 arms, and the stub now answers in the real API's shape. Undoing any of four fixes turns arms red.
+
 ### Fixed — voice 1.13.2 mirror: speech-to-text installs on Ubuntu 22.04 (DIVE-11348)
 
 - `plugins/voice` re-synced byte for byte from 5dive-ai/5dive-voice 1.13.2. The hash-locked file left out `async-timeout`, which only Python 3.10 (Ubuntu 22.04) needs, so pip refused the whole file and voice setup stopped there. A server that already failed installs it when setup runs again.
