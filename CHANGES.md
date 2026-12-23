@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Added — hosted 0.7.1: `5dive calls status` gives the call's recording link (DIVE-11355)
+
+- `data.recording_url` is the recording of an ended call, so the team can attach it for the owner. The link works for about 30 minutes and is new on every read. It is null when nobody answered, or while 5dive's API does not send one yet.
+- `5dive calls place` answers `lines_busy` when every phone line is in a call: nothing was dialled, tell the owner it is waiting, and try again in a minute. It used to read as a refused call.
+- The help says what a good opening line holds: who is calling, that it is an AI, and the first question.
+
 ### Added — hosted 0.7.0: `5dive reports`, ready market reports a Research team may suggest (DIVE-11337)
 
 - On a Market Publishers buyer's server, the team lead can search Market Publishers' ready reports by title (`5dive reports search <words>`) and take one with its link to show the owner (`5dive reports suggest <id>`). The search runs on 5dive's API; any other server gets `not_included`.

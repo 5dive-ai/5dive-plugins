@@ -21,19 +21,22 @@
 # The API side (DIVE-10269, 5dive-api src/routes/supplier-calls.ts):
 #   GET  /server/calls/allowance   included, ready, minutes left, the reset
 #   POST /server/calls             place one call: the call's words only
-#   GET  /server/calls/<id>        that call's status, summary and transcript
+#   GET  /server/calls/<id>        that call's status, summary, transcript and recording link
 # The phone key stays on the API; the box never holds it.
 #
 #   5dive calls allowance [--json]
 #   5dive calls place [--json]       the call as one JSON object on stdin:
 #                                    {to, owner_name, goal, opening_line, facts?, language?}
+#                                    opening_line: who is calling, that it is an AI, and the first
+#                                    question, in one breath (DIVE-11355)
 #   5dive calls status <id> [--json]
 #
 # Every definitive answer is ok:true with data.status:
 #   allowance  ready | not_included | not_ready, with limit/used/left minutes and resets_at
 #   place      placed (data.id, max_seconds) | bad_call (data.why) | not_included |
-#              week_used_up (data.resets_at) | not_ready | failed
-#   status     data.call_status, ended_reason, summary, transcript, seconds; or not_found
+#              week_used_up (data.resets_at) | not_ready | failed |
+#              lines_busy (data.retry_after_seconds: nothing dialled, place it again)
+#   status     data.call_status, ended_reason, summary, transcript, recording_url, seconds; or not_found
 #   any        unavailable (no box identity) | lead_only (a seat that cannot read it) |
 #              error (no answer)
 #
@@ -179,7 +182,8 @@ _calls_usage() {
     "" \
     "  Phone calls a plan includes, placed on 5dive's phone account (no phone key on" \
     "  this box). allowance says whether this account has them and the minutes left" \
-    "  this week; place makes one call; status reads it until it has ended." \
+    "  this week; place makes one call (opening_line says who is calling, that it is an AI," \
+    "  and asks the first question); status reads it until it has ended." \
     "  The team lead runs them; a team member hands the call request to its lead."
 }
 
@@ -277,7 +281,15 @@ _calls_place() {
            "$(jq -c '{resets_at}' <<<"$CALLS_BODY")" ;;
     403) _calls_answer not_included "this account's plan does not include call minutes" ;;
     503) _calls_answer not_ready "calls are included in the plan but not available yet" ;;
-    502) _calls_answer failed "the phone platform refused the call; no minutes were taken" ;;
+    502)
+      if [[ "$err" == lines_busy ]]; then
+        local wait_s; wait_s=$(jq -r '.retry_after_seconds // 60 | floor' <<<"$CALLS_BODY")
+        _calls_answer lines_busy "all phone lines are busy right now; nothing was dialled and no minutes were taken. Tell the owner the call is waiting for a free line, then place the same call again in ${wait_s} seconds, up to 10 times; still busy after that, tell the owner and offer a time to try again" \
+          "$(jq -c '{retry_after_seconds:(.retry_after_seconds // 60), max_tries:10,
+              next:"Nothing was dialled. Tell the owner the call is waiting for a free line, place the same call again after retry_after_seconds, up to max_tries times, then tell the owner and offer a time to try again."}' <<<"$CALLS_BODY")"
+        return 0
+      fi
+      _calls_answer failed "the phone platform refused the call; no minutes were taken" ;;
     *)   _calls_answer error "5dive did not answer the call request (HTTP ${CALLS_CODE:-none}${err:+, $err}); it may or may not have been placed: check 5dive calls allowance before trying again" \
            "$(jq -nc --arg c "$CALLS_CODE" '{http:$c}')" ;;
   esac
@@ -288,7 +300,7 @@ _calls_status() {
   case "$CALLS_CODE" in
     200)
       _calls_answer read "call $1: $(jq -r '.status // "unknown"' <<<"$CALLS_BODY")" \
-        "$(jq -c '{id, call_status:.status, ended_reason, summary, transcript, seconds}' <<<"$CALLS_BODY")" ;;
+        "$(jq -c '{id, call_status:.status, ended_reason, summary, transcript, recording_url, seconds}' <<<"$CALLS_BODY")" ;;
     404) _calls_answer not_found "no call $1 from this box" ;;
     503) _calls_answer not_ready "calls are not available right now" ;;
     *)   _calls_answer error "could not read call $1 (HTTP ${CALLS_CODE:-none}); try again in a minute" \
