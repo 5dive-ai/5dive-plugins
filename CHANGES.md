@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Fixed — browser 1.119.0 mirror: the owner is asked on pages in more languages too (DIVE-11411)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser 1.119.0. Pay, publish, send and delete buttons are known in more languages, not only English; a language that is not in the list is not covered. A step's `"kind"` now counts on every site and can only raise.
+- CI also runs 5dive-browser's more-languages harness on this copy.
+
 ### Fixed — cloudbeds 0.1.1: right room counts and prices, found on Cloudbeds' own test hotel (DIVE-11190)
 
 - `availability` counted every free room once per rate plan (20 free instead of 10). A room type is now listed once, with its rates under it.

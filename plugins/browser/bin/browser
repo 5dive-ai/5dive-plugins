@@ -10282,6 +10282,9 @@ cmd_act() {
         printf '  saw the page; --full derives page.md and prints the whole page instead.\n'
         printf '  Steps (--steps is a JSON array of these, run in order):\n'
         local _op; for _op in $ACT_VOCAB; do printf '    %s\n' "$(_act_step_form "$_op")"; done
+        printf '  A step that pays, publishes, sends or deletes can say so: "kind":"pay|publish|send|delete".\n'
+        printf '  The owner'"'"'s policy then applies even if the button'"'"'s label does not show it. Mark it when the\n'
+        printf '  page is in a language you had to translate. A mark never lowers what the label says.\n'
         printf '  --record=<routine> saves these steps (never the values typed) for `5dive browser replay`.\n'
         printf '  A fill or type step can name a login the owner saved instead of carrying it:\n'
         printf '  {"op":"fill","selector":"ref=textbox/Password","saved":"<name>.password"}; <name>.login, and\n'
@@ -10322,6 +10325,10 @@ cmd_act() {
   (( n <= ACT_MAX_STEPS )) || die "$E_USAGE" "$n steps is more than one act ($ACT_MAX_STEPS). Split it: a long script run blind is the shape that ends up somewhere nobody looked."
   local bad; bad=$(jq -r --arg v " $ACT_VOCAB " '[.[] | (.op // "") as $o | select(($v|contains(" "+$o+" "))|not) | $o] | first // empty' <<<"$steps")
   [[ -z "$bad" ]] || die "$E_USAGE" "'$bad' is not an act step. The vocabulary is: $ACT_VOCAB"
+  # DIVE-11411: "kind" on a step is the agent saying what it does, in this mode as in
+  # input mode; lib/aria.cjs stepRisk holds the step to it.
+  jq -e 'all(.[]; (has("kind") | not) or (.kind == "pay" or .kind == "publish" or .kind == "send" or .kind == "delete"))' <<<"$steps" >/dev/null 2>&1 \
+    || die "$E_USAGE" "a step's \"kind\" is one of pay, publish, send, delete. Nothing ran."
   local up upsz
   while IFS= read -r up; do
     [[ "$up" == /* ]] || die "$E_USAGE" "an upload step is {\"op\":\"upload\",\"selector\":\"ref=…\",\"path\":\"/absolute/path\"}; got the path: ${up:-none}. Nothing ran."

@@ -1683,6 +1683,8 @@ async function planRequest(ctx, req, send, end, profile, cdpHand) {
       }
       // `intent`, as the one-shot driver keeps it: never interpolated.
       if (typeof s.intent === 'string' && s.intent) out.intent = s.intent;
+      // DIVE-11411: the agent's own "kind" rides on to the owner's check (aria.stepRisk).
+      if (aria.STEP_KINDS.includes(s.kind)) out.kind = s.kind;
       return out;
     });
   } catch (e) {
@@ -1759,14 +1761,14 @@ async function planRequest(ctx, req, send, end, profile, cdpHand) {
           send({ t: 'log', line: `  ${where} = ${json}` });
         } else {
           if (req.guard && !req.approved) {
-            const risk = await point.pointRisk(page, s);
+            const risk = await point.pointRisk(page, s, { allow: req.allow_kinds });
             if (risk && Array.isArray(req.allow_kinds) && req.allow_kinds.includes(risk.cls)) {
               send({ t: 'err', msg: aria.OWNER_ALLOWED_PREFIX.trim() + ' ' + JSON.stringify({ ...risk, step: i + 1, op: s.op }) });
             } else if (risk) { needsOwner = { ...risk, step: i + 1, op: s.op }; break; }
           }
           // DIVE-9520: an approved step pays only what the owner was shown.
           if (req.guard && req.approved && req.approved_bind && req.approved_bind.step === i + 1) {
-            const no = aria.approvalHolds(req.approved_bind, await point.pointRisk(page, s));
+            const no = aria.approvalHolds(req.approved_bind, await point.pointRisk(page, s, { as: req.approved_bind.cls }));
             if (no) { needsOwner = { ...no, step: i + 1, op: s.op }; break; }
           }
           stepsRun++;
@@ -1782,7 +1784,7 @@ async function planRequest(ctx, req, send, end, profile, cdpHand) {
       // THE OWNER'S FOUR (DIVE-4943) — the same check, in the same place, as the
       // one-shot driver's loop; lib/aria.cjs holds it so the two cannot differ.
       if (req.guard && !req.approved) {
-        const risk = await aria.stepRisk(page, s, sel);
+        const risk = await aria.stepRisk(page, s, sel, { allow: req.allow_kinds });
         // The owner's policy (DIVE-4982), exactly as the one-shot driver reads it.
         if (risk && Array.isArray(req.allow_kinds) && req.allow_kinds.includes(risk.cls)) {
           send({ t: 'err', msg: aria.OWNER_ALLOWED_PREFIX.trim() + ' ' + JSON.stringify({ ...risk, step: i + 1, op: s.op }) });
@@ -1790,7 +1792,7 @@ async function planRequest(ctx, req, send, end, profile, cdpHand) {
       }
       // DIVE-9520: an approved step pays only what the owner was shown (aria.approvalHolds).
       if (req.guard && req.approved && req.approved_bind && req.approved_bind.step === i + 1) {
-        const no = aria.approvalHolds(req.approved_bind, await aria.stepRisk(page, s, sel));
+        const no = aria.approvalHolds(req.approved_bind, await aria.stepRisk(page, s, sel, { as: req.approved_bind.cls }));
         if (no) { needsOwner = { ...no, step: i + 1, op: s.op }; break; }
       }
       stepsRun++;
@@ -1800,7 +1802,7 @@ async function planRequest(ctx, req, send, end, profile, cdpHand) {
       const on = (act) => aria.onRef(page, s, sel, act, {
         timeoutMs: stepMs, log: (l) => send({ t: 'log', line: `  ${l}` }),
         check: (req.guard && !req.approved) ? async (x) => {
-          const k = await aria.stepRisk(page, s, x);
+          const k = await aria.stepRisk(page, s, x, { allow: req.allow_kinds });
           return !k || (Array.isArray(req.allow_kinds) && req.allow_kinds.includes(k.cls));
         } : null,
       });
