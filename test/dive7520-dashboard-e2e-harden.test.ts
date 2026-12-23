@@ -105,6 +105,7 @@ describe('a lost device list is posted again (DIVE-7520)', () => {
     let failEvents = 1
     const api = Bun.serve({
       port: 0,
+      hostname: '127.0.0.1',
       async fetch(req) {
         const url = new URL(req.url)
         if (req.headers.get('authorization') !== `Bearer ${TOKEN}`) return new Response('unauthorized', { status: 401 })

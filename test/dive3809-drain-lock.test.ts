@@ -90,6 +90,7 @@ function deadPid(): number {
 function stubApi(queue: () => Array<{ id: number; text: string }>, ack: (ids: number[]) => void) {
   return Bun.serve({
     port: 0,
+    hostname: '127.0.0.1',
     async fetch(req) {
       const url = new URL(req.url)
       if (url.pathname === '/server/messages/pending') return Response.json({ pending: queue() })
@@ -117,6 +118,7 @@ describe('cross-process drain lock (DIVE-3809)', () => {
     // state AFTER the first one's ack and silently removes the race.
     const api = Bun.serve({
       port: 0,
+      hostname: '127.0.0.1',
       async fetch(req) {
         const url = new URL(req.url)
         if (url.pathname === '/server/messages/pending') {
@@ -168,6 +170,7 @@ describe('cross-process drain lock (DIVE-3809)', () => {
     let queue = [{ id: 7, text: 'after a crash' }]
     const api = Bun.serve({
       port: 0,
+      hostname: '127.0.0.1',
       async fetch(req) {
         const url = new URL(req.url)
         if (url.pathname === '/server/messages/pending') return Response.json({ pending: queue })
@@ -248,6 +251,7 @@ describe('cross-process drain lock (DIVE-3809)', () => {
     // Hold every pending request open, like the chat-only long poll does.
     const api = Bun.serve({
       port: 0,
+      hostname: '127.0.0.1',
       async fetch(req) {
         const url = new URL(req.url)
         if (url.pathname === '/server/messages/pending') { inPoll = true; await Bun.sleep(30_000); return Response.json({ pending: [] }) }

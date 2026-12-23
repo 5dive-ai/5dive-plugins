@@ -145,6 +145,7 @@ describe('live wire: the adapter process against a fake Discord', () => {
     let client: any = null
     const server = Bun.serve({
       port: 0,
+      hostname: '127.0.0.1',
       async fetch(req, srv) {
         const u = new URL(req.url)
         if (u.pathname === '/gw') return srv.upgrade(req) ? undefined : new Response('no', { status: 400 })

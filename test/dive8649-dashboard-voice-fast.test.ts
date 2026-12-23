@@ -365,6 +365,7 @@ async function runApi(labs: string | null, body: (dir: string, a: { posted: Post
   let pendingAsked = false
   const api = Bun.serve({
     port: 0,
+    hostname: '127.0.0.1',
     async fetch(req) {
       const url = new URL(req.url)
       if (req.headers.get('authorization') !== `Bearer ${API_TOKEN}`) return new Response('unauthorized', { status: 401 })

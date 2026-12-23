@@ -98,6 +98,7 @@ describe('DIVE-9646 web-chat step label on a Codex seat', () => {
     let acked = false
     const api = Bun.serve({
       port: 0,
+      hostname: '127.0.0.1',
       async fetch(req) {
         const url = new URL(req.url)
         if (url.pathname === '/server/messages/pending') return Response.json({ pending })
