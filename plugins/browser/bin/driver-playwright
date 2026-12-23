@@ -766,6 +766,8 @@ async function main() {
     // nothing (lib/aria.cjs resolveOrRepick). Never interpolated, for the reason a
     // selector is not: it steers which element gets picked.
     if (typeof s.intent === 'string' && s.intent) out.intent = s.intent;
+    // DIVE-11411: the agent's own "kind" rides on to the owner's check (aria.stepRisk).
+    if (aria.STEP_KINDS.includes(s.kind)) out.kind = s.kind;
     return out;
   });
 
@@ -841,14 +843,14 @@ async function main() {
           process.stderr.write(`  ${where} = ${json}\n`);
         } else {
           if (plan.guard && !plan.approved) {
-            const risk = await point.pointRisk(page, s);
+            const risk = await point.pointRisk(page, s, { allow: plan.allow_kinds });
             if (risk && Array.isArray(plan.allow_kinds) && plan.allow_kinds.includes(risk.cls)) {
               process.stderr.write(aria.OWNER_ALLOWED_PREFIX + JSON.stringify({ ...risk, step: i + 1, op: s.op }) + '\n');
             } else if (risk) { needsOwner = { ...risk, step: i + 1, op: s.op }; break; }
           }
           // DIVE-9520: an approved step pays only what the owner was shown.
           if (plan.guard && plan.approved && plan.approved_bind && plan.approved_bind.step === i + 1) {
-            const no = aria.approvalHolds(plan.approved_bind, await point.pointRisk(page, s));
+            const no = aria.approvalHolds(plan.approved_bind, await point.pointRisk(page, s, { as: plan.approved_bind.cls }));
             if (no) { needsOwner = { ...no, step: i + 1, op: s.op }; break; }
           }
           stepsRun++;
@@ -867,7 +869,7 @@ async function main() {
       // still "nothing ran". `act` always sets guard, and a recipe does unless
       // its file says `guard: false` (DIVE-9520).
       if (plan.guard && !plan.approved) {
-        const risk = await aria.stepRisk(page, s, sel);
+        const risk = await aria.stepRisk(page, s, sel, { allow: plan.allow_kinds });
         // THE OWNER'S POLICY (DIVE-4982): a kind they set to "allow" runs without
         // asking, and is REPORTED — bin/browser writes it to their log.
         if (risk && Array.isArray(plan.allow_kinds) && plan.allow_kinds.includes(risk.cls)) {
@@ -879,7 +881,7 @@ async function main() {
       }
       // DIVE-9520: an approved step pays only what the owner was shown (aria.approvalHolds).
       if (plan.guard && plan.approved && plan.approved_bind && plan.approved_bind.step === i + 1) {
-        const no = aria.approvalHolds(plan.approved_bind, await aria.stepRisk(page, s, sel));
+        const no = aria.approvalHolds(plan.approved_bind, await aria.stepRisk(page, s, sel, { as: plan.approved_bind.cls }));
         if (no) { needsOwner = { ...no, step: i + 1, op: s.op }; break; }
       }
       stepsRun++;  // entered, not completed — see stepsRun above
@@ -890,7 +892,7 @@ async function main() {
       const on = (act) => aria.onRef(page, s, sel, act, {
         timeoutMs: stepMs, log: (l) => process.stderr.write(`  ${l}\n`),
         check: (plan.guard && !plan.approved) ? async (x) => {
-          const k = await aria.stepRisk(page, s, x);
+          const k = await aria.stepRisk(page, s, x, { allow: plan.allow_kinds });
           return !k || (Array.isArray(plan.allow_kinds) && plan.allow_kinds.includes(k.cls));
         } : null,
       });
