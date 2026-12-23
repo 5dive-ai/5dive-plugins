@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed — voice 1.13.2 mirror: speech-to-text installs on Ubuntu 22.04 (DIVE-11348)
+
+- `plugins/voice` re-synced byte for byte from 5dive-ai/5dive-voice 1.13.2. The hash-locked file left out `async-timeout`, which only Python 3.10 (Ubuntu 22.04) needs, so pip refused the whole file and voice setup stopped there. A server that already failed installs it when setup runs again.
+
 ### Fixed — browser 1.118.6 mirror: Booking.com for hotel owners, and a sign-in nobody made (DIVE-11309)
 
 - `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser 1.118.6.
