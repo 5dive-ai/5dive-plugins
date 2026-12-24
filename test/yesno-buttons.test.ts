@@ -102,6 +102,44 @@ describe('yesNoChoice — still none with words after the question (DIVE-11195)'
     expect(yesNoChoice('Ask it: the tools it has, and which jobs take long?')).toBe(false))
 })
 
+// DIVE-11455: a condition and an instruction asks the owner nothing.
+describe('yesNoChoice — "Lost a phone? Remove it …" is not a question (DIVE-11455)', () => {
+  const REPORTED = 'you tap Allow on one that already works. Lost a phone? Remove it under Your server, "Signed-in browsers".\n\nServers already running get this with tonight\'s update.'
+  const NO: [string, string][] = [
+    ['the reported text', REPORTED],
+    ['the reported text, with its "Live:"', `Live: a new phone signs in when ${REPORTED}`],
+    ['New here?', 'The guide is up. New here? Start with the first page.'],
+    ['Problems?', 'It runs every night. Problems? Tap Help in the app.'],
+    ['Questions? with no instruction', 'All set for Monday. Questions? I am around all day.'],
+    ['a condition on no list', 'Both plans are in the app. Old card on file? Change it under Billing.'],
+    ['Want to …?', 'The number is yours. Want to move it to another server? Open Settings, then Phone.'],
+    ['Do you …?', 'Do you have an older phone? You can remove it under Your server.'],
+    ["Can't …?", "It is under Reports. Can't see it? Reload the page."],
+    ['a failed thing, not an action', 'Update stuck? Restart the app.'],
+    ['ru: lost', 'Вход теперь в одно касание. Потеряли телефон? Удалите его в разделе «Ваш сервер».'],
+    ['ru: new', 'Впервые здесь? Начните с первой страницы.'],
+    ['ru: problems', 'Всё работает. Проблемы? Нажмите «Помощь».'],
+    ['ru: a condition on no list', 'Старая карта? Замените её в разделе «Оплата».'],
+    ['news, mid-paragraph', 'Live: the new page. Want me to post about it? It takes a minute.'],
+    ['news in bold, mid-paragraph', '**Ready.** The page is up. Shall I post about it? It takes a minute.'],
+  ]
+  test.each(NO)('none: %s', (_, q) => expect(yesNoChoice(q)).toBe(false))
+
+  const YES: [string, string][] = [
+    ['what I do next', 'Change the key now? I do it myself.'],
+    ['an action, then an instruction', 'Merge it now? Check the preview first.'],
+    ['names me', 'Want me to remove the old phone? Open the app to see it.'],
+    ['is it …', 'Is the draft good? Have a look at the page.'],
+    ['ru: an action, then an instruction', 'Публикуем все три? Посмотрите черновик.'],
+    ['ru: infinitive', 'Удалить старый телефон? Проверьте список.'],
+    ['news, the question ends it', 'Live: the new page. Shall I post about it?'],
+    ['news, a link under the question', 'Live: the new page. Shall I post about it?\nhttps://x.example/y'],
+    ['news, the question in its own paragraph', 'Ready: three drafts.\n\nShall all three go live? I do it myself.'],
+    ['"Ready" is the question', 'Ready to ship? I do it myself.'],
+  ]
+  test.each(YES)('buttons: %s', (_, q) => expect(yesNoChoice(q)).toBe(true))
+})
+
 describe('a numbered choice still wins, and the opt-out still holds (DIVE-11195)', () => {
   const CHOICE = 'Ship which one?\n1. ⭐ the short draft\n2. the long draft'
   test('a choice list gets option buttons, not Yes/No', () => {
