@@ -278,7 +278,25 @@ const HEADING_RE = /^(?:(?:the|a|an|my|our|his|her|their|its)\s|(?:result|result
 // The question is one to pass on: "Ask it: …", «Спроси его: …».
 const PASS_ON_RE = /(?:\bask(?:s|ed|ing)?\b|(?<![\p{L}\p{N}])(?:спрос\p{L}*|спраш\p{L}*))[^:]*:/iu
 const clausesOf = (s: string): string[] => s.split(/[,;:—–]/).map(c => c.trim()).filter(Boolean)
+const sentencesOf = (s: string): string[] =>
+  s.split(/\n|[.!…](?=\s|$)/).map(x => x.replace(/^[^\p{L}\p{N}]+/u, '')).filter(Boolean)
 const hasOr = (s: string): boolean => /\bor\b/i.test(s) || OR_RU_RE.test(s)
+
+// DIVE-11455: "Lost a phone? Remove it under Your server." is a condition and an
+// instruction ("if you lost a phone, remove it"), not a question to the owner, and it
+// got Yes / No. These openers are such a condition whatever follows them.
+const CONDITION_RE = /^(?:lost|stuck|forgot(?:ten)?|confused|curious|new (?:here|to)|(?:any |more |got |have )?(?:problems?|questions?|issues?|trouble|feedback)$|(?:need|want) (?:help|a hand)|something (?:wrong|broken|missing|off)|no luck|not (?:sure|working|seeing|getting)|(?:ca|do|does|did|wo|is|are)n[’']t|cannot)(?![\p{L}\p{N}])/iu
+const CONDITION_RU_RE = /^(?:потерял\p{L}*|забыл\p{L}*|застрял\p{L}*|впервые|новичок|(?:есть |остались |появились |возникли )?(?:проблем\p{L}*|вопрос\p{L}*|сложности|трудности)$|нужна помощь|не (?:работает|получ\p{L}*|вид\p{L}*|приш\p{L}*|приходит|открывается))(?![\p{L}\p{N}])/iu
+// A sentence that tells the reader what to do: "Remove it …", "You can …", «Удалите …».
+const INSTRUCTION_RE = /(?:^|,\s*)(?:(?:please|just|simply|then|first)\s+)*(?:you (?:can|need to|should|have to|will find)|you[’']ll find|(?:remove|delete|disconnect|unlink|revoke|block|tap|click|press|hit|open|go|head|see|check|read|look|have a look|visit|use|try|start|restart|reload|refresh|reset|update|upgrade|install|download|turn|switch|sign|log|connect|scan|follow|contact|call|email|message|ask|get|find|set|put|move|run|take|come|join|scroll|swipe|change|cancel|copy|forward|add|pick|book|buy|pay|wait))(?![\p{L}\p{N}-])/iu
+const INSTRUCTION_RU_RE = /(?:^|,\s*)(?:(?:пожалуйста|просто|тогда|сначала)[\s,]+)*(?:(?!(?:хотите|видите)(?!\p{L}))\p{L}+(?:ите|йте|ьте)(?:сь)?|(?:вы )?можете|можно|достаточно|удали|открой|нажми|зайди|перейди|проверь|посмотри|смотри|попробуй|обнови|перезапусти|отключи|включи|выйди|войди|подключи|используй|начни|загляни)(?![\p{L}\p{N}])/iu
+// Before an instruction, only a clear ask keeps the buttons: it names me or us ("Shall
+// I …"), opens on is / does / can with a subject other than "you", or on what I am
+// about to do ("Merge it now?"), or on "ok", "good".
+const ASK_RE = /\b(?:i|we|me|us)\b|^(?:is|are|was|does|do|did|has|have|can|could|will|would|shall|should|may)\s+(?:it|this|that|these|those|they|the|all|both|everything)\b|^(?:ok|okay|good|fine|looks|agreed|deal|approved?)\b|^(?:change|ship|merge|post|publish|delete|remove|send|deploy|go|launch|release|start|run|keep|move|switch|turn|add|make|set|swap|rename|update|upgrade|install|restart|cancel|close|push|cut|book|buy|pay|order|invite|create|build|fix|replace|reset|stop|pause|proceed|continue|use|try|leave|archive)(?:\s+(?:it|this|that|these|those|them|the|all|both|now|on|off|live|ahead|anyway|with|to|a|an|\d+)\b|$)/i
+const ASK_RU_RE = /(?<![\p{L}\p{N}])(?:я|мы|мне|нам)(?![\p{L}\p{N}])|^(?:можно|ок|окей|хорошо|согласн\p{L}*|подходит|годится|одобря\p{L}*|вс[её] (?:верно|хорошо|так))(?![\p{L}\p{N}])|^(?!(?:есть|совсем)(?!\p{L}))\p{L}+(?:ть|ти|чь|ться|тись|ем|ём|им|ю|емся|имся|юсь)(?![\p{L}\p{N}])/iu
+// "Live: …" and "Ready …" tell the owner something is done.
+const NEWS_RE = /^[^\p{L}\p{N}]*(?:live(?: [^.!?:\n]{1,30})?:|ready(?![\p{L}\p{N}])|(?:готово|уже работает):)/iu
 
 // What stands after the '?': nothing to say no to, and short enough to still be
 // about that question.
@@ -286,7 +304,7 @@ function tailAllowsYesNo(tail: string): boolean {
   if (tail.length > TAIL_MAX_CHARS) return false
   if (tail.split('\n').some(l => OPTION_LINE_RE.test(l))) return false
   if (tail.includes('```')) return false
-  const sentences = tail.split(/\n|[.!…](?=\s|$)/).map(x => x.replace(/^[^\p{L}\p{N}]+/u, '')).filter(Boolean)
+  const sentences = sentencesOf(tail)
   if (sentences.length > TAIL_MAX_SENTENCES) return false
   if (sentences.some(x => SELF_ANSWER_RE.test(x) || isWhOpener(x.replace(LEAD_IN_RE, '')))) return false
   return !TYPED_ASK_RE.test(tail) && !TYPED_ASK_RU_RE.test(tail)
@@ -314,6 +332,12 @@ export function yesNoChoice(text: string): boolean {
   if (!q || /^\s*>/.test(line) || OPTION_LINE_RE.test(line)) return false
   if (hasOr(q) || HEADING_RE.test(q) || PASS_ON_RE.test(q)) return false
   if (clausesOf(q).some(c => isWhOpener(c.replace(LEAD_IN_RE, '')))) return false
+  const ask = clausesOf(q).map(c => c.replace(LEAD_IN_RE, ''))
+  if (ask.some(c => CONDITION_RE.test(c) || CONDITION_RU_RE.test(c))) return false
+  if (!ask.some(c => ASK_RE.test(c) || ASK_RU_RE.test(c)) &&
+      sentencesOf(after).some(x => INSTRUCTION_RE.test(x) || INSTRUCTION_RU_RE.test(x))) return false
+  // News with the question in the middle of a paragraph: words before and after it.
+  if (NEWS_RE.test(body) && line.trim() !== q && /[\p{L}\p{N}]/u.test(after.split('\n')[0]!)) return false
   return tailAllowsYesNo(after.trim())
 }
 
