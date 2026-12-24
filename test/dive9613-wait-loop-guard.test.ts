@@ -2,15 +2,16 @@
 // foreground wait loop. The telegram plugin's PreToolUse hook
 // hooks/wait-loop-guard.ts refuses a foreground Bash wait (a sleep loop, a
 // long bare sleep, a CI watch) longer than 60 s when access.json pairs the
-// seat to someone. Background calls, short waits, unpaired seats and long
-// non-wait commands pass.
+// seat to someone. Background calls, short waits, unpaired seats and non-wait
+// commands with a timeout of 120 s or less pass. DIVE-11508: a longer timeout is
+// refused whatever the command says.
 
 import { describe, test, expect, beforeAll, afterAll } from 'bun:test'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { classifyWait } from '../plugins/telegram/hooks/lib/wait-loop'
+import { classifyWait, longForeground } from '../plugins/telegram/hooks/lib/wait-loop'
 
 const ROOT = join(import.meta.dir, '..', 'plugins', 'telegram')
 const HOOK = join(ROOT, 'hooks', 'wait-loop-guard.ts')
@@ -87,6 +88,42 @@ describe('the hook, end to end (accept criteria)', () => {
     const pre = hooks.hooks.PreToolUse as Array<{ matcher?: string; hooks: Array<{ command: string }> }>
     const entry = pre.find((e) => e.hooks.some((h) => h.command.endsWith('/hooks/wait-loop-guard.ts')))
     expect(entry?.matcher).toBe('Bash')
+  })
+})
+
+// DIVE-11508: 2026-12-24 07:21Z. The wait is inside a script on another
+// host, so no word in the command gives it away; only the timeout does.
+describe('DIVE-11508: a foreground call asking for over 120 s is refused, whatever it runs', () => {
+  const REMOTE_WAIT = "ssh qa 'python3 run131.py wait 14097 540'"
+
+  test('the command itself is not recognised as a wait (why the timeout rule exists)', () => {
+    expect(classifyWait(REMOTE_WAIT, 580_000)).toEqual({ wait: false })
+  })
+  test('refused at 580000 and 520000, and the text names both ways out', () => {
+    for (const timeout of [580_000, 520_000]) {
+      const r = run(paired, { command: REMOTE_WAIT, timeout })
+      expect(r.status).toBe(0)
+      expect(r.denied).toBe(true)
+      expect(r.reason).toContain(`${timeout / 1000} s timeout`)
+      expect(r.reason).toContain('run_in_background: true')
+      expect(r.reason).toContain('120000 ms or less')
+    }
+  })
+  test('passes in the background, at 120000, with no timeout, and on an unpaired seat', () => {
+    expect(run(paired, { command: REMOTE_WAIT, timeout: 580_000, run_in_background: true }).denied).toBe(false)
+    expect(run(paired, { command: REMOTE_WAIT, timeout: 120_000 }).denied).toBe(false)
+    expect(run(paired, { command: REMOTE_WAIT }).denied).toBe(false)
+    expect(run(unpaired, { command: REMOTE_WAIT, timeout: 580_000 }).denied).toBe(false)
+  })
+  test('a long build is refused too; the limit is exact', () => {
+    expect(run(paired, { command: 'npm run build', timeout: 300_000 }).denied).toBe(true)
+    expect(longForeground(120_000)).toBe(false)
+    expect(longForeground(120_001)).toBe(true)
+    expect(longForeground(undefined)).toBe(false)
+  })
+  test('a recognised wait keeps its own text and its 60 s limit', () => {
+    expect(run(paired, { command: MARKETING, timeout: 580_000 }).reason).toContain('is a wait')
+    expect(run(paired, { command: MARKETING, timeout: 120_000 }).denied).toBe(true)
   })
 })
 

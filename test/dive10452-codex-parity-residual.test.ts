@@ -231,6 +231,18 @@ describe('DIVE-10452: the wait-loop guard on Codex', () => {
     expect(decide(call('sleep 600', { timeout_ms: 30_000 }), paired())).toBeNull()
   })
 
+  test('DIVE-11508: a timeout over 120 s is refused, wait or not, when the payload carries one', () => {
+    const cmd = "ssh qa 'python3 run131.py wait 14097 540'"
+    const out: any = decide(call(cmd, { timeout_ms: 580_000 }), paired())
+    expect(out.hookSpecificOutput.permissionDecision).toBe('deny')
+    expect(out.hookSpecificOutput.permissionDecisionReason).toContain('580 s timeout')
+    expect(out.hookSpecificOutput.permissionDecisionReason).not.toContain('run_in_background')
+    expect(decide(call(cmd, { timeout_ms: 120_000 }), paired())).toBeNull()
+    expect(decide(call(cmd), paired())).toBeNull() // Codex 0.153.3's own shape: command only
+    const unpaired = mkdtempSync(join(tmpdir(), 'cx-wait-'))
+    expect(decide(call(cmd, { timeout_ms: 580_000 }), unpaired)).toBeNull()
+  })
+
   test('the hook process prints the deny envelope and always exits 0', () => {
     const dir = paired()
     const r = spawnSync('bun', [join(CODEX, 'hooks', 'wait-loop-guard.ts')],

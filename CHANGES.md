@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Fixed — telegram 0.5.170, telegram-codex 0.5.81: a long foreground command no longer leaves the owner unheard (DIVE-11508)
+
+- On an agent paired to its owner, a foreground Bash call asking for a timeout over 120 s is refused, whatever the command is. The text says to run it with `run_in_background: true` or ask for 120000 ms or less. The guard used to look only for sleep loops and CI watches in the command text, so a wait inside a script over ssh kept an owner's voice notes waiting up to 7 minutes.
+- Unchanged: a recognised wait over 60 s is still refused; no timeout given, a background call and an unpaired agent pass.
+- Codex has the same rule, but Codex 0.153.3 does not tell the hook the timeout, so there only the wait-loop check acts for now.
+
 ### Fixed — browser 1.119.1 mirror: the owner's stop reads the same element the click uses (DIVE-11480)
 
 - `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser 1.119.1. Before a click or key press that pays, posts, sends or deletes, the owner's check and the step use one and the same element; an element that cannot be read is not clicked.

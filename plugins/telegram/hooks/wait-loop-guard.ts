@@ -1,6 +1,7 @@
 #!/usr/bin/env -S bun
-// PreToolUse hook, matcher Bash (DIVE-9613): refuse a FOREGROUND wait loop on
-// a seat paired to a human.
+// PreToolUse hook, matcher Bash (DIVE-9613, DIVE-11508): refuse a FOREGROUND
+// wait loop, or any foreground call asking for a timeout over 120 s, on a seat
+// paired to a human.
 //
 // Inbound Telegram messages reach the model only between tool calls, and no
 // hook runs during one, so a 10-minute `for …; sleep 15; done` makes the seat
@@ -8,16 +9,17 @@
 // undelivered for 6+ min until main halted the seat). Claude Code refuses a
 // bare `sleep N` but not a loop, so the commonest polling shape slipped by.
 //
-// What counts as a wait is decided in lib/wait-loop.ts. A background call
-// (run_in_background: true) always passes, an unpaired seat is never touched,
-// and a long command that is not a wait (a test run, a build) is never
-// refused. Any failure here allows the call: this hook may only ever refuse a
-// recognised wait, never break a seat's Bash.
+// Both rules live in lib/wait-loop.ts. A background call (run_in_background:
+// true) always passes and an unpaired seat is never touched. A long command that
+// is not a wait (a test run, a build) passes up to a 120 s timeout; over that it
+// is refused too, because the owner is unheard just the same (DIVE-11508: a wait
+// inside a script over ssh, three calls of ~9 min, left voice notes waiting 7).
+// Any failure here allows the call: this hook must never break a seat's Bash.
 
 import { readPayload } from './lib/payload'
 import { loadAccess } from './lib/access'
 import { emitDenyTool } from './lib/output'
-import { classifyWait, waitRefusal } from './lib/wait-loop'
+import { classifyWait, longForeground, longForegroundRefusal, waitRefusal } from './lib/wait-loop'
 
 try {
   const payload = await readPayload<{ tool_name?: string; tool_input?: Record<string, unknown> }>()
@@ -30,6 +32,7 @@ try {
   const timeout = typeof input.timeout === 'number' ? input.timeout : undefined
   const v = classifyWait(command, timeout)
   if (v.wait) emitDenyTool('Bash', waitRefusal(v))
+  else if (longForeground(timeout)) emitDenyTool('Bash', longForegroundRefusal(timeout!))
 } catch {
   // allow
 }
