@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed — browser 1.119.1 mirror: the owner's stop reads the same element the click uses (DIVE-11480)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser 1.119.1. Before a click or key press that pays, posts, sends or deletes, the owner's check and the step use one and the same element; an element that cannot be read is not clicked.
+
 ### Added — hosted 0.7.1: `5dive calls status` gives the call's recording link (DIVE-11355)
 
 - `data.recording_url` is the recording of an ended call, so the team can attach it for the owner. The link works for about 30 minutes and is new on every read. It is null when nobody answered, or while 5dive's API does not send one yet.

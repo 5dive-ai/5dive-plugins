@@ -864,6 +864,7 @@ async function main() {
       const { sel, retry: r } = await aria.resolveOrRepick(page, s, i + 1, { timeoutMs: stepMs });
       if (r) assertLease(where);
       retry = r;
+      let allowed = null;   // the kind the first look let run and reported
       // THE OWNER'S FOUR (DIVE-4943), checked on the live element BEFORE the
       // counter: a refused step was not entered, so a refusal on step one is
       // still "nothing ran". `act` always sets guard, and a recipe does unless
@@ -873,7 +874,7 @@ async function main() {
         // THE OWNER'S POLICY (DIVE-4982): a kind they set to "allow" runs without
         // asking, and is REPORTED — bin/browser writes it to their log.
         if (risk && Array.isArray(plan.allow_kinds) && plan.allow_kinds.includes(risk.cls)) {
-          process.stderr.write(aria.OWNER_ALLOWED_PREFIX + JSON.stringify({ ...risk, step: i + 1, op: s.op }) + '\n');
+          allowed = risk.cls; process.stderr.write(aria.OWNER_ALLOWED_PREFIX + JSON.stringify({ ...risk, step: i + 1, op: s.op }) + '\n');
         } else if (risk) {
           needsOwner = { ...risk, step: i + 1, op: s.op };
           break;
@@ -909,7 +910,12 @@ async function main() {
       if (s.op === 'upload' && s.file && typeof s.file.b64 === 'string') {
         s.path = { name: String(s.file.name || 'upload'), mimeType: String(s.file.mimeType || 'application/octet-stream'), buffer: Buffer.from(s.file.b64, 'base64') };
       }
+      // DIVE-11480: read again on the element in hand, right before it is clicked or pressed.
+      const gate = aria.ownerGate(page, s, i + 1, plan, { allowed, onAllowed: (risk) => {
+        process.stderr.write(aria.OWNER_ALLOWED_PREFIX + JSON.stringify({ ...risk, step: i + 1, op: s.op }) + '\n');
+      } });
       let landedFile = false;   // DIVE-7646: a file is no page to judge a landing by
+      try {
       switch (s.op) {
         case 'goto': {
           // A GOTO THAT LANDS ON A FILE HANDS IT OVER (DIVE-7646): a PDF opens in
@@ -932,11 +938,17 @@ async function main() {
         }
         case 'fill':     await on((x, timeout) => page.fill(x, s.value, { timeout })); break;
         case 'type':     await aria.typeKeys(page, sel, s.value, s.delay_ms, { timeoutMs: stepMs }); break;
-        case 'click':    await on((x, timeout) => aria.clickStep(page, s, x, timeout, { log: (l) => process.stderr.write(`  ${l}\n`) })); break;
+        case 'click':    await on((x, timeout) => aria.clickStep(page, s, x, timeout, { gate, log: (l) => process.stderr.write(`  ${l}\n`) })); break;
         case 'wait_for': await page.waitForSelector(sel, { timeout: stepMs }); break;
         case 'select':   await on((x, timeout) => page.selectOption(x, s.value, { timeout })); break;
         case 'upload':   await on((x, timeout) => page.setInputFiles(x, s.path, { timeout })); break;
-        case 'press':    await on((x, timeout) => page.press(x, s.key, { timeout })); break;
+        case 'press':    await on((x, timeout) => aria.pressStep(page, s, x, timeout, { gate })); break;
+      }
+      } catch (e) {
+        if (!e || !e.ownerRisk) throw e;
+        needsOwner = { ...e.ownerRisk, step: i + 1, op: s.op };
+        stepsRun--;   // stopped in front of the element: this step did nothing
+        break;
       }
       if (retry) process.stderr.write(`  ${retry}ok\n`);
       retry = null;

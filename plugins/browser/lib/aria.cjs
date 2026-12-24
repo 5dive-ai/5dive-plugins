@@ -723,6 +723,7 @@ async function onRef(page, step, sel, act, { timeoutMs = 30000, attemptMs = REFI
     try {
       return await act(cur, Math.max(1, Math.min(attemptMs, left)));
     } catch (e) {
+      if (e && (e.ownerRisk || e.unread)) throw e;   // the owner's check answered (DIVE-11480)
       if (Date.now() >= deadline - 50) throw e;
       let gone = false;
       try { gone = (await page.locator(cur).count()) === 0; } catch (x) { throw e; }
@@ -787,11 +788,35 @@ async function coverOf(loc) {   // what sits on the element's centre, or null
     });
   } catch (e) { return null; }
 }
-async function clickStep(page, step, x, timeout, { log = null } = {}) {
-  if (!isRef(step.selector)) return page.click(x, { timeout });
-  let loc, shown = true;
+async function clickStep(page, step, x, timeout, { log = null, gate = null } = {}) {
+  // Guarded, the element the owner's check reads is the one clicked (ownerGate). It is
+  // aimed at first, so the read is of the element as it will be clicked: enabled, in
+  // view, still, uncovered, the mouse over it. The aim is hover(), which only moves the
+  // mouse. Never click({ trial: true }): that presses, and only the element's own
+  // document swallows it, so in a frame it is a real click, before the read.
+  if (gate && canHold(page)) {
+    return onHeld(page, step, x, timeout, async (h, left) => {
+      const click = async (ms) => {
+        const by = Date.now() + ms;
+        await h.waitForElementState('enabled', { timeout: ms });
+        await h.hover({ timeout: Math.max(1, by - Date.now()) });
+        await gate(h);
+        return h.click({ timeout: Math.max(1000, by - Date.now()) });   // it is ready: never cut to nothing
+      };
+      if (!isRef(step.selector)) return click(left());
+      return clickRef(step, { isVisible: () => h.isVisible(), evaluate: (fn) => h.evaluate(fn),
+        waitFor: (o) => h.waitForElementState(o.state, { timeout: o.timeout }) }, left(), log, click, () => gate(h));
+    });
+  }
+  const click = (ms) => page.click(x, { timeout: ms });
+  if (!isRef(step.selector)) return click(timeout);
+  let loc = null;
+  try { loc = page.locator(x); } catch (e) { return click(timeout); }   // a ref's marker is on exactly one element
+  return clickRef(step, loc, timeout, log, click, null);
+}
+async function clickRef(step, loc, timeout, log, click, before) {
+  let shown = true;
   try {
-    loc = page.locator(x);   // a ref's marker is on exactly one element
     shown = await loc.isVisible();
     if (!shown) {
       try { await loc.waitFor({ state: 'visible', timeout: Math.min(CLICK_SHOW_MS, timeout) }); shown = true; }
@@ -801,8 +826,9 @@ async function clickStep(page, step, x, timeout, { log = null } = {}) {
   if (shown) {
     const cover = timeout > COVERED_CLICK_MS ? await coverOf(loc) : null;
     if (cover && log) log(`step ${step.selector}: ${cover} sits on it, so the click gets ${COVERED_CLICK_MS / 1000} s, not ${timeout / 1000} s`);
-    return page.click(x, { timeout: cover ? COVERED_CLICK_MS : timeout });
+    return click(cover ? COVERED_CLICK_MS : timeout);
   }
+  if (before) await before();
   const how = await loc.evaluate((el) => {
     const lab = el.labels && el.labels[0];
     if (lab && lab.getClientRects().length) { lab.click(); return 'its label'; }
@@ -943,8 +969,9 @@ const GOES_KINDS = /^(link|tab|radio|option)$/;
 // follows the owner's policy: it runs under standard and asks after a page was read.
 function classifyLabel(label, ctl) {
   const l = String(label || '').replace(/\s+/g, ' ').trim();
-  if (!l) return null;
   const c = (ctl && typeof ctl === 'object') ? ctl : {};
+  // A submit button with no name at all, under a written message, sends it (DIVE-11480).
+  if (!l) return c.compose && !c.readForm ? 'send' : null;
   const goes = GOES_KINDS.test(String(c.kind || ''));
   const en = classifyEnglish(l, c, goes);
   if (en) return en;
@@ -978,7 +1005,7 @@ function classifyEnglish(l, c, goes) {
 // the form the Enter submits.
 function _controlIn(arg) {
   var el = null;
-  try { el = arg.sel ? document.querySelector(arg.sel) : null; } catch (e) { el = null; }
+  try { el = arg.el || (arg.sel ? document.querySelector(arg.sel) : null); } catch (e) { el = null; }
   if (!el && arg.op === 'press') el = document.activeElement || null;
   if (!el) return {};
   function attr(n, k) { return String((n && n.getAttribute && n.getAttribute(k)) || '').trim().toLowerCase(); }
@@ -1016,7 +1043,7 @@ function _controlIn(arg) {
 // before the fill, so the field is the one typed into. Unreadable is not plain.
 function _plainFieldIn(arg) {
   var el = null;
-  try { el = arg.sel ? document.querySelector(arg.sel) : document.activeElement; } catch (e) { el = null; }
+  try { el = arg.el || (arg.sel ? document.querySelector(arg.sel) : document.activeElement); } catch (e) { el = null; }
   if (!el) return false;
   var t = String((el.getAttribute && el.getAttribute('type')) || el.type || '').toLowerCase();
   var ac = String((el.getAttribute && el.getAttribute('autocomplete')) || '').toLowerCase();
@@ -1025,6 +1052,10 @@ function _plainFieldIn(arg) {
 }
 async function plainField(page, sel) {
   try {
+    if (canHold(page)) {
+      const h = await page.$(sel);
+      try { return !!h && (await (await h.ownerFrame()).evaluate(_plainFieldIn, { el: h, plainOf: true })) === true; } finally { if (h) h.dispose().catch(() => {}); }
+    }
     const { at, sel: inSel } = await frameFor(page, sel);
     return (await at.evaluate(_plainFieldIn, { sel: inSel, plainOf: true })) === true;
   } catch (e) { return false; }
@@ -1034,7 +1065,7 @@ function _labelIn(arg) {
   function cut(s, n) { s = String(s == null ? '' : s);  // cutUnits, in the page (DIVE-8903)
   if (s.length > n) { s = s.slice(0, n); var c = s.charCodeAt(s.length - 1); if (c >= 0xD800 && c <= 0xDBFF) s = s.slice(0, -1); }
   return typeof s.toWellFormed === 'function' ? s.toWellFormed() : s; }
-  const el = document.querySelector(arg.sel);
+  const el = arg.el || document.querySelector(arg.sel);
   if (!el) return '';
   // A field's value is what was typed into it, not its label (DIVE-7670): only a
   // button-shaped input carries its label in value.
@@ -1065,14 +1096,28 @@ function _labelIn(arg) {
     if (named1) return first(t);
     return first(t) || first(all);
   };
+  // A CONTROL WITH NO WORDS OF ITS OWN (DIVE-11480) is named by its picture's alt or
+  // title, or by the text a component slots into it.
+  const drawn = (n) => {
+    try {
+      const pic = n.querySelector ? n.querySelector('img[alt]:not([alt=""]),svg[aria-label],svg title,[role=img][aria-label]') : null;
+      const alt = (n.getAttribute && n.getAttribute('alt')) || (pic && (pic.getAttribute('alt') || pic.getAttribute('aria-label') || pic.textContent)) || '';
+      if (String(alt).trim()) return String(alt).replace(/\s+/g, ' ').trim();
+      let t = '';
+      const slots = String(n.tagName || '').toLowerCase() === 'slot' ? [n] : (n.querySelectorAll ? n.querySelectorAll('slot') : []);
+      for (let i = 0; i < slots.length; i++) for (const k of slots[i].assignedNodes({ flatten: true })) t += ' ' + (k.innerText || k.textContent || '');
+      return first(t);
+    } catch (e) { return ''; }
+  };
   const txt = (n) => {
     if (!n) return '';
     const name = [n.getAttribute && n.getAttribute('aria-label'), named(n)].filter((x) => typeof x === 'string' && x.trim()).join(' ');
     const low = (x) => String(x || '').replace(/\s+/g, ' ').trim().toLowerCase();
     let line = name ? said(n, true) : said(n);
     if (name && line && low(name).includes(low(line))) line = '';  // the name already says it
-    return cut([name, line, btnValue(n) ? n.value : '', n.title]
-      .filter((x) => typeof x === 'string' && x.trim()).join(' '), 160);
+    const says = [name, line, btnValue(n) ? n.value : '', n.title]
+      .filter((x) => typeof x === 'string' && x.trim()).join(' ');
+    return cut(says || drawn(n), 160);
   };
   if (arg.op !== 'press') return txt(el);
   const form = el.form || (el.closest && el.closest('form'));
@@ -1082,7 +1127,9 @@ function _labelIn(arg) {
   const role = String((el.getAttribute && el.getAttribute('role')) || '').toLowerCase();
   if (tag === 'button' || (tag === 'a' && el.hasAttribute && el.hasAttribute('href')) || btnValue(el) || role === 'button' || role === 'link' || role === 'menuitem') return txt(el);
   if (!form) return '';
-  const sub = form.querySelector('button[type=submit],input[type=submit],button:not([type])');
+  let sub = form.querySelector('button[type=submit],input[type=submit],button:not([type])');
+  // A submit button may sit outside its form and name it (<button form=id>).
+  if (!sub) try { sub = Array.prototype.find.call(form.elements || [], (n) => /^(submit|image)$/.test(n.type)) || null; } catch (e) { sub = null; }
   return txt(sub) || String(form.getAttribute('action') || '');
 }
 // CLICKING INTO A FIELD ONLY FOCUSES IT (DIVE-7670). Measured on Shopify's
@@ -1093,7 +1140,7 @@ function _labelIn(arg) {
 // form's submit button. In the page, like _labelIn.
 function _textEntryIn(arg) {
   var el = null;
-  try { el = arg.sel ? document.querySelector(arg.sel) : null; } catch (e) { el = null; }
+  try { el = arg.el || (arg.sel ? document.querySelector(arg.sel) : null); } catch (e) { el = null; }
   if (!el) return false;
   if (el.isContentEditable === true) return true;
   var tag = String(el.tagName || '').toLowerCase();
@@ -1109,7 +1156,7 @@ const TEXT_ENTRY_ROLES = /^(textbox|searchbox|combobox)$/i;
 // Is a plain Enter here a formless composer's send key? In the page, like _labelIn.
 function _composerIn(arg) {
   var el = null;
-  try { el = arg.sel ? document.querySelector(arg.sel) : null; } catch (e) { el = null; }
+  try { el = arg.el || (arg.sel ? document.querySelector(arg.sel) : null); } catch (e) { el = null; }
   function formless(n) { return !(n.form || (n.closest && n.closest('form'))); }
   function composer(n) {
     if (!n) return false;
@@ -1144,12 +1191,22 @@ function _payloadIn(arg) {
   return typeof s.toWellFormed === 'function' ? s.toWellFormed() : s; }
   function norm(x) { return String(x || '').replace(/\s+/g, ' ').trim(); }
   function text(n) { return n ? norm(n.innerText || n.textContent || n.value || '') : ''; }
+  // DIVE-11480: what a person sees in a field. A box that is not drawn is no message
+  // (a mail page's hidden key box was shown to the owner as the text), and a
+  // <textarea>'s own text is what the page put there, not what was typed.
+  function drawn(n) {
+    if (!n || typeof n.getClientRects !== 'function') return true;
+    if (!n.getClientRects().length) return false;
+    try { var st = n.ownerDocument.defaultView.getComputedStyle(n); return !(st.visibility === 'hidden' || st.display === 'none'); } catch (e) { return true; }
+  }
+  function typed(n) { return /^(textarea|input)$/i.test(String(n.tagName || '')) ? String(n.value || '') : String(n.innerText || n.value || n.textContent || ''); }
   function all(root, q) { try { return Array.prototype.slice.call(root.querySelectorAll(q)); } catch (e) { return []; } }
   var el = null;
-  try { el = arg.sel ? document.querySelector(arg.sel) : null; } catch (e) { el = null; }
+  try { el = arg.el || (arg.sel ? document.querySelector(arg.sel) : null); } catch (e) { el = null; }
   if (!el && arg.op === 'press') el = document.activeElement || null;
   var root = (el && el.closest && el.closest('form,[role=dialog],dialog')) || document;
   var first = function (q) { var n = all(root, q); for (var i = 0; i < n.length; i++) { var v = text(n[i]); if (v) return v; } return ''; };
+  var firstField = function (q) { var n = all(root, q).filter(drawn); for (var i = 0; i < n.length; i++) { var v = norm(typed(n[i])); if (v) return v; } return ''; };
   var out = {};
   if (arg.cls === 'send') {
     // A chip's `email` attribute is the address. The field around it is not: in
@@ -1163,11 +1220,11 @@ function _payloadIn(arg) {
       (String(v || '').match(/[^\s<>,;"'()]+@[^\s<>,;"'()]+/g) || []).forEach(function (a) { if (!seen[a]) { seen[a] = 1; to.push(a); } });
     });
     if (to.length) out.to = to;
-    var subj = first('input[name=subject],input[name=subjectbox],[aria-label="Subject"],input[placeholder="Subject"]');
+    var subj = firstField('input[name=subject],input[name=subjectbox],[aria-label="Subject"],input[placeholder="Subject"]');
     if (subj) out.subject = subj;
-    var body = all(root, '[aria-label="Message Body"],[aria-label="Message body"],textarea[name=body],[role=textbox][contenteditable=true],[contenteditable=true],textarea');
+    var body = all(root, '[aria-label="Message Body"],[aria-label="Message body"],textarea[name=body],[role=textbox][contenteditable=true],[contenteditable=true],textarea').filter(drawn);
     for (var i = 0; i < body.length; i++) {
-      var raw = String(body[i].innerText || body[i].value || body[i].textContent || '');
+      var raw = typed(body[i]);
       var line = raw.split(/\r?\n/).map(norm).filter(Boolean)[0] || '';
       if (line) { out.first_line = cut(line, 200); break; }
     }
@@ -1191,7 +1248,7 @@ function _payloadIn(arg) {
     out.document = cut(String(document.title || ''), 160);
     out.site = String((document.location && document.location.hostname) || '');
   } else if (arg.cls === 'publish') {
-    var t = first('[role=textbox],[contenteditable=true],textarea');
+    var t = firstField('[role=textbox],[contenteditable=true],textarea');
     if (t) out.text = cut(t, 280);
   } else if (arg.cls === 'delete') {
     var item = el && el.closest ? el.closest('tr,li,[role=row],[role=listitem],article') : null;
@@ -1226,6 +1283,150 @@ function cleanPayload(p) {
 // when both are named and differ, the one the owner's policy stops is the answer.
 //   allow  the kinds the owner's policy lets run (the loops' allow_kinds)
 //   as     an approved step read again: the kind the owner said yes to
+// ---- THE OWNER'S STOP READS THE SAME ELEMENT THE STEP USES (DIVE-11480) ------
+//
+// A guarded click or press takes ONE element from the page, the owner's check reads
+// that one, and the step acts on that one:
+//   - the loops' first look (stepRisk) asks the owner before anything runs;
+//   - right before acting, the element is taken again, waited for, and read again
+//     (ownerGate). That read decides: a page that swapped the element, or drew it
+//     late, or renamed it while it was disabled, is read as it is now;
+//   - replaced after the read, the step does not follow the page to the new
+//     element: it starts over, and reads that one;
+//   - a click is read where it LANDS too (actsOn): the button around an icon, the
+//     button in the middle of a box, the control in a frame it covers. A key goes
+//     to what has the focus, so that is what is read for a press.
+// AN ELEMENT THAT CANNOT BE READ STOPS THE STEP. It is refused, not asked: there is
+// nothing to show the owner, and a new snapshot usually settles it. One exception
+// asks as a pay, as a click by position does: a component closed to page scripts.
+// A CONTROL THAT READS AS HAVING NO NAME STILL RUNS, unless it submits a written
+// message: it was read, and pages are full of nameless arrows and menu buttons (193 of
+// 1843 controls on nine public pages, 2026-12-24; the same pages gave no new stop).
+// A page object with no handles (a harness's stand-in) is read by selector.
+const HELD_OPS = { click: 1, press: 1 };
+const canHold = (page) => !!page && typeof page.$ === 'function' && typeof page.waitForSelector === 'function';
+const unread = (why) => Object.assign(new Error('the element could not be read, so the step was not run ' +
+  `(${cutUnits(cleanText(String(why || '').split('\n')[0]), 120)}). Take a new snapshot and use its ref`), { unread: true });
+const PRESSES = /(^|\+)(Enter|NumpadEnter|Space| |[\r\n])$/i;
+// In the page: [the element, the control it is part of, the control a click on its
+// middle lands on], each once; `frame` when that is a frame, `closed` when it is a
+// component no page script can see into.
+function _actsOnIn(el) {
+  var C = 'a[href],button,input,select,textarea,summary,label,option,[role=button],[role=link],[role=menuitem],[role=menuitemcheckbox],' +
+    '[role=menuitemradio],[role=tab],[role=option],[role=checkbox],[role=radio],[role=switch],[role=textbox],[role=searchbox],[role=combobox]';
+  function parent(n) { return n.assignedSlot || n.parentNode || n.host || null; }
+  function control(n) { for (; n; n = parent(n)) if (n.nodeType === 1 && n.matches(C)) return n; return null; }
+  function within(n, box) { for (; n; n = parent(n)) if (n === box) return true; return false; }
+  var out = [el], mine = control(el);
+  if (mine && mine !== el) out.push(mine);
+  var r = Array.prototype.filter.call(el.getClientRects(), function (b) { return b.width * b.height > 0.99; })[0], hit = null;
+  if (r) {
+    var x = (Math.max(r.left, 0) + Math.min(r.right, innerWidth)) / 2, y = (Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2;
+    hit = document.elementFromPoint(x, y);
+    for (var i = 0; hit && hit.shadowRoot && i < 12; i++) { var d = hit.shadowRoot.elementFromPoint(x, y); if (!d || d === hit) break; hit = d; }
+    if (hit && !within(hit, el)) hit = null;
+  }
+  if (hit && /^i?frame$/i.test(hit.tagName)) out.frame = true;
+  else if (hit) { var c = control(hit); if (c && out.indexOf(c) < 0 && within(c, el)) out.push(c); }
+  var n = hit || el;
+  if (!mine && !control(n) && n.tagName.indexOf('-') > 0 && !n.shadowRoot && !n.firstElementChild
+    && !String(n.innerText || n.getAttribute('aria-label') || n.title || '').trim()) out.closed = n.tagName.toLowerCase();
+  return out;
+}
+function _focusIn() {
+  var a = document.activeElement;
+  while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+  return a && a !== document.body ? a : null;
+}
+// What the step will really act on: handles, the element itself first, and `risk` when
+// the answer needs no element. A failed look throws; the caller says what that means.
+// `focused`: this is the read right before the step acts. A press has put the focus where
+// its key will go (earlier, what has the focus is the step before's), and a frame that
+// is still loading cannot be read.
+async function actsOn(page, step, h, { focused = false } = {}) {
+  const all = [h];
+  if (step.op === 'press') {
+    if (!focused || !PRESSES.test(String(step.key || ''))) return all;
+    let f = page.mainFrame();
+    for (let i = 0; f && i < 6; i++) {
+      const a = (await f.evaluateHandle(_focusIn)).asElement();
+      if (!a) break;
+      const inner = await a.contentFrame();
+      if (!inner) { all.push(a); break; }
+      f = inner;
+    }
+    return all;
+  }
+  const js = await h.evaluateHandle(_actsOnIn);
+  const got = await js.getProperties();
+  js.dispose().catch(() => {});
+  for (const [k, v] of got) if (/^[1-9]\d*$/.test(k) && v.asElement()) all.push(v.asElement());
+  const closed = got.get('closed') ? await got.get('closed').jsonValue() : '';
+  let shut = closed ? `${closed}, whose inside is closed to page scripts` : '';
+  if (got.get('frame')) {   // the click goes into a frame: read there, as a click by position is
+    // A frame just put on the page is empty until its document is in: read it then.
+    for (const el of [h, ...await h.$$('iframe,frame')]) {
+      const f = await el.contentFrame();
+      if (f) try { await f.waitForLoadState('domcontentloaded', { timeout: FRAME_WALK_MS }); } catch (e) { if (focused) throw e; }
+    }
+    const b = await h.boundingBox(), v = await page.evaluate(() => ({ w: innerWidth, h: innerHeight }));
+    if (b) {
+      const mid = (at, size, max) => (Math.max(at, 0) + Math.min(at + size, max)) / 2;
+      const hit = await require('./point.cjs').hitAt(page, mid(b.x, b.width, v.w), mid(b.y, b.height, v.h));
+      const cls = hit.unreadable || hit.entry ? null : classifyLabel(hit.label);
+      if (hit.unreadable) shut = hit.unreadable;
+      else if (cls) all.risk = { cls, label: cleanText(`${hit.label} (${hit.desc})`), payload: {} };
+    }
+  }
+  if (shut) all.risk = { cls: 'pay', label: cleanText(`a click on what this browser cannot read: ${shut}`), payload: {} };
+  return all;
+}
+// The check a guarded click or press makes on the element in its hand, or null when
+// the step has none to make. Throws the owner's stop (`ownerRisk`) or "could not be read".
+//   allowed  the kind the first look already reported to the owner's log
+//   onAllowed(risk)  a kind the policy lets run, seen only now
+function ownerGate(page, step, n, plan, { allowed = null, onAllowed = null } = {}) {
+  if (!plan || !plan.guard) return null;
+  const bind = plan.approved ? plan.approved_bind : null;
+  if (plan.approved && !(bind && bind.step === n)) return null;
+  const allow = plan.allow_kinds;
+  return async (h) => {
+    let all;
+    try { all = await actsOn(page, step, h, { focused: true }); } catch (e) { throw unread(e && e.message); }
+    const held = { h, all, strict: true };
+    const risk = await stepRisk(page, step, null, bind ? { as: bind.cls, held } : { allow, held });
+    if (!bind && risk && Array.isArray(allow) && allow.includes(risk.cls)) {
+      if (risk.cls !== allowed && onAllowed) { allowed = risk.cls; onAllowed(risk); }
+      return;
+    }
+    const stop = bind ? approvalHolds(bind, risk) : risk;
+    if (stop) throw Object.assign(new Error(`this step is the owner's to allow: ${stop.cls}`), { ownerRisk: stop });
+  };
+}
+// One element, taken, read and used. Replaced before it was used, start over; a ref's
+// replacement is found by onRef, which comes back here.
+async function onHeld(page, step, sel, timeout, use) {
+  const deadline = Date.now() + timeout, url = page.url();
+  for (;;) {
+    const left = () => Math.max(1, deadline - Date.now());
+    const h = await page.waitForSelector(sel, { state: 'attached', timeout: left() });
+    try { return await use(h, left); }
+    catch (e) {
+      if (e.ownerRisk || e.unread || isRef(step.selector) || !/not attached to the DOM/.test(String(e.message))
+        || Date.now() >= deadline - 50 || page.url() !== url) throw e;
+    } finally { h.dispose().catch(() => {}); }
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+async function pressStep(page, step, x, timeout, { gate = null } = {}) {
+  if (!gate || !canHold(page)) return page.press(x, step.key, { timeout });
+  return onHeld(page, step, x, timeout, async (h, left) => {
+    if (PRESSES.test(String(step.key || ''))) await h.focus();
+    await gate(h);
+    return h.press(step.key, { timeout: left() });
+  });
+}
+
 const STEP_KINDS = ['pay', 'publish', 'send', 'delete'];
 const kindOf = (step) => (step && STEP_KINDS.includes(step.kind) ? step.kind : null);
 function raiseTo(step, risk, { allow = null, as = null } = {}) {  // the kind to raise to, or null
@@ -1236,16 +1437,39 @@ function raiseTo(step, risk, { allow = null, as = null } = {}) {  // the kind to
   return Array.isArray(allow) && allow.includes(risk.cls) && !allow.includes(kind) ? kind : null;
 }
 async function stepRisk(page, step, sel, opts) {
-  const risk = await readRisk(page, step, sel);
-  const cls = raiseTo(step, risk, opts || {});
+  const o = opts || {};
+  let held = o.held || null, own = null;
+  if (!held && sel && step && HELD_OPS[step.op] && canHold(page)) {
+    // Not there yet, or gone: nothing to read now. The step waits for it, and what
+    // it finds is read right before it is used (ownerGate).
+    try { own = await page.$(sel); if (own) held = { h: own, all: await actsOn(page, step, own) }; } catch (e) { held = null; }
+  }
+  try { return await heldRisk(page, step, sel, o, held); }
+  finally { if (own) own.dispose().catch(() => {}); }
+}
+async function heldRisk(page, step, sel, o, held) {
+  let risk = null;
+  if (!held) risk = await readRisk(page, step, sel);
+  else {
+    const found = held.all.risk ? [held.all.risk] : [];
+    for (const [i, h] of held.all.entries()) {
+      // The ref's name is the first element's; what the click lands on is read by its own.
+      const r = await readRisk(page, i ? { ...step, selector: '' } : step, sel, { h, strict: !!held.strict });
+      if (r) found.push(r);
+    }
+    const stops = (r) => (o.as ? r.cls === o.as : !(Array.isArray(o.allow) && o.allow.includes(r.cls)));
+    risk = found.find(stops) || found[0] || null;
+  }
+  const cls = raiseTo(step, risk, o);
   if (!cls) return risk;
-  let at = page, inSel = sel || null, says = risk ? risk.label : '', payload = {};
-  if (inSel) { try { ({ at, sel: inSel } = await frameFor(page, sel)); } catch (e) { at = page; inSel = sel; } }
-  if (!says && inSel) { try { says = await at.evaluate(_labelIn, { sel: inSel, op: 'click', riskOf: true }); } catch (e) { says = ''; } }
-  try { payload = await at.evaluate(_payloadIn, { sel: inSel, op: step.op, cls, payloadOf: true }); } catch (e) { payload = {}; }
+  let at = page, q = { sel: sel || null }, says = risk ? risk.label : '', payload = {};
+  if (held) { try { at = (await held.h.ownerFrame()) || page; q = { el: held.h }; } catch (e) { at = page; q = { sel: null }; } }
+  else if (sel) { try { const f = await frameFor(page, sel); at = f.at; q = { sel: f.sel }; } catch (e) { at = page; } }
+  if (!says && (q.el || q.sel)) { try { says = await at.evaluate(_labelIn, { ...q, op: 'click', riskOf: true }); } catch (e) { says = ''; } }
+  try { payload = await at.evaluate(_payloadIn, { ...q, op: step.op, cls, payloadOf: true }); } catch (e) { payload = {}; }
   return { cls, label: cleanText(`${says || step.op} (marked ${cls} by the agent)`), payload: cleanPayload(payload) };
 }
-async function readRisk(page, step, sel) {
+async function readRisk(page, step, sel, held = null) {
   // DIVE-10699: an upload of a document the owner saved (bin/browser sets
   // `document` on it, from the root hop, whatever the agent wrote) asks EVERY
   // time: kind document is in no policy and no preset, so it is never allowed.
@@ -1264,8 +1488,15 @@ async function readRisk(page, step, sel) {
   }
   if (!step || (step.op !== 'click' && step.op !== 'press')) return null;
   let cls = null, label = '';
-  let at = page, inSel = sel;   // a control inside a frame is read in its frame (DIVE-6966)
-  try { ({ at, sel: inSel } = await frameFor(page, sel)); } catch (e) { at = page; inSel = sel; }
+  let at = page, q = { sel };   // a control inside a frame is read in its frame (DIVE-6966)
+  if (held) { q = { el: held.h }; at = await held.h.ownerFrame(); if (!at) throw unread('it is on no page any more'); }
+  else { try { const f = await frameFor(page, sel); at = f.at; q = { sel: f.sel }; } catch (e) { at = page; q = { sel }; } }
+  // DIVE-11480: right before the step acts (`strict`), an element the page will not let
+  // us read stops the step.
+  const ask = async (fn, arg, other) => {
+    try { return await at.evaluate(fn, { ...q, op: step.op, ...arg }); }
+    catch (e) { if (held && held.strict) throw unread(e && e.message); return other; }
+  };
   // DIVE-9520: SPACE PRESSES A FOCUSED BUTTON, as a click does, so it is read as
   // one: the element's own label, the field rule included (Space in a text box types).
   if (step.op === 'press' && /^(Space| )$/i.test(String(step.key || ''))) step = { ...step, op: 'click' };
@@ -1277,7 +1508,7 @@ async function readRisk(page, step, sel) {
     if (/(Control|Meta|Ctrl|Cmd)(Left|Right)?\+/i.test(key)) { cls = 'send'; label = key; }
     else if (/^Enter$/i.test(key)) {
       let composer = false;
-      try { composer = (await at.evaluate(_composerIn, { sel: inSel, op: step.op, composerOf: true })) === true; } catch (e) { composer = false; }
+      composer = (await ask(_composerIn, { composerOf: true }, false)) === true;
       if (composer) { cls = 'send'; label = `${key} in a composer with no form`; }
     }
   }
@@ -1285,13 +1516,13 @@ async function readRisk(page, step, sel) {
     const role = isRef(step.selector) ? refBody(step.selector).split('>>').pop().trim().split('/')[0] : '';
     if (TEXT_ENTRY_ROLES.test(role)) return null;
     let entry = false;
-    try { entry = (await at.evaluate(_textEntryIn, { sel: inSel, op: step.op, textEntryOf: true })) === true; } catch (e) { entry = false; }
+    entry = (await ask(_textEntryIn, { textEntryOf: true }, false)) === true;
     if (entry) return null;
   }
   if (!cls) {
     const refName = isRef(step.selector) ? refBody(step.selector).replace(/^[^/]*\//, '').replace(/#\d+$/, '') : '';
     let live = '';
-    try { live = await at.evaluate(_labelIn, { sel: inSel, op: step.op, riskOf: true }); } catch (e) { live = ''; }
+    live = await ask(_labelIn, { riskOf: true }, '');
     // The ref's name is the snapshot's accessible name, and for a card that is its
     // whole text on one line, description included (DIVE-9502). When it only
     // EXTENDS the live label — the same title, then more words — those words are
@@ -1307,7 +1538,7 @@ async function readRisk(page, step, sel) {
     // DIVE-10009: what the control is (a link, a tab, a radio, an option; a form
     // that only reads). The snapshot's own role stands in when the page cannot say.
     let ctl = {};
-    try { ctl = await at.evaluate(_controlIn, { sel: inSel, op: step.op, controlOf: true }); } catch (e) { ctl = {}; }
+    ctl = await ask(_controlIn, { controlOf: true }, {});
     if (!ctl || typeof ctl !== 'object') ctl = {};
     const refRole = isRef(step.selector) ? refBody(step.selector).split('>>').pop().trim().split('/')[0] : '';
     if (!ctl.kind && /^(tab|radio|option)$/.test(refRole)) ctl = { ...ctl, kind: refRole };
@@ -1315,8 +1546,8 @@ async function readRisk(page, step, sel) {
   }
   if (!cls) return null;
   let payload = {};
-  try { payload = await at.evaluate(_payloadIn, { sel: inSel, op: step.op, cls, payloadOf: true }); } catch (e) { payload = {}; }
-  return { cls, label: cleanText(label), payload: cleanPayload(payload) };
+  try { payload = await at.evaluate(_payloadIn, { ...q, op: step.op, cls, payloadOf: true }); } catch (e) { payload = {}; }
+  return { cls, label: cleanText(label) || 'a button with no name', payload: cleanPayload(payload) };
 }
 
 // ---- AN OWNER'S YES IS TO AN AMOUNT (DIVE-9520) ---------------------------
@@ -2072,7 +2303,7 @@ module.exports = { movedSince, INTERACTIVE, pageWalk, walk, snapshot, resolveRef
   isRef, render, REF_PREFIX,
   splitRef, frameList, frameFor, FRAME_PREFIX, ENTER_FRAME,
   typeDelay, typeRefusal, typeKeys, TYPE_DELAY_DEFAULT, TYPE_DELAY_MAX,
-  classifyLabel, raiseTo, STEP_KINDS, _controlIn, _plainFieldIn, plainField, stepRisk, approvalHolds, pageAfter, showExpect, _showIn, stepErrorText, NEEDS_OWNER_PREFIX, E_NEEDS_OWNER, OWNER_ALLOWED_PREFIX,
+  classifyLabel, raiseTo, STEP_KINDS, _controlIn, _plainFieldIn, plainField, stepRisk, ownerGate, pressStep, canHold, approvalHolds, pageAfter, showExpect, _showIn, stepErrorText, NEEDS_OWNER_PREFIX, E_NEEDS_OWNER, OWNER_ALLOWED_PREFIX,
   STEP_FAILED_PREFIX, failedStep,
   redirectWhy, checkLanding, E_REDIRECTED,
   _payloadIn, _labelIn, cleanText, cleanPayload, cutUnits,
