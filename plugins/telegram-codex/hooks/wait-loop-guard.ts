@@ -13,13 +13,18 @@
 // Wired by 5dive-agent-start from `.codex-plugin/plugin.json`
 // (`fivedive.codex_hooks`) on dispatcher seats. No matcher is written, so every
 // call arrives here: only shell calls are read. An unpaired seat is never
-// touched, and any failure allows the call: this hook may only ever refuse a
-// recognised wait, never break a seat's shell.
+// touched, and any failure allows the call: this hook must never break a seat's
+// shell.
+//
+// DIVE-11508: a call asking for a timeout over 120 s is refused too, wait or not.
+// Codex 0.153.3 hands its hook only `{ command }`, no timeout, so on that version
+// the rule has nothing to read and stays silent; it applies once a payload
+// carries `timeout_ms` or `timeout`.
 
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { classifyWait, WAIT_LIMIT_S, type WaitVerdict } from './wait-loop'
+import { classifyWait, FOREGROUND_LIMIT_MS, longForeground, WAIT_LIMIT_S, type WaitVerdict } from './wait-loop'
 
 export const SHELL_TOOLS = new Set(['Bash', 'shell', 'local_shell', 'exec_command', 'container.exec', 'unified_exec'])
 
@@ -28,6 +33,13 @@ export function codexWaitRefusal(v: Extract<WaitVerdict, { wait: true }>): strin
   return [
     `Refused: this command is a wait (${v.why}, ${len}). While it runs you cannot read your owner's Telegram messages: they reach you only when the command returns.`,
     `End your turn instead: the task, grade or CI result wakes you. Or bound the wait to ${WAIT_LIMIT_S} s or less (\`timeout ${WAIT_LIMIT_S} …\`).`,
+  ].join('\n\n')
+}
+
+export function codexLongRefusal(timeoutMs: number): string {
+  return [
+    `Refused: this command asks for a ${Math.round(timeoutMs / 1000)} s timeout. While it runs you cannot read your owner's Telegram messages: they reach you only when the command returns.`,
+    `Ask for ${FOREGROUND_LIMIT_MS} ms or less, or start it detached with its output in a file and read the file later.`,
   ].join('\n\n')
 }
 
@@ -55,12 +67,14 @@ export function decide(raw: string, stateDir: string): object | null {
   const { command, timeoutMs } = shellCommand(payload)
   if (!command || !paired(stateDir)) return null
   const v = classifyWait(command, timeoutMs)
-  if (!v.wait) return null
+  const reason = v.wait ? codexWaitRefusal(v)
+    : timeoutMs !== undefined && longForeground(timeoutMs) ? codexLongRefusal(timeoutMs) : null
+  if (!reason) return null
   return {
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
       permissionDecision: 'deny',
-      permissionDecisionReason: codexWaitRefusal(v),
+      permissionDecisionReason: reason,
     },
   }
 }
