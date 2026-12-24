@@ -6,16 +6,29 @@
 // `sleep N`, but not `for i in $(seq 1 38); do …; sleep 15; done` — the shape
 // that kept marketing deaf for 6+ minutes on 2026-11-30 while lodar typed.
 //
-// The detector is deliberately about WAITING, not about LONG: a 90-second
-// test run is work the owner asked for and is never refused here. Only calls
-// that spend their time sleeping (a sleep inside a loop, a bare long sleep) or
-// watching someone else's job (`gh run watch`, `gh pr checks --watch`) count.
+// Two rules:
 //
-// It is a text heuristic, not a shell parser. It errs toward "wait" on a sleep
+// 1. classifyWait: a call that spends its time sleeping (a sleep inside a loop,
+//    a bare long sleep) or watching someone else's job (`gh run watch`,
+//    `gh pr checks --watch`) may take 60 s. A 90-second test run is not a wait.
+// 2. longForeground (DIVE-11508): ANY call that asks for a timeout over 120 s is
+//    refused, whatever the command says. `ssh box 'python3 x.py wait 540'` hides
+//    its wait in a script on another host, and a 5-minute build leaves the owner
+//    unheard just the same. Asking for no timeout gets the tool's own 120 s
+//    default and passes.
+//
+// classifyWait is a text heuristic, not a shell parser. It errs toward "wait" on a sleep
 // loop it cannot bound (while/until, `for f in *`), because the escape is
 // cheap and always open: run_in_background, or a tool timeout of ≤ 60 s.
 
 export const WAIT_LIMIT_S = 60
+
+/** The longest timeout a foreground call may ask for: the Bash tool's own default. */
+export const FOREGROUND_LIMIT_MS = 120_000
+
+export function longForeground(toolTimeoutMs?: number): boolean {
+  return toolTimeoutMs !== undefined && toolTimeoutMs > FOREGROUND_LIMIT_MS
+}
 
 export type WaitVerdict = { wait: false } | { wait: true; seconds: number; why: string }
 
@@ -136,5 +149,12 @@ export function waitRefusal(v: Extract<WaitVerdict, { wait: true }>): string {
   return [
     `Refused: this foreground Bash call is a wait (${v.why}, ${len}). A foreground wait makes you deaf to your owner: their Telegram messages reach you only when the call returns.`,
     `Run it with run_in_background: true (you are woken when it exits), or end your turn — the row, grade or CI result wakes you. A wait bounded to ${WAIT_LIMIT_S} s or less (Bash timeout ≤ ${WAIT_LIMIT_S * 1000} ms) runs in the foreground.`,
+  ].join('\n\n')
+}
+
+export function longForegroundRefusal(toolTimeoutMs: number): string {
+  return [
+    `Refused: this foreground Bash call asks for a ${Math.round(toolTimeoutMs / 1000)} s timeout. Until it returns you are deaf to your owner: their Telegram messages reach you only when the call returns.`,
+    `Run it with run_in_background: true (you are woken when it exits), or ask for a timeout of ${FOREGROUND_LIMIT_MS} ms or less.`,
   ].join('\n\n')
 }
