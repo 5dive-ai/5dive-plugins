@@ -789,14 +789,17 @@ async function coverOf(loc) {   // what sits on the element's centre, or null
   } catch (e) { return null; }
 }
 async function clickStep(page, step, x, timeout, { log = null, gate = null } = {}) {
-  // Guarded, the element the owner's check reads is the one clicked (ownerGate). The
-  // trial is Playwright's own wait and aim, without the click, so the read is of the
-  // element as it will be clicked: in view, enabled, still.
+  // Guarded, the element the owner's check reads is the one clicked (ownerGate). It is
+  // aimed at first, so the read is of the element as it will be clicked: enabled, in
+  // view, still, uncovered, the mouse over it. The aim is hover(), which only moves the
+  // mouse. Never click({ trial: true }): that presses, and only the element's own
+  // document swallows it, so in a frame it is a real click, before the read.
   if (gate && canHold(page)) {
     return onHeld(page, step, x, timeout, async (h, left) => {
       const click = async (ms) => {
         const by = Date.now() + ms;
-        await h.click({ trial: true, timeout: ms });
+        await h.waitForElementState('enabled', { timeout: ms });
+        await h.hover({ timeout: Math.max(1, by - Date.now()) });
         await gate(h);
         return h.click({ timeout: Math.max(1000, by - Date.now()) });   // it is ready: never cut to nothing
       };
@@ -1337,8 +1340,9 @@ function _focusIn() {
 }
 // What the step will really act on: handles, the element itself first, and `risk` when
 // the answer needs no element. A failed look throws; the caller says what that means.
-// `focused`: a press has put the focus where its key will go; before that, what has
-// the focus is the step before's.
+// `focused`: this is the read right before the step acts. A press has put the focus where
+// its key will go (earlier, what has the focus is the step before's), and a frame that
+// is still loading cannot be read.
 async function actsOn(page, step, h, { focused = false } = {}) {
   const all = [h];
   if (step.op === 'press') {
@@ -1360,6 +1364,11 @@ async function actsOn(page, step, h, { focused = false } = {}) {
   const closed = got.get('closed') ? await got.get('closed').jsonValue() : '';
   let shut = closed ? `${closed}, whose inside is closed to page scripts` : '';
   if (got.get('frame')) {   // the click goes into a frame: read there, as a click by position is
+    // A frame just put on the page is empty until its document is in: read it then.
+    for (const el of [h, ...await h.$$('iframe,frame')]) {
+      const f = await el.contentFrame();
+      if (f) try { await f.waitForLoadState('domcontentloaded', { timeout: FRAME_WALK_MS }); } catch (e) { if (focused) throw e; }
+    }
     const b = await h.boundingBox(), v = await page.evaluate(() => ({ w: innerWidth, h: innerHeight }));
     if (b) {
       const mid = (at, size, max) => (Math.max(at, 0) + Math.min(at + size, max)) / 2;
