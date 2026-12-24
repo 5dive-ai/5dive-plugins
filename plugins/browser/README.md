@@ -110,6 +110,9 @@ first 280 characters of the text; for a delete the row or item it belongs to. Bi
 characters are stripped from it and from the button label. `approvals` and `approve` print it.
 A page that shows none of it gets an ask that says so; the button label is never passed off as
 a payload.
+`approvals` lists only asks that still wait: not one already approved, not one older than 30 minutes.
+An answer given in the app (`approve` with no `--human-proof`) wakes the asking agent; after a Telegram
+tap the CLI does. An ask made only because a page was just read carries `because` (DIVE-11554).
 
 **The owner's policy per kind.** `5dive browser approvals policy [--json]` prints
 `{"pay":"ask","publish":"allow","send":"allow","delete":"allow","mode":"standard"}` on a box with no

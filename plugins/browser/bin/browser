@@ -9650,10 +9650,22 @@ _act_grant_bind() {  # <id>
 # and what it says before saying yes. Sets _ASK_ID _ASK_CLS _ASK_LABEL _ASK_STEP
 # _ASK_PAYLOAD.
 #
+# WHY IT ASKS (DIVE-11554). An owner who lets posting go ahead was asked anyway, after
+# a page read (DIVE-7972), and only the agent was told why. The request now carries
+# `because` when that, and not the owner's own setting, is the reason; the CLI turns it
+# into one line for the owner. Absent when the policy itself says ask.
+#
 # WHAT THE OWNER IS SAYING YES TO (DIVE-4982) is the payload the executor read off
 # the page before the step — recipients, subject, first line; payee, amount; the
 # post; the item — not the button's label. A page that showed none is SAID to have
 # shown none: the label is never passed off as one.
+_ask_because() {  # <class> -> {"reason":"page_read","minutes":N}, or null
+  if [[ " $PAGE_READ_KINDS " == *" $1 "* && "$(_policy_json | jq -r --arg k "$1" '.[$k]')" == allow ]] && _page_read_recent >/dev/null; then
+    printf '{"reason":"page_read","minutes":%s}\n' "$(( (PAGE_READ_WINDOW + 59) / 60 ))"
+  else
+    echo null
+  fi
+}
 _owner_ask() {  # <site> <hash> <steps-json> <stderr-file> <page> <screenshot> <args-json|null> <verb> <flag> [<page title>]
   local site="$1" hash="$2" steps="$3" errf="$4" page="$5" shot="$6" args="$7" me="$8" flag="$9" title="${10:-}"
   local why; why=$(grep -o '5dive-needs-owner: {.*}' "$errf" | tail -1 | sed 's/^5dive-needs-owner: //')
@@ -9679,9 +9691,11 @@ _owner_ask() {  # <site> <hash> <steps-json> <stderr-file> <page> <screenshot> <
       jq -n --arg id "$_ASK_ID" --arg seat "$(_seat)" --arg site "$site" --arg h "$hash" --argjson s "$steps" \
            --arg cls "$_ASK_CLS" --arg label "$_ASK_LABEL" --arg step "$_ASK_STEP" --arg page "$page" --arg shot "$shot" \
            --argjson at "$(date +%s)" --argjson args "$args" --argjson pl "$_ASK_PAYLOAD" --argjson ty "$_ASK_TYPED" \
+           --argjson bc "$(_ask_because "$_ASK_CLS")" \
            '{id:$id, seat:$seat, site:$site, hash:$h, steps:$s, class:$cls, label:$label, step:$step, page:$page, screenshot:$shot, asked_at:$at, payload:$pl}
             + (if $args == null then {} else {args:$args} end)
-            + (if $ty == null then {} else {typed:$ty} end)' \
+            + (if $ty == null then {} else {typed:$ty} end)
+            + (if $bc == null then {} else {because:$bc} end)' \
            > "$ad/$_ASK_ID.json" || _ASK_ID=""
     fi
   fi
@@ -11749,12 +11763,24 @@ _approval_request_files() {
   done < /etc/passwd
   return 0
 }
+# WAITING MEANS WAITING (DIVE-11554). The list printed every request file on the box:
+# one the owner had already approved (its .granted sits beside it until the act spends
+# it) and one from weeks before, so the owner pressed Approve again and nothing moved.
+# An ask waits until it is granted by the uid that grants, or is older than APPROVAL_TTL.
+_ask_granted() {  # <request-file>
+  local g="${1%.json}.granted"
+  [[ -f "$g" && ! -L "$g" && "$(stat -c %u "$g" 2>/dev/null)" == "$(_grant_uid)" ]]
+}
+_ask_waiting() {  # <request-file>
+  local at; at=$(jq -r '.asked_at // 0 | floor' "$1" 2>/dev/null)
+  [[ "$at" =~ ^[0-9]+$ ]] && (( at + APPROVAL_TTL > $(date +%s) )) && ! _ask_granted "$1"
+}
 cmd_approvals() {
   [[ "${1:-}" == policy ]] && { shift; cmd_approval_policy "$@"; return; }
   [[ "$(id -u)" == "$(_grant_uid)" ]] || die "$E_PERM" "only the box owner lists pending asks: sudo 5dive browser approvals"
   local f found=0 pl
   while IFS= read -r f; do
-    [[ -f "$f" ]] || continue
+    [[ -f "$f" ]] && _ask_waiting "$f" || continue
     found=1
     pl="$(_payload_line "$(jq -c '.payload // {}' "$f" 2>/dev/null)")"
     jq -r --arg pl "${pl:-(no payload: see the screenshot)}" \
@@ -12232,6 +12258,23 @@ _doc_read_reap() {  # <dir> <base>
   ( setsid sh -c 'sleep "$1"; rm -rf -- "$2"' _ "$DOC_READ_KEEP_S" "$d" </dev/null >/dev/null 2>&1 & ) || true
 }
 
+# AN ANSWER IN THE APP REACHED NOBODY (DIVE-11554, box report 4676). A tap on Telegram
+# and a card on a task both wake the asking agent through the CLI; the app runs only
+# `browser approve <id>`, so its yes was written and the agent never heard. An answer
+# with no --human-proof now wakes the seat from here, in the tap's own words. One that
+# carries the proof came through the CLI, which wakes it itself: no second message.
+# Best-effort: a wake that fails is said, and never undoes the answer. A checkout under
+# test never messages a real agent (the _connect_ code's seam, SAVED_CLI).
+_approve_wake() {  # <id> <seat> <source> <APPROVED|DECLINED>
+  [[ -x "$SAVED_CLI" ]] && { [[ $EUID -eq 0 || "$SAVED_CLI" != /usr/local/bin/5dive ]]; } || return 0
+  local note
+  if [[ "$4" == DECLINED ]]; then note="The owner DECLINED browser ask $1 in the app. Do not re-run it."
+  elif [[ "$3" == phone-routine ]]; then note="The owner APPROVED phone routine ask $1 in the app. The routine is kept: 5dive phone replay <name> runs it now."
+  else note="The owner APPROVED browser ask $1 in the app. Re-run the waiting act with --approved=$1."; fi
+  printf '%s' "$note" | timeout 15 "$SAVED_CLI" agent send "${2#agent-}" --message-file=- >/dev/null 2>&1 \
+    || printf 'browser: the answer is recorded, but %s could not be told\n' "${2#agent-}" >&2
+}
+
 cmd_approve() {
   local id="" deny=0 proof="" a
   for a in "$@"; do
@@ -12270,8 +12313,15 @@ cmd_approve() {
          + (if (.typed.fields | type) == "array" then "\n  what the agent typed (not read off the page): " + (.typed.fields | map("\(.field) \"\(.text)\"") | join(" · ")) else "" end)
          + (if (.page // "") != "" then "\n  page: \(.page)" else "" end)
          + (if (.screenshot // "") != "" then "\n  screenshot: \(.screenshot)" else "" end)' "$req"
-  if (( deny )); then rm -f -- "${req:?}"; printf 'denied: %s\n' "$id"; return 0; fi
-  local g="$d/$id.granted" tmp
+  local src; src=$(jq -r '.source // ""' "$req" 2>/dev/null)
+  if (( deny )); then
+    rm -f -- "${req:?}"; printf 'denied: %s\n' "$id"
+    [[ -n "$proof" ]] || _approve_wake "$id" "$seat" "$src" DECLINED
+    return 0
+  fi
+  local g="$d/$id.granted" tmp again=0
+  # Pressed twice: the grant is renewed as before, and the agent is told once.
+  _ask_granted "$req" && (( $(jq -r '.expires_at // 0 | floor' "$g" 2>/dev/null || echo 0) > $(date +%s) )) && again=1
   tmp="$(mktemp "$d/.grant.XXXXXX")" || die "$E_UNAVAILABLE" "cannot write the grant in $d"
   # DIVE-9520: the grant carries what the owner was just shown (the step, its amount
   # and payee), and the executor re-reads them before the press: a yes is to that.
@@ -12285,6 +12335,7 @@ cmd_approve() {
             else {} end)' "$req" > "$tmp" \
      && chmod 0644 "$tmp" && mv -f -- "$tmp" "$g"; then
     printf 'approved: %s — good for %s minutes, for exactly those steps, once.\n' "$id" "$((APPROVAL_TTL/60))"
+    [[ -n "$proof" ]] || (( again )) || _approve_wake "$id" "$seat" "$src" APPROVED
   else
     rm -f -- "${tmp:?}"; die "$E_UNAVAILABLE" "cannot write the grant in $d"
   fi
