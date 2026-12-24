@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Fixed — telegram 0.5.173, telegram-codex 0.5.84, telegram-grok 0.5.56, telegram-agy 0.5.56, telegram-opencode 0.5.28, telegram-pi 0.1.25: a plan message gets Yes and Change something, not its checklist (DIVE-11509)
+
+- A new team's first message listed what the owner has to do as 1 to 4 and ended "yes, or what should I skip or change?". The four steps became the tap buttons and there was no Yes. It now gets two buttons, Yes and Change something, in the message's language (en, ru).
+- A list that holds its own answers ("1. Yes, start", or one with a star) keeps them. Other choice lists are unchanged.
+
 ### Fixed — telegram 0.5.172, telegram-codex 0.5.83, telegram-grok 0.5.55, telegram-agy 0.5.55, telegram-opencode 0.5.27, telegram-pi 0.1.24: no Yes/No buttons on "Lost a phone? Remove it under …" (DIVE-11455)
 
 - lodar 2026-12-24: a "Live: …" message that asked nothing got Yes / No. Since DIVE-11195 a sentence may follow the question, and "Lost a phone?" with an instruction after it is a condition, not a question.
