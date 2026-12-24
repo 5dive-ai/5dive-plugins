@@ -1781,13 +1781,14 @@ async function planRequest(ctx, req, send, end, profile, cdpHand) {
       const { sel, retry: r } = await aria.resolveOrRepick(page, s, i + 1, { timeoutMs: stepMs });
       if (r) assertLease(req, where);
       retry = r;
+      let allowed = null;   // the kind the first look let run and reported
       // THE OWNER'S FOUR (DIVE-4943) — the same check, in the same place, as the
       // one-shot driver's loop; lib/aria.cjs holds it so the two cannot differ.
       if (req.guard && !req.approved) {
         const risk = await aria.stepRisk(page, s, sel, { allow: req.allow_kinds });
         // The owner's policy (DIVE-4982), exactly as the one-shot driver reads it.
         if (risk && Array.isArray(req.allow_kinds) && req.allow_kinds.includes(risk.cls)) {
-          send({ t: 'err', msg: aria.OWNER_ALLOWED_PREFIX.trim() + ' ' + JSON.stringify({ ...risk, step: i + 1, op: s.op }) });
+          allowed = risk.cls; send({ t: 'err', msg: aria.OWNER_ALLOWED_PREFIX.trim() + ' ' + JSON.stringify({ ...risk, step: i + 1, op: s.op }) });
         } else if (risk) { needsOwner = { ...risk, step: i + 1, op: s.op }; break; }
       }
       // DIVE-9520: an approved step pays only what the owner was shown (aria.approvalHolds).
@@ -1819,7 +1820,12 @@ async function planRequest(ctx, req, send, end, profile, cdpHand) {
       if (s.op === 'upload' && s.file && typeof s.file.b64 === 'string') {
         s.path = { name: String(s.file.name || 'upload'), mimeType: String(s.file.mimeType || 'application/octet-stream'), buffer: Buffer.from(s.file.b64, 'base64') };
       }
+      // DIVE-11480: read again on the element in hand, right before it is clicked or pressed.
+      const gate = aria.ownerGate(page, s, i + 1, req, { allowed, onAllowed: (risk) => {
+        send({ t: 'err', msg: aria.OWNER_ALLOWED_PREFIX.trim() + ' ' + JSON.stringify({ ...risk, step: i + 1, op: s.op }) });
+      } });
       let landedFile = false;   // DIVE-7646: a file is no page to judge a landing by
+      try {
       switch (s.op) {
         case 'goto': {
           // THE ACT'S OWN URL DOES NOT RELOAD THE PAGE IT IS ALREADY ON (DIVE-5817).
@@ -1858,11 +1864,17 @@ async function planRequest(ctx, req, send, end, profile, cdpHand) {
         }
         case 'fill':     await on((x, timeout) => page.fill(x, s.value, { timeout })); break;
         case 'type':     await aria.typeKeys(page, sel, s.value, s.delay_ms, { timeoutMs: stepMs }); break;
-        case 'click':    await on((x, timeout) => aria.clickStep(page, s, x, timeout, { log: (l) => send({ t: 'log', line: `  ${l}` }) })); break;
+        case 'click':    await on((x, timeout) => aria.clickStep(page, s, x, timeout, { gate, log: (l) => send({ t: 'log', line: `  ${l}` }) })); break;
         case 'wait_for': await page.waitForSelector(sel, { timeout: stepMs }); break;
         case 'select':   await on((x, timeout) => page.selectOption(x, s.value, { timeout })); break;
         case 'upload':   await on((x, timeout) => page.setInputFiles(x, s.path, { timeout })); break;
-        case 'press':    await on((x, timeout) => page.press(x, s.key, { timeout })); break;
+        case 'press':    await on((x, timeout) => aria.pressStep(page, s, x, timeout, { gate })); break;
+      }
+      } catch (e) {
+        if (!e || !e.ownerRisk) throw e;
+        needsOwner = { ...e.ownerRisk, step: i + 1, op: s.op };
+        stepsRun--;   // stopped in front of the element: this step did nothing
+        break;
       }
       if (retry) send({ t: 'log', line: `  ${retry}ok` });
       retry = null;
