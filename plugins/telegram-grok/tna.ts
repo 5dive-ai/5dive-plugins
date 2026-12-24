@@ -197,7 +197,7 @@ const hasChoiceCue = (text: string): boolean => CHOICE_CUE_RE.test(text) || CHOI
 // is not a clean sequence, so the tap says the option is gone instead of guessing.
 const FENCE_RE = /```[\s\S]*?(?:```|$)/g
 const unfenced = (text: string): string => text.replace(FENCE_RE, '\n')
-export function parseOptions(text: string): ParsedOption[] {
+function listOptions(text: string): ParsedOption[] {
   const opts: ParsedOption[] = []
   let picked = false
   for (const line of unfenced(text ?? '').split('\n')) {
@@ -216,6 +216,36 @@ export function parseOptions(text: string): ParsedOption[] {
     if (opts[i]!.marker !== expected) return []
   }
   return opts
+}
+
+// DIVE-11509: a PLAN message is answered with "yes" or "change something", and the
+// numbered list in it is what the owner will do, not a set of answers. Clip's first
+// message ended "yes, or what should i skip or change?" and its four checklist
+// lines became the buttons. The answers offered are now Yes and Change something.
+// A list that holds its own answers ("1. Yes, start", or one with a ⭐) is kept.
+const PLAN_ASK_RE = /\b(?:yes|ok|okay|go ahead|all good|good to go|(?:shall|should|can) (?:i|we) (?:start|begin|go))\b[^?]*(?:[,;:—–-]\s*|\byes\s+)or\b[^?]*\b(?:skip|change|drop|leave out|adjust|remove)\b/i
+const PLAN_ASK_RU_RE = /(?<![\p{L}\p{N}])(?:да|ок|окей|хорошо|начина\p{L}*|запуска\p{L}*)(?![\p{L}\p{N}])[^?]*(?<![\p{L}\p{N}])или(?![\p{L}\p{N}])[^?]*(?<![\p{L}\p{N}])(?:пропуст|измен|помен|убра|убер|исключ)\p{L}*/iu
+// The same ask as a statement: 'Say "yes", or tell me what to change.'
+const SAY_YES_RE = /\b(?:say|reply|answer|type|tap|send)\b[^\p{L}\p{N}]*(?:yes|ok|okay)(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])(?:скаж|ответ|напиш|нажм)\p{L}*[^\p{L}\p{N}]*(?:да|ок)(?![\p{L}\p{N}])/iu
+const OWN_ANSWER_RE = /^[^\p{L}\p{N}]*(?:yes|ok|okay|go ahead|да|ок|окей)(?![\p{L}\p{N}])/iu
+function planAnswers(text: string, list: ParsedOption[]): ParsedOption[] {
+  if (list.some(o => o.pick || OWN_ANSWER_RE.test(o.label))) return []
+  const prose = unfenced(text).split('\n').filter(l => !OPTION_LINE_RE.test(l)).join('\n')
+  const asks = (prose.match(/[^.!?\n]+[.!?]?/g) ?? []).some(q =>
+    (q.endsWith('?') || SAY_YES_RE.test(q)) && (PLAN_ASK_RE.test(q) || PLAN_ASK_RU_RE.test(q)))
+  if (!asks) return []
+  const [yes, change] = /\p{Script=Cyrillic}/u.test(prose) ? ['Да', 'Изменить'] : ['Yes', 'Change something']
+  return [
+    { marker: 'a', label: yes!, pick: false },
+    { marker: 'b', label: change!, pick: false },
+  ]
+}
+// Both the send side and the tap side read this, so a tap after a restart resolves
+// to the same two answers.
+export function parseOptions(text: string): ParsedOption[] {
+  const list = listOptions(text ?? '')
+  const plan = planAnswers(text ?? '', list)
+  return plan.length ? plan : list
 }
 
 // Send-side: the option list IF the message also reads as a choice (cue gate).

@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Fixed — telegram 0.5.171 and its bridges: a plan message gets Yes and Change something, not its checklist (DIVE-11509)
+
+- A new team's first message listed what the owner has to do as 1 to 4 and ended "yes, or what should I skip or change?". The four steps became the tap buttons and there was no Yes. It now gets two buttons, Yes and Change something, in the message's language (en, ru).
+- A list that holds its own answers ("1. Yes, start", or one with a star) keeps them. Other choice lists are unchanged.
+
 ### Fixed — browser 1.119.1 mirror: the owner's stop reads the same element the click uses (DIVE-11480)
 
 - `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser 1.119.1. Before a click or key press that pays, posts, sends or deletes, the owner's check and the step use one and the same element; an element that cannot be read is not clicked.

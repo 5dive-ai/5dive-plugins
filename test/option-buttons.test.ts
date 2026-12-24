@@ -63,6 +63,41 @@ describe('optionChoices — cue gate (false-positive guard)', () => {
   })
 })
 
+// ---- DIVE-11509: a plan message offers Yes and Change something -----------------
+
+const CHECKLIST = "1. connect your shop (one sign-in) or make a new one\n2. the supplier: clicker makes your cj account (skip if you have suppliers)\n3. a captcha tap, only if a site asks\n4. later, only if you want ads: one facebook sign-in, not today"
+const MONEY = "Do you want to approve every spend, or set a limit I can spend without asking?"
+const PLANS_EN = [
+  `your part, one tap each:\n${CHECKLIST}\nyes, or what should i skip or change?`,
+  `your part:\n${CHECKLIST}\n${MONEY}\nYes, or what should I skip or change?`,
+  `your part:\n${CHECKLIST}\n${MONEY}\nSay "yes", or tell me what to change.`,
+  `Shall I start, or should I skip or change something?\n${CHECKLIST}`,
+  "Your part:\n- sign in to Booking.com\n- your phone line\nYes, or what should I skip or change?",
+]
+const PLAN_RU = "Ваша часть:\n1. Войти в Booking.com\n2. Телефон для звонков\nДа, или что пропустить или изменить?"
+const OWN_ANSWERS = `Your part:\n- sign in once\n${MONEY}\nYes, or what should I skip or change?\n1. Yes, start\n2. Change something`
+const NOT_PLANS = [
+  "Which one, or should I skip it?\n1. Red\n2. Green",
+  "Did it start late, or did someone change it?\n1. Late\n2. Changed",
+  `${MONEY}\n1. Approve every spend\n2. Set a limit`,
+]
+
+describe('DIVE-11509: a plan message offers Yes and Change something', () => {
+  const labels = (m: string) => optionChoices(m).map(o => o.label)
+  test.each(PLANS_EN)('never the checklist lines: %j', m => {
+    expect(labels(m)).toEqual(['Yes', 'Change something'])
+    // The tap after a restart re-reads the message through parseOptions.
+    expect(parseOptions(m).map(o => o.label)).toEqual(['Yes', 'Change something'])
+  })
+  test('ru', () => expect(labels(PLAN_RU)).toEqual(['Да', 'Изменить']))
+  test('a list with its own Yes keeps its own answers', () =>
+    expect(labels(OWN_ANSWERS)).toEqual(['Yes, start', 'Change something']))
+  test.each(NOT_PLANS)('an ordinary choice is untouched: %j', m => {
+    expect(labels(m)).toHaveLength(2)
+    expect(labels(m)[0]).not.toBe('Yes')
+  })
+})
+
 describe('OPT_RE — callback_data shape', () => {
   test('matches opt:<index>', () => {
     expect(OPT_RE.exec('opt:0')?.[1]).toBe('0')
