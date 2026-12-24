@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Fixed — browser 1.120.0 mirror: the owner's answer in the app reaches the agent, and the list shows only what waits (DIVE-11554)
+
+- `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser 1.120.0. Approve or Decline in the 5dive app now tells the asking agent at once, one message per answer.
+- `approvals`, and so the app's "Waiting for you", lists only asks that still wait: not one already approved, and not one older than 30 minutes.
+- An ask that stopped only because the agent had just read a page carries that reason, so the owner can be told why.
+
 ### Fixed — telegram 0.5.173, telegram-codex 0.5.84, telegram-grok 0.5.56, telegram-agy 0.5.56, telegram-opencode 0.5.28, telegram-pi 0.1.25: a plan message gets Yes and Change something, not its checklist (DIVE-11509)
 
 - A new team's first message listed what the owner has to do as 1 to 4 and ended "yes, or what should I skip or change?". The four steps became the tap buttons and there was no Yes. It now gets two buttons, Yes and Change something, in the message's language (en, ru).
