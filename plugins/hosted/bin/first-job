@@ -22,6 +22,8 @@
 # core's tasks table (a plugin never writes core's schema). DIVE-10544 changed it
 # here only: a solo ask re-sends the job when its seat restarts mid-job, and a
 # team lead's job is an open board task from the start (_first_job_team_task).
+# DIVE-11666 changed it here only: an agent with no Telegram bot is told its
+# answer goes to its chat in the 5dive app, and the run posts it there.
 # tests/hosted_first_job_unit.sh pins the carried body by hash. This prelude and the
 # entry trailer stand in for the core helpers the body uses, with core's
 # messages, envelopes and exit codes.
@@ -199,10 +201,46 @@ _first_job_state_merge() { # <token> <expr> [jq args...]
   return 0
 }
 
+# DIVE-11666: does <name> have a Telegram bot of its own? The registry's
+# @username, or the token file `agent create`/pairing writes. Without one nobody
+# ever collects first-reply.json, so the answer goes to the app chat.
+_first_job_has_bot() { # <name>
+  local bot="" f="${FIVEDIVE_CONNECTOR_DIR:-/etc/5dive/connectors}/telegram-$1.env"
+  bot=$(jq -r --arg n "$1" '.agents[$n].botUsername // empty' "$REGISTRY" 2>/dev/null) || bot=""
+  [[ -n "$bot" ]] || grep -qE '^TELEGRAM_BOT_TOKEN=.' "$f" 2>/dev/null
+}
+
+# _first_job_app_chat <token> <name> <reply> — DIVE-11666: the reply as the
+# agent's message in its 5dive app chat. Once per token: the record keeps it for
+# a restarted run, reply_key makes the API store a retried post once. An
+# encrypted chat refuses plain text (409): the agent's own chat plugin seals it,
+# from its notice outbox. rc 1 = it did not get there (the task still has it).
+_first_job_app_chat() {
+  local token="$1" name="$2" reply="$3" body rc=0 via=app
+  [[ -z "$(jq -r '.appChat // empty' "$(_first_job_state "$token")" 2>/dev/null)" ]] || return 0
+  body=$(jq -cn --arg a "$name" --arg b "$reply" --arg k "fj-$token" '{agent:$a, body:$b, metadata:{reply_key:$k}}') || return 1
+  _first_job_post /server/messages/event "$body" || rc=$?
+  if (( rc != 0 )); then
+    [[ "$_FJ_HTTP" == 409 ]] || return 1
+    via=sealed
+    # Written AS the agent, tmp + mv: its plugin polls the folder.
+    # shellcheck disable=SC2016
+    jq -cn --arg t "$reply" '{source:"dashboard", chat_id:"dashboard", text:$t}' \
+      | _first_job_as "$name" /bin/bash -c 'umask 077
+          d="$1/.codex/channels/dispatcher/outbox/dashboard"
+          if [[ ! -d "$d" ]]; then [[ -d "$1/.claude/channels/dashboard" ]] || exit 1; d="$1/.claude/channels/dashboard/notice-outbox"; fi
+          mkdir -p -- "$d" && cat >"$d/.$2.tmp" && mv -f -- "$d/.$2.tmp" "$d/$2"' _ "$(_first_job_home "$name")" "first-job-$token.json" \
+      || return 1
+  fi
+  _first_job_state_merge "$token" '{appChat:$v}' --arg v "$via" || true
+}
+
 # The static prompt (contract text, English; the agent answers in the owner's
 # language when it knows it).
-_first_job_prompt() { # <job>
-  printf 'Your new owner just hired you and picked your first job: «%s». Do it now and keep it small: one page, one short list or one short plan. If you need something you don'"'"'t have (a link, a name), make a sensible assumption, say which, and do the job anyway. Your answer is sent to your owner in Telegram as your first message to them, so write it as that message: start with the result, no preamble.\n' "$1"
+_first_job_prompt() { # <job> [name]
+  local where="in Telegram"
+  [[ -z "${2:-}" ]] || _first_job_has_bot "$2" || where="in your chat with them in the 5dive app"
+  printf 'Your new owner just hired you and picked your first job: «%s». Do it now and keep it small: one page, one short list or one short plan. If you need something you don'"'"'t have (a link, a name), make a sensible assumption, say which, and do the job anyway. Your answer is sent to your owner %s as your first message to them, so write it as that message: start with the result, no preamble. They get only this text: do not point them to a file or a report they cannot open.\n' "$1" "$where"
 }
 
 cmd_agent_first_job() {
@@ -367,9 +405,11 @@ _first_job_lead_team() {
     <<<"$out" 2>/dev/null
 }
 
-# _first_job_team_prompt <job> — the open task's body for a team lead.
+# _first_job_team_prompt <job> [name] — the open task's body for a team lead.
 _first_job_team_prompt() {
-  printf 'Your owner just hired your team and picked its first job: «%s». You lead it: plan it, give the parts to your teammates as tasks (5dive task add … --assignee=<teammate>), check what they hand back, and when the whole job is done close THIS task with a short result. If you need something you don'"'"'t have (a link, a name), make a sensible assumption, say which, and do the job anyway. The result is sent to your owner in Telegram as your team'"'"'s first message, so write it as that message: start with what was made and where to find it, no preamble.\n' "$1"
+  local where="in Telegram"
+  [[ -z "${2:-}" ]] || _first_job_has_bot "$2" || where="in your chat with them in the 5dive app"
+  printf 'Your owner just hired your team and picked its first job: «%s». You lead it: plan it, give the parts to your teammates as tasks (5dive task add … --assignee=<teammate>), check what they hand back, and when the whole job is done close THIS task with a short result. If you need something you don'"'"'t have (a link, a name), make a sensible assumption, say which, and do the job anyway. The result is sent to your owner %s as your team'"'"'s first message, so write it as that message: start with what was made and where to find it, no preamble.\n' "$1" "$where"
 }
 
 # _first_job_team_task <token> <name> <job> — DIVE-10544: when <name> leads a
@@ -393,7 +433,7 @@ _first_job_team_task() {
   title="$job"
   (( ${#title} <= 120 )) || title="${title:0:119}…"
   bf=$(mktemp "$FIRST_JOB_DIR/.body.XXXXXX") || return 1
-  _first_job_team_prompt "$job" >"$bf"
+  _first_job_team_prompt "$job" "$name" >"$bf"
   # high: never held by a filing cap; --task-budget=none: never by the lane's
   # WIP cap; --review=none: the lead's done is the end (no grader on a job).
   out=$("$(_first_job_self)" --json task add --assignee="$name" --project="$team" \
@@ -554,7 +594,7 @@ cmd_agent_first_job_run() {
     if reply=$(_first_job_await_task "$token" "$open"); then ok=1; else err="$reply"; reply=""; fi
   else
     pf=$(mktemp "$FIRST_JOB_DIR/.prompt.XXXXXX") || fail "$E_GENERIC" "could not create a prompt file"
-    _first_job_prompt "$job" >"$pf"
+    _first_job_prompt "$job" "$name" >"$pf"
     if reply=$(_first_job_ask "$name" "$pf" "$token"); then ok=1; else err="$reply"; reply=""; fi
     rm -f "$pf"
   fi
@@ -577,6 +617,10 @@ cmd_agent_first_job_run() {
     # The task is the record; a store that would not take it costs only the
     # Tasks entry, never the job (the reply above is already where it was).
     task=$(_first_job_task "$token" "$name" "$job" "$reply") || task=""
+    # DIVE-11666: no bot, so nobody would ever read first-reply.json: the app
+    # chat. The file stays for an owner who connects Telegram later.
+    _first_job_has_bot "$name" || _first_job_app_chat "$token" "$name" "$reply" \
+      || printf 'first job %s: the answer did not reach the app chat (last HTTP %s)\n' "${token:0:12}" "$_FJ_HTTP" >&2
     bot=$(jq -r --arg n "$name" '.agents[$n].botUsername // empty' "$REGISTRY" 2>/dev/null) || bot=""
     # Omitted rather than sent empty or malformed: with no bot the API's notice
     # opens the Mini App instead.

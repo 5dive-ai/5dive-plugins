@@ -1,7 +1,7 @@
 {
   "name": "hosted",
   "description": "Commands and helpers that only work on a server 5dive built, because they talk to 5dive's own servers as that server: `5dive partner hire` (a partner client's agent hires a colleague from the partner's catalogue), the owner's first job at hire (`5dive agent first-job`), the call minutes a plan includes (`5dive calls`), the ready market reports a Research team may suggest (`5dive reports`), the pre-sale handover to the first hire (`5dive handover`), a premium team to its newest version (`5dive team update`), and the native-push helper agents' hooks call when they fail. 5dive's install adds it on every server 5dive built; a self-hosted server has no use for it.",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "author": {
     "name": "5dive",
     "email": "support@5dive.com"

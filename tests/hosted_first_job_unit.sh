@@ -48,6 +48,10 @@
 #   RS1-RS2 DIVE-10544: a seat restarted mid-ask gets the job again (at most 3
 #           times), so an owner-AI switch no longer loses it.
 #   NC3-NC5 NEGATIVE CONTROLS for RS1, TM2 and TM1.
+#   A1-A7   DIVE-11666: an agent with no Telegram bot is told its answer goes to
+#           its chat in the 5dive app, and the run posts it there once (sealed
+#           by its own plugin in an encrypted chat); one with a bot is unchanged.
+#           NC6 the negative control.
 # Run: bash tests/hosted_first_job_unit.sh   (no root, no network)
 set -uo pipefail
 
@@ -55,7 +59,7 @@ trap 'rc=$?; rm -rf "${TMP:-}"; echo "HARNESS-RC=$rc"' EXIT
 cd "$(dirname "$0")/.." || exit 2
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/first-job-unit.XXXXXX")"
 
-export STATE_DIR="$TMP/state" AGENT_HOME_ROOT="$TMP/home"
+export STATE_DIR="$TMP/state" AGENT_HOME_ROOT="$TMP/home" FIVEDIVE_CONNECTOR_DIR="$TMP/connectors"
 mkdir -p "$STATE_DIR" "$AGENT_HOME_ROOT/agent-ada" "$AGENT_HOME_ROOT/agent-bob" "$TMP/bin"
 BIN=plugins/hosted/bin/first-job
 # shellcheck source=/dev/null
@@ -110,7 +114,7 @@ EOF
 cat >"$TMP/bin/curl" <<'EOF'
 #!/usr/bin/env bash
 n=$(( $(cat "$STUB_DIR/curl.n" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$STUB_DIR/curl.n"
-printf '%s\n' "$@" >"$STUB_DIR/curl.argv"
+printf '%s\n' "$@" >"$STUB_DIR/curl.argv"; printf '%s\n' "$@" | grep '^https://' >>"$STUB_DIR/curl.urls"
 cat >"$STUB_DIR/curl.stdin"
 prev=""; for a in "$@"; do [[ "$prev" == "--data-binary" ]] && { printf '%s' "$a" >"$STUB_DIR/curl.body"; printf '%s\n' "$a" >>"$STUB_DIR/curl.bodies"; }; prev="$a"; done
 code=$(sed -n "${n}p" "$STUB_DIR/http.seq" 2>/dev/null); printf '%s' "${code:-200}"
@@ -308,7 +312,7 @@ start_job ada 'Plan my week'
 REPLY_TXT=$'**Your week**\n- Mon: "focus"'
 STUB_REPLY="$REPLY_TXT" run cmd_agent_first_job_run ada "$TOKEN"
 [[ $RC -eq 0 ]] && ok_t "R1 the run exits 0" || bad_t "R1 rc" "rc=$RC err=$ERR"
-want_prompt="Your new owner just hired you and picked your first job: «Plan my week». Do it now and keep it small: one page, one short list or one short plan. If you need something you don't have (a link, a name), make a sensible assumption, say which, and do the job anyway. Your answer is sent to your owner in Telegram as your first message to them, so write it as that message: start with the result, no preamble."
+want_prompt="Your new owner just hired you and picked your first job: «Plan my week». Do it now and keep it small: one page, one short list or one short plan. If you need something you don't have (a link, a name), make a sensible assumption, say which, and do the job anyway. Your answer is sent to your owner in Telegram as your first message to them, so write it as that message: start with the result, no preamble. They get only this text: do not point them to a file or a report they cannot open."
 [[ "$(cat "$TMP/ask.prompt")" == "$want_prompt" ]] && ok_t "R1b the prompt is the static template with the job" || bad_t "R1b prompt" "$(cat "$TMP/ask.prompt")"
 mapfile -t Q <"$TMP/ask.argv"
 [[ "${Q[0]} ${Q[1]} ${Q[2]} ${Q[3]}" == "--json agent ask ada" && " ${Q[*]} " == *" --timeout=1200 "* && " ${Q[*]} " == *" --message-file="* ]] \
@@ -517,8 +521,8 @@ start_job ada 'Plan my week'; STUB_SEAT=churn STUB_ASK=hang run cmd_agent_first_
 
 # ── W: wiring ────────────────────────────────────────────────────────────────
 PJ=plugins/hosted/.claude-plugin/plugin.json
-[[ "$(jq -c '[.fivedive.verbs[].name] | sort' "$PJ")" == '["calls","first-job","handover","partner","premium-team","reports"]' && "$(jq -r .version "$PJ")" == 0.7.1 ]] \
-  && ok_t "W1 plugin.json 0.7.1 declares exactly the calls (DIVE-10481), first-job, handover (DIVE-9329), partner, premium-team (DIVE-9330) and reports (DIVE-11337) verbs" || bad_t "W1 manifest" "$(jq -c '.version, [.fivedive.verbs[].name]' "$PJ")"
+[[ "$(jq -c '[.fivedive.verbs[].name] | sort' "$PJ")" == '["calls","first-job","handover","partner","premium-team","reports"]' && "$(jq -r .version "$PJ")" == 0.7.2 ]] \
+  && ok_t "W1 plugin.json 0.7.2 declares exactly the calls (DIVE-10481), first-job, handover (DIVE-9329), partner, premium-team (DIVE-9330) and reports (DIVE-11337) verbs" || bad_t "W1 manifest" "$(jq -c '.version, [.fivedive.verbs[].name]' "$PJ")"
 reset; "$BIN" ada --token="$TOKEN" --job-b64="$(b64 'Plan my week')" >"$TMP/out" 2>&1; rc_start=$?
 "$BIN" _run ada >"$TMP/out2" 2>&1; rc_run=$?
 "$BIN" --help >"$TMP/out3" 2>&1; rc_help=$?
@@ -532,9 +536,9 @@ reset; "$BIN" ada --token="$TOKEN" --job-b64="$(b64 'Plan my week')" >"$TMP/out"
   && ok_t "W3 both entry points require root, and the carried body never sudos" || bad_t "W3 root" ""
 strip_task() { awk '/^# _first_job_task <token> <name> <job> <reply>/{skip=1} /^cmd_agent_first_job_run\(\) \{/{skip=0} !skip'; }
 CARRIED=$(sed -n '/^# ==================== carried: core src\/cmd_agent_first_job.sh/,/^# ==================== end of carried body/{//!p}' "$BIN" | strip_task | sha256sum | cut -d' ' -f1)
-{ [[ "$CARRIED" == 4c425fc0a7265f85c9480894252890503e239121dc1057bf855e2199e635b52f ]] \
+{ [[ "$CARRIED" == a6b690a6c7efa04569b173f7232815b1f5ea30478347d7b85fa7fc1864f4910e ]] \
   && ! sed -n '/^# ==================== carried/,/^# ==================== end of carried body/p' "$BIN" | grep -qE 'INSERT INTO|sqlq|tasks_db_init|\bdb "'; } \
-  && ok_t "W4 the carried body is core's src/cmd_agent_first_job.sh @ 2edbe6f9 plus DIVE-10544 (restart re-send, a lead's open task) byte for byte outside _first_job_task, and holds no SQL" \
+  && ok_t "W4 the carried body is core's src/cmd_agent_first_job.sh @ 2edbe6f9 plus DIVE-10544 (restart re-send, a lead's open task) and DIVE-11666 (the app chat) byte for byte outside _first_job_task, and holds no SQL" \
   || bad_t "W4 carried body" "sha=$CARRIED"
 [[ "$(jq -r '.plugins[] | select(.name=="hosted") | .source' .claude-plugin/marketplace.json)" == ./plugins/hosted ]] \
   && ok_t "W5 the marketplace lists hosted at ./plugins/hosted" || bad_t "W5 marketplace entry" ""
@@ -573,6 +577,39 @@ grep -v '^    \[\[ -n "\$ident" \]\] && { printf' "$BIN" >"$TMP/mutant4.sh"
 nc_run NC4 "$TMP/mutant4.sh" tm2_arm "a copy without the record's open-task check is CAUGHT by TM2 (a restarted run files a second task)"
 sed 's/^  if open=\$(_first_job_team_task /  if false \&\& open=$(_first_job_team_task /' "$BIN" >"$TMP/mutant5.sh"
 nc_run NC5 "$TMP/mutant5.sh" tm1_arm "a copy that always asks is CAUGHT by TM1 (a lead's job is no open task)"
+
+# ── A: DIVE-11666, no Telegram bot → the agent's chat in the 5dive app ───────
+EV=/server/messages/event
+ev_n() { grep -c "$EV\$" "$TMP/curl.urls" 2>/dev/null; }
+a1_arm() {
+  start_job bob 'Check my site'; STUB_REPLY="$REPLY_TXT" run cmd_agent_first_job_run bob "$TOKEN"
+  [[ $RC -eq 0 && "$(tr '\n' ' ' <"$TMP/curl.urls")" == "https://api.5dive.com$EV https://api.5dive.com/server/first-jobs/done " ]] \
+    && [[ "$(head -1 "$TMP/curl.bodies")" == "$(jq -cn --arg b "$REPLY_TXT" --arg k "fj-$TOKEN" '{agent:"bob", body:$b, metadata:{reply_key:$k}}')" ]]
+}
+a1_arm && ok_t "A1 no bot: the reply, verbatim, is bob's message in the app chat (keyed by the token), then the done report" \
+       || bad_t "A1 app chat" "rc=$RC err=$ERR urls=$(cat "$TMP/curl.urls") bodies=$(cat "$TMP/curl.bodies")"
+{ grep -qF 'sent to your owner in your chat with them in the 5dive app as your first message' "$TMP/ask.prompt" && ! grep -q Telegram "$TMP/ask.prompt"; } \
+  && ok_t "A2 ... and the prompt says so, with no word of Telegram" || bad_t "A2 prompt" "$(cat "$TMP/ask.prompt")"
+jq -c '.status = "running"' "$(STATE_F)" >"$TMP/r" && mv "$TMP/r" "$(STATE_F)"
+run cmd_agent_first_job_run bob "$TOKEN"
+[[ $RC -eq 0 && "$(ev_n)" == 1 ]] && ok_t "A3 a restarted run does not post it twice" || bad_t "A3 restart" "rc=$RC n=$(ev_n)"
+start_job ada 'Check my site'; run cmd_agent_first_job_run ada "$TOKEN"; a4=$(ev_n)
+start_job bob 'Check my site'; mkdir -p "$TMP/connectors"; echo 'TELEGRAM_BOT_TOKEN=1:x' >"$TMP/connectors/telegram-bob.env"
+run cmd_agent_first_job_run bob "$TOKEN"; a4+=" $(ev_n)"; a4p=$(grep -c 'in Telegram' "$TMP/ask.prompt"); rm -rf "$TMP/connectors"
+[[ "$a4 $a4p" == "0 0 1" ]] && ok_t "A4 with a bot (its name in the registry, or its token file) nothing goes to the app chat and the prompt says Telegram" || bad_t "A4 bot" "$a4 $a4p"
+start_job bob 'Check my site'; printf '409\n200\n' >"$TMP/http.seq"; D="$AGENT_HOME_ROOT/agent-bob/.claude/channels/dashboard"; mkdir -p "$D"
+STUB_REPLY="$REPLY_TXT" run cmd_agent_first_job_run bob "$TOKEN"
+[[ $RC -eq 0 && "$(ls -A "$D/notice-outbox")" == "first-job-$TOKEN.json" && "$(jq -r '[.source,.chat_id,.text]|join("|")' "$D/notice-outbox/first-job-$TOKEN.json")" == "dashboard|dashboard|$REPLY_TXT" && "$(jq -r .appChat "$(STATE_F)")" == sealed ]] \
+  && ok_t "A5 an encrypted chat (409): the reply goes to bob's own plugin to seal, no temp file left" || bad_t "A5 sealed" "rc=$RC err=$ERR $(ls -lA "$D/notice-outbox" 2>&1)"
+start_job bob 'Check my site'; printf '400\n200\n' >"$TMP/http.seq"; run cmd_agent_first_job_run bob "$TOKEN"
+[[ $RC -eq 0 && "$(jq -r '[.status, (.appChat // "none"), .task] | join("|")' "$(STATE_F)")" == "done|none|DIVE-1" && "$ERR" == *"did not reach the app chat (last HTTP 400)"* ]] \
+  && ok_t "A6 the app refusing it costs only the chat message: the task and the done report still go, and the unit's log says so" || bad_t "A6 refused" "rc=$RC err=$ERR $(cat "$(STATE_F)")"
+start_job bob "$TM_JOB"
+STUB_PROJECTS="${PROJ//ada/bob}" STUB_TS_SEQ=done STUB_TS_RESULT="$TM_RES" run cmd_agent_first_job_run bob "$TOKEN"
+{ [[ $RC -eq 0 && "$(head -1 "$TMP/curl.bodies" | jq -r .body)" == "$TM_RES" ]] && grep -qF "in your chat with them in the 5dive app as your team's first message" "$TMP/ta.body"; } \
+  && ok_t "A7 a team lead with no bot: the same, with the team's result" || bad_t "A7 team" "rc=$RC err=$ERR bodies=$(cat "$TMP/curl.bodies") body=$(cat "$TMP/ta.body" 2>&1)"
+sed 's/^    _first_job_has_bot "\$name" || _first_job_app_chat/    : || _first_job_app_chat/' "$BIN" >"$TMP/mutant6.sh"
+nc_run NC6 "$TMP/mutant6.sh" a1_arm "a copy that never posts to the app chat is CAUGHT by A1"
 
 echo "-----"
 echo "TESTS pass=$pass fail=$fail"

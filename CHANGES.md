@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Fixed — hosted 0.7.2: a new hire's first answer reaches an owner who has no Telegram (DIVE-11666)
+
+- An agent with no Telegram bot was told its first answer goes to Telegram, and the answer ended only in Tasks. It is now the agent's first message in its chat in the 5dive app, and the prompt says so. The same for a team lead's first job. An encrypted chat gets it sealed by the agent's own chat plugin.
+- The prompt also says the owner gets only that text, so the agent does not point to a report they cannot open.
+- An agent with a Telegram bot is unchanged.
+
 ### Fixed — phone 0.5.0: a sleeping phone wakes, or says it did not (DIVE-11581)
 
 - `plugins/phone` synced from 5dive-ai/5dive-phone 0.5.0 (`bash tests/phone_mirror.sh sync`). The 5dive Phone app 0.3.0 asks for notifications during set-up, which Samsung needs before an app may turn the screen on. A screen that stays off or a locked phone is now an error with the words for the owner, and Android's own permission questions are named instead of read as an empty screen.
