@@ -13,6 +13,9 @@ anything a person would tap through by hand.
 
 ## How it reaches the phone
 
+There are two ways. **The 5dive Phone app**: the owner turns on Phone control, scans a code and
+switches it on; see [`app/README.md`](app/README.md). **Without an app of ours**, the rest of this section:
+
 adb, Android's own debugging bridge, over the phone's Tailscale address. The screen is read
 with uiautomator and taps and typing go through `input`; both ship inside Android. Nothing of
 ours is installed on the phone; Tailscale is the only app it needs.

@@ -41,6 +41,23 @@ UI="$SELF_DIR/../lib/ui.py"
 STATE_DIR="${STATE_DIR:-/var/lib/5dive}"
 HOME_DIR="${FIVEDIVE_PHONE_HOME:-${HOME:-/tmp}/.5dive/phone}"
 ADB="${FIVEDIVE_PHONE_ADB:-adb}"
+# THE SECOND ROAD: a phone running the 5dive Phone app. lib/appadb.py answers the
+# same adb calls through the app, so everything below, the owner's policy and the
+# log included, is unchanged. The owner turns it on in the 5dive app (Settings >
+# Phone control), which runs `sudo 5dive phone app on`: one service for the whole
+# server (SYS_*), and every seat uses that phone. A seat with a phone of its own
+# (connected today's way, or `phone app serve` by hand: "app:phone") keeps it.
+SYS_NAME=5dive-phone
+SYS_HOME="${FIVEDIVE_PHONE_SYS_HOME:-/var/lib/$SYS_NAME}"
+SYS_SOCK="${FIVEDIVE_PHONE_SYS_SOCK:-/run/$SYS_NAME/app.sock}"
+APP=0 DEV=""
+if [[ -z "${FIVEDIVE_PHONE_ADB:-}" ]]; then
+  if [[ -r "$HOME_DIR/device" ]]; then
+    [[ "$(head -1 "$HOME_DIR/device")" == app:* ]] && { APP=1; ADB="$SELF_DIR/../lib/appadb.py"; }
+  elif [[ -S "$SYS_SOCK" ]]; then
+    APP=2; DEV=app:phone; ADB="$SELF_DIR/../lib/appadb.py"; export FIVEDIVE_PHONE_SOCK="$SYS_SOCK"
+  fi
+fi
 ADB_TIMEOUT="${FIVEDIVE_PHONE_ADB_TIMEOUT:-25}"
 APPROVAL_TTL=1800
 APPROVAL_KINDS="pay publish send delete"
@@ -60,6 +77,8 @@ usage() {
   5dive phone connect <ip>[:<port>] [--pair=<ip>:<port> --code=<6 digits>]
                                         pair (first time) and connect over Tailscale;
                                         with no port, the one the phone uses is found
+  5dive phone app status                Phone control: the 5dive Phone app instead of the
+                                        guide. Your owner turns it on in Settings.
   5dive phone status [--json]           connected? which phone, screen, lock, app
   5dive phone apps [<filter>]           installed apps (package names for open)
   5dive phone snapshot [--interactive] [--json]
@@ -102,7 +121,6 @@ USAGE
 _seat() { id -un; }
 _init_home() { mkdir -p "$HOME_DIR/shots" && chmod 700 "$HOME_DIR" "$HOME_DIR/shots" 2>/dev/null; }
 _device_file() { printf '%s/device\n' "$HOME_DIR"; }
-DEV=""
 _load_device() {
   [[ -n "$DEV" ]] && return 0
   [[ -r "$(_device_file)" ]] && DEV="$(head -1 "$(_device_file)")"
@@ -128,6 +146,15 @@ _ensure_connected() {
   _need_adb; _load_device
   local st; st="$(_state)"
   [[ "$st" == device ]] && return 0
+  if (( APP )); then
+    case "$st" in
+      stopped) die "$E_UNAVAILABLE" "your owner pressed Stop on the phone. Do not work around it. Ask them: \"You stopped me on the phone. Open 5dive Phone and tap Start again when you want me to go on.\"" ;;
+      norelay) die "$E_UNAVAILABLE" "the phone link is not running on this server. Ask your owner to open Settings > Phone control in the app and turn it on again." ;;
+      unpaired) die "$E_UNAVAILABLE" "no phone connected yet. Ask your owner: \"Open Settings > Phone control in the app and scan the code with the phone.\"" ;;
+    esac
+    local i; for i in 1 2 3 4 5 6 7 8; do sleep 1; [[ "$(_state)" == device ]] && { note "the phone is back"; return 0; }; done
+    die "$E_UNAVAILABLE" "the phone does not answer. Ask your owner: \"Is the spare phone on, charging and online?\" It comes back by itself, then run your command again."
+  fi
   _adb_raw connect "$DEV" >/dev/null 2>&1; sleep 1
   st="$(_state)"
   [[ "$st" == device ]] && { note "reconnected to $DEV"; return 0; }
@@ -380,6 +407,8 @@ cmd_connect() {
   [[ -n "$target" ]] || die "$E_USAGE" "usage: 5dive phone connect <ip>[:<port>] [--pair=<ip>:<port> --code=<6 digits>]  (steps: 5dive phone guide)"
   local noport=0; [[ "$target" == *:* ]] || { target="$target:5555"; noport=1; }
   [[ "$target" =~ ^[A-Za-z0-9._-]+:[0-9]{2,5}$ ]] || die "$E_USAGE" "not an address: $target (want <ip>:<port>)"
+  # Today's way, whatever is connected through the app: this seat gets its own phone.
+  if (( APP )); then APP=0; DEV=""; ADB=adb; unset FIVEDIVE_PHONE_SOCK; fi
   _need_adb; _init_home
   if [[ -n "$pair$code" ]]; then
     [[ "$pair" =~ ^[A-Za-z0-9._-]+:[0-9]{2,5}$ && "$code" =~ ^[0-9]{6}$ ]] || die "$E_USAGE" "pairing needs both --pair=<ip>:<port> and --code=<6 digits>"
@@ -408,6 +437,153 @@ cmd_connect() {
   printf 'connected: %s, Android %s, at %s\n' "${model:-phone}" "${rel:-?}" "$DEV"
 }
 
+# ---------- the app road's switch ----------
+# `sudo 5dive phone app on|off|link` and `app status`: what Settings > Phone control
+# runs. ON starts one small service (lib/relay.py) under its own powerless user, on
+# 127.0.0.1, and puts it at https://<the server>/phone-link/ through the server's own
+# HTTPS (`5dive route`). No port is opened. The phone's own switch stays the owner's.
+APP_ROUTE=/phone-link
+APP_USER="_$SYS_NAME"
+APP_UNIT="${FIVEDIVE_PHONE_UNIT:-/etc/systemd/system/$SYS_NAME.service}"
+_app_out() { # <data json> <line for a person>
+  if [[ "$JSON" == 1 ]]; then jq -nc --argjson d "$1" '{ok:true,data:$d}'; else printf '%s\n' "$2"; fi
+}
+_app_die() { # <exit> <class> <message>
+  [[ "$JSON" == 1 ]] && jq -nc --argjson c "$1" --arg k "$2" --arg m "$3" '{ok:false,error:{code:$c,class:$k,message:$m}}'
+  die "$1" "$3"
+}
+_app_root() { [[ "$(id -u)" == 0 || -n "${FIVEDIVE_PHONE_TEST_ROOT:-}" ]] || _app_die "$E_OWNER" owner_only "your owner turns this on or off in the app: Settings > Phone control"; }
+_app_ask() { python3 "$SELF_DIR/../lib/relay.py" ask "$SYS_SOCK" "$1"; }
+# The plugin's stable address (…/enabled/phone@<store>), which an update moves to
+# the new version; the service follows it. A checkout run by hand is its own.
+_app_home_of_plugin() {
+  local me l; me="$(realpath "$SELF_DIR/..")"
+  for l in "$STATE_DIR"/plugins/enabled/phone@*; do
+    [[ -e "$l" && "$(realpath "$l")" == "$me" ]] && { printf '%s\n' "$l"; return; }
+  done
+  printf '%s\n' "$me"
+}
+_app_route_row() { 5dive route ls --json 2>/dev/null | jq -ce --arg n "$APP_ROUTE" '.data.routes[]? | select(.name == $n)'; }
+_app_unit_text() { # <plugin> <port> <url> <group>
+  cat <<UNIT
+[Unit]
+Description=5dive Phone: the line to the owner's Android phone
+After=network.target
+StartLimitIntervalSec=300
+StartLimitBurst=20
+
+[Service]
+ExecStart=/usr/bin/python3 $1/lib/relay.py serve $SYS_HOME --port=$2 --url=$3 --sock=$SYS_SOCK
+User=$APP_USER
+Group=$4
+StateDirectory=$SYS_NAME
+StateDirectoryMode=0700
+RuntimeDirectory=$SYS_NAME
+RuntimeDirectoryMode=0750
+Restart=always
+RestartSec=3
+# It answers the internet, so it can reach its own two folders and nothing else.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallFilter=@system-service
+Environment=PYTHONDONTWRITEBYTECODE=1
+MemoryMax=300M
+TasksMax=200
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+}
+_app_free_port() {
+  local p; for p in $(seq 3131 3149); do
+    ss -Hltn "( sport = :$p )" 2>/dev/null | grep -q . || { printf '%s\n' "$p"; return 0; }
+  done
+  return 1
+}
+_app_on() {
+  _app_root
+  have systemctl || _app_die "$E_UNAVAILABLE" no_systemd "this server has no systemd, which keeps the phone link running"
+  local group row port url plugin i
+  group="$(stat -c %G "$STATE_DIR" 2>/dev/null)"; [[ -n "$group" && "$group" != root && "$group" != UNKNOWN ]] || group=claude
+  getent group "$group" >/dev/null || _app_die "$E_UNAVAILABLE" no_group "this server has no group its agents share"
+  id "$APP_USER" >/dev/null 2>&1 || useradd --system --no-create-home --home-dir "$SYS_HOME" --shell /usr/sbin/nologin "$APP_USER" \
+    || _app_die 1 user "could not add the user the phone link runs as"
+  # The route first: it alone knows this server's address (its own domain included).
+  row="$(_app_route_row)"; port="$(jq -r '.port // empty' <<<"${row:-null}")"
+  if [[ -z "$port" ]]; then
+    port="$(_app_free_port)" || _app_die 1 no_port "no free port for the phone link"
+    local out
+    out="$(5dive route add "$APP_ROUTE" --port="$port" --public --title="Phone control" --json 2>&1)" \
+      || _app_die "$E_UNAVAILABLE" no_address "this server has no web address the phone can reach: $(jq -r '.error.message? // empty' <<<"$out" 2>/dev/null)"
+    row="$(_app_route_row)"
+  fi
+  url="$(jq -r '.url // empty' <<<"${row:-null}")"; url="${url%/}"
+  [[ "$url" =~ ^https://[a-z0-9._-]+(/[a-z0-9-]+)*$ ]] || _app_die "$E_UNAVAILABLE" no_address "this server has no web address the phone can reach"
+  plugin="$(_app_home_of_plugin)"
+  _app_unit_text "$plugin" "$port" "$url" "$group" > "$APP_UNIT.new" && chmod 644 "$APP_UNIT.new" && mv -f "$APP_UNIT.new" "$APP_UNIT" \
+    || _app_die 1 unit "could not write the phone link's service"
+  systemctl daemon-reload && systemctl enable "$SYS_NAME" >/dev/null 2>&1 && systemctl restart "$SYS_NAME" \
+    || _app_die 1 start "the phone link did not start (journalctl -u $SYS_NAME)"
+  for (( i = 0; i < 20; i++ )); do _app_ask state >/dev/null 2>&1 && { _app_status; return; }; sleep 0.5; done
+  _app_die 1 start "the phone link did not start (journalctl -u $SYS_NAME)"
+}
+_app_off() {
+  _app_root
+  _app_ask forget >/dev/null 2>&1      # the key dies first, whatever happens next
+  if [[ -n "$(_app_route_row)" ]]; then
+    5dive route rm "$APP_ROUTE" >/dev/null 2>&1 || _app_die 1 route "could not take the phone link's address down: try again"
+  fi
+  if [[ -e "$APP_UNIT" ]]; then
+    systemctl disable --now "$SYS_NAME" >/dev/null 2>&1 || _app_die 1 stop "the phone link is still running: try again"
+    rm -f -- "$APP_UNIT"; systemctl daemon-reload
+  fi
+  rm -f -- "$SYS_HOME/app.json" "$SYS_HOME/app-codes.json" "$SYS_HOME/app-relay.json"
+  _app_out '{"on":false}' "Phone control is off, and the phone's key no longer works."
+}
+_app_status() {
+  local st d
+  if [[ ! -e "$APP_UNIT" ]]; then _app_out '{"on":false}' "Phone control is off (the owner turns it on: Settings > Phone control)"; return; fi
+  st="$(_app_ask state 2>/dev/null)"
+  if [[ "$(jq -r '.ok // false' <<<"${st:-null}" 2>/dev/null)" != true ]]; then
+    _app_out '{"on":true,"running":false}' "Phone control is on, but the phone link is not running (journalctl -u $SYS_NAME)"; return
+  fi
+  d="$(jq -c '{on:true, running:true, paired, connected, stopped, model, android, update:(.paired and .app < .latest)}' <<<"$st")"
+  _app_out "$d" "$(jq -r 'if .paired | not then "on, no phone connected yet"
+    else "\(.model), Android \(.android): " + (if .stopped then "stopped by the owner" elif .connected then "connected" else "not answering" end)
+      + (if .update then " · its app has an update" else "" end) end' <<<"$d")"
+}
+cmd_app() {
+  local sub="${1:-}" l; shift || true
+  have python3 || _app_die "$E_UNAVAILABLE" no_python "python3 is missing on this server"
+  case "$sub" in
+    on) _app_on ;;
+    off) _app_off ;;
+    status) _app_status ;;
+    link)
+      if [[ ! -e "$APP_UNIT" && -e "$HOME_DIR/app-relay.json" ]]; then   # `serve` by hand, on this seat
+        l="$(python3 "$SELF_DIR/../lib/relay.py" link "$HOME_DIR")" || exit "$E_UNAVAILABLE"
+      else
+        _app_root
+        l="$(_app_ask link | jq -r '.link // empty')"
+        [[ -n "$l" ]] || _app_die "$E_UNAVAILABLE" off "Phone control is off: sudo 5dive phone app on"
+      fi
+      _app_out "$(jq -nc --arg l "$l" '{link:$l,minutes:30}')" "$l"
+      if [[ -t 1 && "$JSON" != 1 ]] && have qrencode; then qrencode -t ANSIUTF8 "$l"; fi ;;
+    serve) _init_home; exec python3 "$SELF_DIR/../lib/relay.py" serve "$HOME_DIR" "$@" ;;
+    *) die "$E_USAGE" "usage: 5dive phone app status | sudo 5dive phone app on|off|link" ;;
+  esac
+}
+
 cmd_status() {
   _need_adb
   if ! { [[ -n "$DEV" ]] || [[ -r "$(_device_file)" ]]; }; then
@@ -416,6 +592,10 @@ cmd_status() {
   fi
   _load_device
   local st; st="$(_state)"
+  if [[ "$st" == unpaired ]]; then
+    [[ "$JSON" == 1 ]] && { echo '{"ok":true,"connected":false}'; return 0; }
+    printf 'no phone connected yet: your owner scans the code in Settings > Phone control\n'; return 0
+  fi
   if [[ "$st" != device ]]; then
     [[ "$JSON" == 1 ]] && { jq -nc --arg d "$DEV" --arg s "$st" '{ok:true,connected:false,device:$d,state:$s}'; return 0; }
     printf 'phone %s: not answering (%s). 5dive phone snapshot tries to reconnect and says what to ask the owner.\n' "$DEV" "$st"; return 0
@@ -466,6 +646,12 @@ cmd_log() {
 }
 
 cmd_disconnect() {
+  (( APP == 2 )) && die "$E_OWNER" "your owner connected this phone for the whole team. They turn it off in the app: Settings > Phone control."
+  # A phone paired through the app holds a key: it must stop working, not just be forgotten here.
+  if [[ -e "$HOME_DIR/app.json" ]]; then
+    python3 "$SELF_DIR/../lib/relay.py" forget "$HOME_DIR" || die 1 "the phone's key still works: try again"
+    (( APP )) && { rm -f -- "$(_device_file)"; echo "forgot the phone: its key no longer works"; return 0; }
+  fi
   _need_adb
   [[ -r "$(_device_file)" ]] && { _load_device; _adb_raw disconnect "$DEV" >/dev/null 2>&1; rm -f -- "$(_device_file)"; printf 'forgot %s\n' "$DEV"; return 0; }
   echo "no phone connected on this seat"
@@ -488,6 +674,7 @@ _keycode() {
 _plain_text() { local LC_ALL=C; [[ "$1" =~ ^[\ -~]*$ && "$1" != *%s* ]]; }  # a literal %s would type a space
 _type_text() {
   local t="$1" chunk q
+  if (( APP )); then _adb shell 5dive-type "$(printf '%s' "$t" | base64 -w0)" >/dev/null 2>&1; return; fi
   _plain_text "$t" || { _paste_text "$t"; return; }
   while [[ -n "$t" ]]; do
     chunk="${t:0:80}"; t="${t:80}"
@@ -973,6 +1160,7 @@ case "$verb" in
   setup) cmd_setup "$@" ;;
   connect) cmd_connect "$@" ;;
   status) cmd_status "$@" ;;
+  app) cmd_app "$@" ;;
   apps) cmd_apps "$@" ;;
   snapshot) cmd_snapshot "$@" ;;
   act) cmd_act "$@" ;;

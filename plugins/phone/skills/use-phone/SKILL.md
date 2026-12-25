@@ -5,12 +5,17 @@ description: Use apps on the Android phone your owner set aside for you — read
 
 # use-phone — snapshot, act by ref, check; the owner's rules for send, post, pay, delete
 
-`5dive phone` drives a real Android phone over the owner's Tailscale network with adb. The phone
+`5dive phone` drives a real Android phone, through the 5dive Phone app on it or over Tailscale with adb. The phone
 is the owner's spare: their accounts are signed in on it. Act like it is their hand.
 
 ## "Connect my phone" (once)
 
-Run `5dive phone guide` and walk the owner through it **one step per message**, in plain words:
+First `5dive phone status`: a phone the owner connected in the app is there for you already, with
+nothing to set up. If it says none and `5dive phone app status` says Phone control is on, the owner
+scans the code in **Settings > Phone control**. If the owner pressed Stop on the phone, only they can
+start it again: ask, and do not look for a way around it.
+
+Without the app, run `5dive phone guide` and walk the owner through it **one step per message**, in plain words:
 Developer options, Tailscale on the phone, Wireless debugging, the pairing code. Then:
 
 ```

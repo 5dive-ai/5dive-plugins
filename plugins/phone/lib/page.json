@@ -1,0 +1,93 @@
+{
+ "en": {
+  "title": "Let your AI employee use this phone?",
+  "download": "Download the app",
+  "hint": "Android asks a few times. Say yes each time: to download, to allow installs from your browser, to install, and to scan the app.",
+  "connect": "Connect",
+  "expired": "This code has expired. Get a new one in Settings, Phone control."
+ },
+ "es": {
+  "title": "¿Dejar que tu empleado de IA use este teléfono?",
+  "download": "Descargar la app",
+  "hint": "Android pregunta varias veces. Di que sí cada vez: a descargar, a permitir instalaciones desde tu navegador, a instalar y a analizar la app.",
+  "connect": "Conectar",
+  "expired": "Este código ha caducado. Consigue otro en Ajustes, Control del teléfono."
+ },
+ "zh": {
+  "title": "让你的 AI 员工使用这部手机？",
+  "download": "下载应用",
+  "hint": "Android 会询问几次。每次都同意：下载、允许从浏览器安装、安装、扫描应用。",
+  "connect": "连接",
+  "expired": "此二维码已过期。请在“设置”的“手机控制”中获取新的。"
+ },
+ "tr": {
+  "title": "Yapay zekâ çalışanınız bu telefonu kullansın mı?",
+  "download": "Uygulamayı indir",
+  "hint": "Android birkaç kez sorar. Her seferinde onaylayın: indirmeyi, tarayıcınızdan yüklemeye izin vermeyi, yüklemeyi ve uygulamayı taramayı.",
+  "connect": "Bağlan",
+  "expired": "Bu kodun süresi doldu. Ayarlar, Telefon kontrolü'nden yenisini alın."
+ },
+ "ru": {
+  "title": "Разрешить ИИ-сотруднику пользоваться этим телефоном?",
+  "download": "Скачать приложение",
+  "hint": "Android спросит несколько раз. Каждый раз соглашайтесь: скачать, разрешить установку из браузера, установить и проверить приложение.",
+  "connect": "Подключить",
+  "expired": "Срок действия кода истёк. Получите новый: «Настройки», «Управление телефоном»."
+ },
+ "uk": {
+  "title": "Дозволити ШІ-працівнику користуватися цим телефоном?",
+  "download": "Завантажити застосунок",
+  "hint": "Android запитає кілька разів. Щоразу погоджуйтеся: завантажити, дозволити встановлення з браузера, установити й перевірити застосунок.",
+  "connect": "Підключити",
+  "expired": "Термін дії коду минув. Отримайте новий: «Налаштування», «Керування телефоном»."
+ },
+ "be": {
+  "title": "Дазволіць ШІ-супрацоўніку карыстацца гэтым тэлефонам?",
+  "download": "Спампаваць праграму",
+  "hint": "Android спытае некалькі разоў. Кожны раз згаджайцеся: спампаваць, дазволіць усталёўку з браўзера, усталяваць і праверыць праграму.",
+  "connect": "Падключыць",
+  "expired": "Тэрмін дзеяння кода скончыўся. Атрымайце новы: «Налады», «Кіраванне тэлефонам»."
+ },
+ "ar": {
+  "title": "هل تسمح لموظف الذكاء الاصطناعي باستخدام هذا الهاتف؟",
+  "download": "تنزيل التطبيق",
+  "hint": "يسألك Android عدة مرات. وافق في كل مرة: على التنزيل، والسماح بالتثبيت من متصفحك، والتثبيت، وفحص التطبيق.",
+  "connect": "اتصال",
+  "expired": "انتهت صلاحية هذا الرمز. احصل على رمز جديد من الإعدادات، «التحكم بالهاتف»."
+ },
+ "pt": {
+  "title": "Deixar seu funcionário de IA usar este celular?",
+  "download": "Baixar o app",
+  "hint": "O Android pergunta algumas vezes. Diga sim em todas: baixar, permitir instalações pelo seu navegador, instalar e verificar o app.",
+  "connect": "Conectar",
+  "expired": "Este código expirou. Pegue um novo em Configurações, Controle do celular."
+ },
+ "de": {
+  "title": "Darf Ihr KI-Mitarbeiter dieses Telefon benutzen?",
+  "download": "App herunterladen",
+  "hint": "Android fragt ein paar Mal. Stimmen Sie jedes Mal zu: herunterladen, Installationen aus Ihrem Browser zulassen, installieren und die App scannen.",
+  "connect": "Verbinden",
+  "expired": "Dieser Code ist abgelaufen. Einen neuen gibt es unter Einstellungen, Telefonsteuerung."
+ },
+ "fr": {
+  "title": "Laisser votre employé IA utiliser ce téléphone ?",
+  "download": "Télécharger l’app",
+  "hint": "Android pose plusieurs questions. Dites oui à chaque fois : télécharger, autoriser les installations depuis votre navigateur, installer et analyser l’app.",
+  "connect": "Connecter",
+  "expired": "Ce code a expiré. Obtenez-en un nouveau dans Réglages, Contrôle du téléphone."
+ },
+ "ja": {
+  "title": "AI社員にこのスマホを使わせますか？",
+  "download": "アプリをダウンロード",
+  "hint": "Android から何度か確認が出ます。ダウンロード、ブラウザからのインストールの許可、インストール、アプリのスキャンを、そのつど許可してください。",
+  "connect": "接続",
+  "expired": "このコードは期限切れです。「設定」の「スマホ操作」で新しいコードを出してください。"
+ },
+ "ko": {
+  "title": "AI 직원이 이 휴대폰을 쓰게 할까요?",
+  "download": "앱 다운로드",
+  "hint": "Android가 몇 번 물어봐요. 매번 허용하세요: 다운로드, 브라우저에서 설치 허용, 설치, 앱 검사.",
+  "connect": "연결",
+  "expired": "만료된 코드예요. 설정, 휴대폰 제어에서 새 코드를 받으세요."
+ }
+}
