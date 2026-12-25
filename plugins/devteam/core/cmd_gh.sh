@@ -36,9 +36,9 @@
 #
 # CREDENTIAL POSTURE — same invariant as delegated push (DIVE-1460): the agent
 # process NEVER holds the token. `/etc/5dive/connectors/` is root-only, the
-# token is read inside the root-only `_gh_do` helper, passed to gh as an
-# environment prefix (never argv, so it cannot leak via ps or the audit log),
-# and discarded with the process. `_gh_do` re-derives the routing class itself
+# token is read inside the root-only `_gh_do` helper and held by a relay for the
+# length of one call. gh itself runs as the caller with a placeholder (see "gh
+# runs as the calling account" below). `_gh_do` re-derives the routing class itself
 # and refuses admin-class calls, so a caller cannot talk the bot into an
 # operation this file says it must not perform.
 #
@@ -60,8 +60,8 @@ readonly _GH_BOT_KEY="GH_BOT_TOKEN"
 # not be the PR author (GitHub 422s a self-approval and 5dive-bot authors every
 # installer PR). So the attester is a third login, `5dive-reviewer`, holding write
 # and nothing else, and this rail is the ONLY thing on the box that can speak as
-# it. Same posture as the bot: root-side, never held by an agent, passed to gh in
-# the environment and discarded with the process.
+# it. Same posture as the bot: root-side, never held by an agent; the relay lets
+# this one add a review and nothing else.
 readonly _GH_REVIEWER_ENV="/etc/5dive/connectors/github-reviewer.env"
 readonly _GH_REVIEWER_KEY="GH_REVIEWER_TOKEN"
 
@@ -385,6 +385,17 @@ _gh_child_exit() {
 
 # cmd_gh — the user-facing verb.
 cmd_gh() {
+  # Started as root for another account: hand the whole verb to that account, which
+  # reaches the root half the usual way. Root runs neither gh nor git on its behalf.
+  if [[ $EUID -eq 0 && "${SUDO_UID:-0}" =~ ^[0-9]+$ && "${SUDO_UID:-0}" != 0 ]]; then
+    local _as; _as=$(getent passwd "$SUDO_UID" | cut -d: -f1 | grep .) || fail "$E_GENERIC" "could not tell which account is calling."
+    local -a _js=(); [[ "${JSON_MODE:-0}" == 1 ]] && _js=(--json)
+    local _hrc=0
+    _push_as_caller "$_as" "$PWD" bash -c 'cd "$1" && shift && exec "$@"' gh "$PWD" \
+      "${_GH_SELF:-/usr/local/bin/5dive}" "${_js[@]}" gh "$@" || _hrc=$?
+    (( _hrc != 0 )) && mark_reported
+    return "$_hrc"
+  fi
   local as="auto" explain=0
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -528,11 +539,316 @@ cmd_gh_whoami() {
   fi
 }
 
+# ── gh runs as the calling account; the credential never reaches it ──────────
+#
+# gh can send all its requests to a local socket (its own `http_unix_socket`
+# setting). So:
+#   1. gh, and any git it starts, run as the CALLER, with a placeholder token.
+#      Files it reads or writes are the caller's, with the caller's rights;
+#   2. a small relay holds the real token. It runs as the locked account
+#      5dive-gh, accepts connections from the caller's uid only, puts the token
+#      on requests to GitHub and forwards them. It lives for this one call.
+# Root reads the token, starts both and does nothing else.
+
+readonly _GH_RAIL_USER="5dive-gh"
+
+# _gh_rail_account — the locked account, made on first use. Below root (a harness)
+# there is nothing to drop to.
+_gh_rail_account() {
+  [[ $EUID -eq 0 ]] || return 0
+  getent passwd "$_GH_RAIL_USER" >/dev/null \
+    || useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$_GH_RAIL_USER" >/dev/null 2>&1 \
+    || getent passwd "$_GH_RAIL_USER" >/dev/null || return 1
+  [[ "$(command id -u "$_GH_RAIL_USER" 2>/dev/null || printf 0)" != 0 ]]
+}
+
+# _gh_rail_py — the relay. argv: caller uid, own uid, own gid, socket path,
+# identity. stdin: the token on one line, then held open; the relay ends when it
+# closes, so it cannot outlive the call. stdout: the port git uses.
+_gh_rail_py() {
+  cat <<'PY'
+import base64, http.client, http.server, json, os, re, socket, socketserver, struct, sys, threading, urllib.parse
+
+CALLER, UID, GID = (int(x) for x in sys.argv[1:4])
+SOCK, IDENTITY = sys.argv[4:6]
+TOKEN = sys.stdin.buffer.readline().strip().decode()
+
+API = {"api.github.com", "uploads.github.com"}
+GIT = {"github.com", "gist.github.com"}
+# Where GitHub redirects downloads and logs. They get no credential.
+OPEN = (".github.com", ".githubusercontent.com", ".blob.core.windows.net")
+HOP = {"host", "authorization", "connection", "keep-alive", "proxy-authorization", "proxy-connection",
+       "te", "trailer", "transfer-encoding", "upgrade", "content-length", "expect"}
+
+# The same administration paths _gh_route_class refuses, judged on the request.
+ADMIN = re.compile(r"^/(orgs|teams)/|^/user/.*keys|^/(repos/[^/]+/[^/]+|repositories/[^/]+)/"
+                   r"(collaborators|hooks|keys|rulesets|teams|actions/permissions|branches/.+/protection)(/|$)", re.I)
+REVIEW = re.compile(r"\s*mutation\s+\w+\s*\(\s*\$input\s*:\s*AddPullRequestReviewInput!\s*\)\s*"
+                    r"\{\s*addPullRequestReview\s*\(\s*input\s*:\s*\$input\s*\)\s*\{\s*clientMutationId\s*\}\s*\}\s*")
+
+
+def upstream(host):
+    return http.client.HTTPSConnection(host, timeout=300)
+
+
+class Refused(Exception):
+    pass
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def address_string(self):
+        return "caller"
+
+    def log_message(self, *a):
+        pass
+
+    def body(self):
+        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+            while True:
+                left = int(self.rfile.readline(64).split(b";")[0], 16)
+                if not left:
+                    while self.rfile.readline(8192).strip():
+                        pass
+                    return
+                yield from self.take(left)
+                self.rfile.readline(8)
+        else:
+            yield from self.take(int(self.headers.get("Content-Length") or 0))
+
+    def take(self, left):
+        while left:
+            part = self.rfile.read1(min(left, 65536))
+            if not part:
+                raise ConnectionError("the request ended early")
+            left -= len(part)
+            yield part
+
+    def refuse(self, code, why):
+        out = json.dumps({"message": "5dive gh: " + why}).encode()
+        self.close_connection = True
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(out)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(out)
+
+    def relay(self):
+        try:
+            host, path, auth, data = self.server.route(self)
+        except Refused as e:
+            return self.refuse(403, str(e))
+        headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP}
+        if auth:
+            headers["Authorization"] = auth
+        chunked = False
+        if data is not None:
+            headers["Content-Length"] = str(len(data))
+        elif self.headers.get("Transfer-Encoding"):
+            data, chunked = self.body(), True
+            headers["Transfer-Encoding"] = "chunked"
+        elif self.headers.get("Content-Length"):
+            data = self.body()
+            headers["Content-Length"] = str(int(self.headers["Content-Length"]))
+        try:
+            up = upstream(host)
+            up.request(self.command, path, body=data, headers=headers, encode_chunked=chunked)
+            res = up.getresponse()
+        except (OSError, http.client.HTTPException, ValueError) as e:
+            return self.refuse(502, "could not reach %s (%s)" % (host, type(e).__name__))
+        self.close_connection = True
+        self.send_response_only(res.status, res.reason)
+        size = res.getheader("Content-Length")
+        for k, v in res.getheaders():
+            if k.lower() == "location" and self.server.git:
+                v = re.sub(r"^https://(github\.com|gist\.github\.com)/", r"/\1/", v)
+            if k.lower() not in HOP:
+                self.send_header(k, v)
+        empty = self.command == "HEAD" or res.status in (204, 304)
+        if size is not None:
+            self.send_header("Content-Length", size)
+        elif not empty:
+            self.send_header("Transfer-Encoding", "chunked")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        while not empty:
+            part = res.read1(65536)
+            if not part:
+                break
+            self.wfile.write(part if size is not None else b"%x\r\n%s\r\n" % (len(part), part))
+            self.wfile.flush()
+        if size is None and not empty:
+            self.wfile.write(b"0\r\n\r\n")
+        up.close()
+
+    do_GET = do_HEAD = do_POST = do_PUT = do_PATCH = do_DELETE = relay
+
+
+def graphql(h):
+    """The reviewer signs and does nothing else: a query, or the one mutation that
+    adds a review. What was judged is what is sent, not the caller's own bytes."""
+    try:
+        d = json.loads(b"".join(h.body()))
+        out = {"query": d["query"], "variables": d.get("variables") or {}}
+        if not isinstance(out["query"], str):
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        raise Refused("that request is not one the reviewer can sign")
+    if "mutation" in out["query"] and not REVIEW.fullmatch(out["query"]):
+        raise Refused("the reviewer's credential signs a review and does nothing else")
+    return json.dumps(out).encode()
+
+
+class Server(socketserver.ThreadingMixIn):
+    daemon_threads = True
+    allow_reuse_address = False
+
+    def handle_error(self, *a):
+        pass
+
+
+class ApiServer(Server, socketserver.UnixStreamServer):
+    git = False
+
+    def verify_request(self, request, addr):
+        cred = request.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+        return struct.unpack("3i", cred)[1] == CALLER
+
+    def route(self, h):
+        host = (h.headers.get("Host") or "").lower()
+        if not h.path.startswith("/"):
+            raise Refused("that request names no path")
+        if host in API:
+            path = re.sub(r"/+", "/", urllib.parse.unquote(h.path.split("?")[0]))
+            data = None
+            if "/../" in path + "/" or "/./" in path + "/":
+                raise Refused("that path is not a plain one")
+            if IDENTITY == "reviewer":
+                if h.command == "POST" and path == "/graphql":
+                    data = graphql(h)
+                elif not (h.command == "GET" and path == "/user"):
+                    raise Refused("the reviewer's credential signs a review and does nothing else")
+            elif h.command not in ("GET", "HEAD") and ADMIN.search(path):
+                raise Refused("5dive-bot does no administration; use --as=caller")
+            return host, h.path, "token " + TOKEN, data
+        if host in GIT or host.endswith(OPEN):
+            return host, h.path, None, None
+        raise Refused("requests to %s are not relayed" % (host or "an unnamed host"))
+
+
+class GitServer(Server, socketserver.TCPServer):
+    git = True
+
+    def verify_request(self, request, addr):
+        peer = "0100007F:%04X" % addr[1], "0100007F:%04X" % self.server_address[1]
+        with open("/proc/net/tcp") as f:
+            return any((l[1], l[2]) == peer and int(l[7]) == CALLER for l in (x.split() for x in f))
+
+    def route(self, h):
+        host, _, rest = h.path[1:].partition("/")
+        path, _, query = rest.partition("?")
+        fetch = (h.command == "GET" and path.endswith("/info/refs") and query == "service=git-upload-pack") \
+            or (h.command == "POST" and path.endswith("/git-upload-pack") and not query)
+        if IDENTITY != "bot" or host not in GIT or not fetch:
+            raise Refused("this rail only clones and fetches; to push, use 5dive push")
+        return host, "/" + rest, "Basic " + base64.b64encode(b"x-access-token:" + TOKEN.encode()).decode(), None
+
+
+api = ApiServer(SOCK, Handler)
+os.chmod(SOCK, 0o600)
+git = GitServer(("127.0.0.1", 0), Handler)
+if os.geteuid() == 0:
+    os.chown(SOCK, CALLER, -1)
+    os.setgroups([])
+    os.setresgid(GID, GID, GID)
+    os.setresuid(UID, UID, UID)
+for s in (api, git):
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+print(git.server_address[1], flush=True)
+sys.stdin.buffer.read()
+os._exit(0)
+PY
+}
+
+# _gh_rail_run <identity> <gh args...> — run gh as the caller, behind the relay.
+# Reads the token from its caller's `tok`. Returns gh's status.
+#
+# Called by root itself (no account behind the sudo) gh runs as the locked account
+# in /: root never runs it, and does not lend the rail to whoever owns the folder.
+_gh_rail_run() {
+  local identity="$1"; shift
+  local caller="" cuid ruid=0 rgid=0 work=/ base="${TMPDIR:-/tmp}" dir port="" to="" from="" pid="" rail="" rc=0
+  command -v python3 >/dev/null 2>&1 || fail "$E_GENERIC" "5dive gh needs python3 to run gh as another account, and it is not installed."
+  if [[ $EUID -eq 0 ]]; then
+    base=/run
+    _gh_rail_account || fail "$E_GENERIC" "could not make the locked account '${_GH_RAIL_USER}' that holds the GitHub credential during a call."
+    ruid=$(command id -u "$_GH_RAIL_USER"); rgid=$(command id -g "$_GH_RAIL_USER")
+    caller="$_GH_RAIL_USER"
+    if [[ "${SUDO_UID:-0}" =~ ^[0-9]+$ && "${SUDO_UID:-0}" != 0 ]]; then
+      caller=$(getent passwd "$SUDO_UID" | cut -d: -f1 | grep .) \
+        || fail "$E_GENERIC" "could not tell which account is calling."
+      work="$PWD"
+    fi
+  else
+    caller=$(command id -un); work="$PWD"
+  fi
+  cuid=$(command id -u "$caller") || fail "$E_GENERIC" "could not tell which account is calling."
+
+  dir=$(umask 077; mktemp -d "${base}/.5dive-gh.XXXXXX") || fail "$E_GENERIC" "could not make a folder for this call in ${base}."
+  trap 'if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null; else rm -rf -- "$dir"; exit 143; fi' HUP INT TERM
+  mkdir "$dir/cfg"
+  printf 'version: "1"\ngit_protocol: https\nprompt: disabled\nhttp_unix_socket: %s\n' "$dir/api" > "$dir/cfg/config.yml"
+  ( umask 077; _gh_rail_py > "$dir/relay.py" )
+  chmod 0711 "$dir"; chmod 0755 "$dir/cfg"; chmod 0644 "$dir/cfg/config.yml"
+
+  coproc _GH_RAIL { exec python3 -I "$dir/relay.py" "$cuid" "$ruid" "$rgid" "$dir/api" "$identity"; }
+  rail="${_GH_RAIL_PID:-}"
+  if [[ -n "${_GH_RAIL[1]:-}" ]]; then
+    exec {to}>&"${_GH_RAIL[1]}" {from}<&"${_GH_RAIL[0]}"
+    eval "exec ${_GH_RAIL[1]}>&- ${_GH_RAIL[0]}<&-"
+    printf '%s\n' "$tok" >&"$to"     # the relay's stdin, not a terminal and not argv
+    IFS= read -r -t 20 port <&"$from" || port=""
+  fi
+  if [[ ! "$port" =~ ^[0-9]+$ ]]; then
+    [[ -n "$to" ]] && exec {to}>&- {from}<&-
+    [[ -n "$rail" ]] && kill "$rail" 2>/dev/null
+    rm -rf -- "$dir"; trap - HUP INT TERM
+    fail "$E_GENERIC" "the local relay that holds the GitHub credential did not start, so gh did not run."
+  fi
+
+  # git reaches GitHub through the relay. The push address stays GitHub's own (the
+  # two pushInsteadOf lines): gh reads it to tell which repo a checkout belongs to,
+  # and the relay takes no push.
+  local git_at="http://127.0.0.1:${port}" hub=https://github.com/
+  _push_as_caller "$caller" "$work" bash -c 'cd "$1" 2>/dev/null || cd /; shift; exec "$@"' gh "$work" \
+    env GH_TOKEN=held-by-5dive GH_CONFIG_DIR="$dir/cfg" GH_TELEMETRY=0 GH_NO_UPDATE_NOTIFIER=1 \
+        GIT_CONFIG_COUNT=6 \
+        GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$work" \
+        GIT_CONFIG_KEY_1="url.${git_at}/github.com/.insteadOf" GIT_CONFIG_VALUE_1="$hub" \
+        GIT_CONFIG_KEY_2="url.${git_at}/github.com/.insteadOf" GIT_CONFIG_VALUE_2=git@github.com: \
+        GIT_CONFIG_KEY_3="url.${git_at}/gist.github.com/.insteadOf" GIT_CONFIG_VALUE_3=https://gist.github.com/ \
+        GIT_CONFIG_KEY_4="url.${hub}.pushInsteadOf" GIT_CONFIG_VALUE_4="$hub" \
+        GIT_CONFIG_KEY_5="url.${hub}.pushInsteadOf" GIT_CONFIG_VALUE_5=git@github.com: \
+    gh "$@" </dev/null &
+  pid=$!
+  wait "$pid" || rc=$?
+  # A signal ends `wait` early; gh was told to stop, so wait for it to do so.
+  while kill -0 "$pid" 2>/dev/null; do rc=0; wait "$pid" || rc=$?; done
+  exec {to}>&- {from}<&-
+  wait "$rail" 2>/dev/null || true
+  trap - HUP INT TERM
+  rm -rf -- "$dir"
+  return "$rc"
+}
+
 # cmd_gh_do — ROOT-ONLY. Reads the gh argv NUL-separated on STDIN, re-derives the
 # routing class AUTHORITATIVELY (never trusts the caller), reads the machine
-# account's PAT from the root-only connector, and execs gh with the token as an
-# environment prefix. Prints only gh's own output — never the token. Not
-# advertised; the parent `gh` verb is what gets audited.
+# account's PAT from the root-only connector, and has gh run as the caller behind
+# the relay above. Prints only gh's own output, never the token. Not advertised;
+# the parent `gh` verb is what gets audited.
 cmd_gh_do() {
   [[ "$(id -u)" == "0" ]] || fail "$E_GENERIC" "_gh_do is root-only."
   local -a args=()
@@ -606,16 +922,13 @@ cmd_gh_do() {
   fi
   [[ -n "$tok" ]] || fail "$E_GENERIC" "$env_file exists but carries no ${key}."
 
-  # GITHUB_TOKEN is cleared so a stale one in root's environment cannot win over
-  # the token we just resolved — gh prefers GH_TOKEN, but a reader six months out
-  # should not have to know that to believe this line.
   # Capture the wrapped child's status HERE, before this helper's own EXIT trap
   # can misclassify it as an unexplained 5dive death. The user-facing parent
   # preserves the status and explains pending vs failure; this marker only says
   # the root helper did run gh and therefore must not emit the silent-exit bug
   # report on top of gh's own output.
   local rc=0
-  GH_TOKEN="$tok" GITHUB_TOKEN="" GH_CONFIG_DIR="$(gh_config_dir)" gh "${args[@]}" || rc=$?
+  _gh_rail_run "$identity" "${args[@]}" || rc=$?
   (( rc != 0 )) && mark_reported
   return "$rc"
 }

@@ -227,7 +227,7 @@ probe_gh_do() { # <child-rc> <child-stderr>
       CURRENT_VERB="_gh_do"; JSON_MODE=0
       trap '\''rc=$?; _report_silent_exit "$rc"'\'' EXIT
       id() { [[ "${1:-}" == "-u" ]] && { printf "0\\n"; return; }; command id "$@"; }
-      gh() { printf "%s\\n" "$GH_STUB_LINE" >&2; return "$GH_STUB_RC"; }
+      _gh_rail_run() { printf "%s\\n" "$GH_STUB_LINE" >&2; return "$GH_STUB_RC"; }
       printf "pr\\0checks\\0123\\0" | cmd_gh_do
     ' 2>&1) || GH_DO_RC=$?
 }
@@ -249,15 +249,11 @@ probe_gh_do 1 genuine-failure-from-root-gh
 grep -q "printf '%s\\\\0' \"\$@\" | sudo -n /usr/local/bin/5dive _gh_do" "$SRC/cmd_gh.sh" \
   && ok_t "cmd_gh hands argv to _gh_do over STDIN, never argv" \
   || bad_t "cmd_gh hands argv over STDIN" "no NUL-separated stdin handoff found"
-# DIVE-4341 widened this from a literal to a regex: a THIRD assignment (GH_CONFIG_DIR)
-# now sits in the same prefix, and pinning the exact byte sequence would have made any
-# added env var read as "the token moved into argv". What the arm is actually about is
-# unchanged and still pinned — GH_TOKEN is an ASSIGNMENT PREFIX on the gh call and the
-# arguments come from the array, so neither the token nor the argv appears in the
-# process table any other way.
-grep -qE 'GH_TOKEN="\$tok" GITHUB_TOKEN=""( [A-Za-z_][A-Za-z0-9_]*="[^"]*")* gh "\$\{args\[@\]\}"' "$SRC/cmd_gh.sh" \
-  && ok_t "_gh_do passes the token as an env prefix, never in argv" \
-  || bad_t "_gh_do passes the token as an env prefix" "token not applied as an environment prefix"
+# DIVE-11682: gh is given a placeholder and a relay holds the token, so nothing in
+# this file may hand $tok to gh at all.
+grep -qE '^[^#]*GH_TOKEN="?\$\{?tok' "$SRC/cmd_gh.sh" \
+  && bad_t "_gh_do never gives gh the token" "found GH_TOKEN set from \$tok" \
+  || ok_t "_gh_do never gives gh the token"
 # A missing sudo grant must be told apart from a failed gh call. sudo exits 1 for
 # a denial, which is indistinguishable from gh's own 1 by rc alone — the first
 # draft keyed on 127 (command-not-found) and was therefore dead code that could
@@ -269,8 +265,9 @@ grep -q 'sudo -n -l /usr/local/bin/5dive _gh_do' "$SRC/cmd_gh.sh" \
 grep -q 'rc -eq 127' "$SRC/cmd_gh.sh" \
   && bad_t "cmd_gh does not key the grant check on rc=127" "127 is command-not-found; a sudo denial is 1, so that branch is dead" \
   || ok_t "cmd_gh does not key the grant check on rc=127 (dead branch)"
-grep -q 'echo .*\$tok\|printf .*\$tok' "$SRC/cmd_gh.sh" \
-  && bad_t "_gh_do never prints the token" "found a print of \$tok" \
+# One write is right: to the relay's stdin, which is a pipe to our own child.
+[[ "$(grep -E 'echo .*\$tok|printf .*\$tok' "$SRC/cmd_gh.sh" | grep -cvE '^ *printf .%s.n. "\$tok" >&"\$to" ')" != 0 ]] \
+  && bad_t "_gh_do never prints the token" "found a print of \$tok other than to the relay" \
   || ok_t "_gh_do never prints the token"
 
 # --- The sudoers grant rides the EXISTING builder capability (--can-push): an

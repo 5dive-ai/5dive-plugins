@@ -1125,6 +1125,25 @@ _task_deliver_ci_grade() {  # <id> <ident> <pr> <kind|reason> <result> <want_res
      --arg i "$id" --arg id "$ident" --arg p "$pr" --arg g "ci:${kind}" --arg o "$owner"
 }
 
+# _task_repo_git [--timeout=<s>] <repo> <git args...> — read a delivery's repo, which
+# is another account's. Naming the folder with --git-dir skips git's owner check, so
+# root does not do that: it runs git as the repo's owner (DIVE-11682). The folder is
+# entered first and its owner read from inside, so it cannot be swapped in between.
+# Below root it is the seat's own rights, as for any git here.
+_task_repo_git() {
+  local -a t=(); [[ "$1" == --timeout=* ]] && { t=(timeout "${1#*=}"); shift; }
+  local repo="$1"; shift
+  if (( ${_BOARD_EUID:-$EUID} != 0 )); then
+    if declare -F _own_rights_run >/dev/null; then _own_rights_run "${t[@]}" git --git-dir="$repo" "$@"
+    else command "${t[@]}" git --git-dir="$repo" "$@"; fi
+    return
+  fi
+  ( cd -- "$repo" 2>/dev/null || exit 128
+    owner=$(stat -c %U .) || exit 128
+    if [[ "$owner" == root ]]; then command "${t[@]}" git --git-dir=. "$@"
+    else _push_as_caller "$owner" "$repo" "${t[@]}" git --git-dir="$repo" "$@"; fi )
+}
+
 # DIVE-4634: rubric is the cheap lane, never the unsafe lane. Any explicit
 # verification request or any path excluded from the small-delivery classifier
 # promotes it to the ordinary full grade before routing.
@@ -1134,9 +1153,9 @@ _task_rubric_local_paths() {  # <id>
   repo=$(db "SELECT COALESCE(delivery_repo_path,'') FROM tasks WHERE id=${id};" 2>/dev/null || printf '')
   sha=$(db "SELECT COALESCE(delivered_sha,'') FROM tasks WHERE id=${id};" 2>/dev/null || printf '')
   [[ -d "$repo" && "$sha" =~ ^[0-9a-f]{40}$ ]] || return 0
-  base=$(git --git-dir="$repo" merge-base "$sha" origin/main 2>/dev/null || printf '')
+  base=$(_task_repo_git "$repo" merge-base "$sha" origin/main 2>/dev/null || printf '')
   [[ -n "$base" ]] || return 0
-  git --git-dir="$repo" diff --name-only "$base" "$sha" -- 2>/dev/null || true
+  _task_repo_git "$repo" diff --name-only "$base" "$sha" -- 2>/dev/null || true
 }
 
 _task_path_is_rubric_blast() {  # <path>
@@ -1333,18 +1352,18 @@ _task_grade_diff_base() {  # <id> <repo> <sha> <pr-state>
     match|superseded|superseded-absent) prb=$(_task_grade_pr_base "$id" 2>/dev/null) || prb="" ;;
   esac
   if [[ -n "$prb" ]]; then
-    git --git-dir="$repo" cat-file -e "${prb}^{commit}" 2>/dev/null \
-      || timeout 60 git --git-dir="$repo" fetch -q --no-tags --no-write-fetch-head origin "$prb" >/dev/null 2>&1 \
+    _task_repo_git "$repo" cat-file -e "${prb}^{commit}" 2>/dev/null \
+      || _task_repo_git --timeout=60 "$repo" fetch -q --no-tags --no-write-fetch-head origin "$prb" >/dev/null 2>&1 \
       || true
-    if git --git-dir="$repo" cat-file -e "${prb}^{commit}" 2>/dev/null; then
-      base=$(git --git-dir="$repo" merge-base "$sha" "$prb" 2>/dev/null || printf '')
+    if _task_repo_git "$repo" cat-file -e "${prb}^{commit}" 2>/dev/null; then
+      base=$(_task_repo_git "$repo" merge-base "$sha" "$prb" 2>/dev/null || printf '')
     fi
     [[ -n "$base" ]] && { printf '%s\x1f%s' "$base" "pr-base (pull-request base ${prb:0:12})"; return 0; }
   fi
-  if base=$(git --git-dir="$repo" merge-base "$sha" origin/main 2>/dev/null) && [[ -n "$base" ]]; then
+  if base=$(_task_repo_git "$repo" merge-base "$sha" origin/main 2>/dev/null) && [[ -n "$base" ]]; then
     src="merge-base-local (this checkout's origin/main, which nothing fetches"
   else
-    base=$(git --git-dir="$repo" rev-parse "${sha}^" 2>/dev/null || printf '')
+    base=$(_task_repo_git "$repo" rev-parse "${sha}^" 2>/dev/null || printf '')
     src="parent-commit (no merge-base with this checkout's origin/main"
   fi
   if [[ -n "$prb" ]]; then
@@ -1412,7 +1431,7 @@ _task_grade_delivered_sha() {  # <id>
     if [[ -n "$board" && ( "$board" == "$head" || ( -n "$merge" && "$board" == "$merge" ) ) ]]; then
       state="match"
     elif [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then
-      if [[ -d "$repo" ]] && git --git-dir="$repo" cat-file -e "${head}^{commit}" 2>/dev/null; then
+      if [[ -d "$repo" ]] && _task_repo_git "$repo" cat-file -e "${head}^{commit}" 2>/dev/null; then
         state="superseded"; sha="$head"
       else
         state="superseded-absent"
@@ -1470,7 +1489,7 @@ cmd_task_grade_context() {
   mode=$(db "SELECT COALESCE(review_mode,'temp') FROM tasks WHERE id=${id};")
   [[ -d "$repo" && "$sha" =~ ^[0-9a-f]{40}$ ]] \
     || fail "$E_CONFLICT" "$ident has no usable delivered checkout+sha; re-deliver from the source checkout (DIVE-4634)"
-  git --git-dir="$repo" cat-file -e "${sha}^{commit}" 2>/dev/null \
+  _task_repo_git "$repo" cat-file -e "${sha}^{commit}" 2>/dev/null \
     || fail "$E_CONFLICT" "$ident delivered sha $sha is absent from $repo — REJECT (DIVE-4634)"
 
   # ── DIVE-4831: the sha served is the DELIVERY's, through the one resolver ──
@@ -1492,7 +1511,7 @@ cmd_task_grade_context() {
   esac
   # Re-run the presence check against the sha we will ACTUALLY serve, not the one
   # the column happened to hold.
-  git --git-dir="$repo" cat-file -e "${sha}^{commit}" 2>/dev/null \
+  _task_repo_git "$repo" cat-file -e "${sha}^{commit}" 2>/dev/null \
     || fail "$E_CONFLICT" "$ident sha $sha is absent from $repo — REJECT (DIVE-4634)"
 
   root="${XDG_STATE_HOME:-${HOME}/.local/state}/5dive/grades"
@@ -4063,7 +4082,7 @@ _merge_do_push_probe() {
   tok=$(_merge_bot_token) || tok=""
   [[ -n "$tok" ]] || { printf 'no-credential %s\n' "$repo"; return 0; }
   perms=$(GH_TOKEN="$tok" GITHUB_TOKEN="" GH_CONFIG_DIR="$(gh_config_dir)" \
-            timeout 20 gh api "repos/${repo}" --jq .permissions 2>/dev/null) || perms=""
+            timeout 20 env -u SUDO_UID gh api "repos/${repo}" --jq .permissions 2>/dev/null) || perms=""
   printf '%s %s\n' "$(_merge_push_verdict "$perms")" "$repo"
 }
 

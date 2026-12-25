@@ -1,5 +1,14 @@
 ## Unreleased
 
+### Fixed — devteam 0.4.14: gh runs without root (DIVE-11682)
+
+- `5dive gh` as the machine account runs `gh`, and any git it starts, as the calling account. The credential stays in a relay that lives for one call and runs as a locked account of its own (`5dive-gh`, made on first use). Files are read and written with the caller's rights, and a clone belongs to the caller.
+- `sudo 5dive gh …` hands itself back to the account that typed it, as `5dive push` does.
+- The reviewer's credential can add a review and nothing else; the relay checks each request.
+- The clean repo root makes for a push is private whatever the server's git config says.
+- When a delivery is graded by a root job, its repo is read as the account that owns it.
+- `tests/devteam/push_as_caller_unit.sh`: 20 arms, run as real root. `tests/devteam_core_unit.sh`: T19 to T24.
+
 ### Added — mod 0.6.9: the guard refuses the no-undo commands (DIVE-11618)
 
 - New: printing a secrets file or a queued job's environment; a force push to main; adding the label `schema-approved-destructive`; `git reset --hard`, `git checkout -- .` and `git restore .` in a shared checkout. Each has a near miss that still runs, such as `--force-with-lease` to your own branch.
