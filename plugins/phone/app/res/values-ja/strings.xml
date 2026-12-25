@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="service_summary">AI社員がこのスマホを使えるようにします</string>
+  <string name="service_about">AI社員がこの画面を見て、代わりにタップや入力をします。オンにするまでは動きません。接続中は画面に印が出て、「停止」ですぐに終わります。</string>
+  <string name="unpaired_title">コードをスキャン</string>
+  <string name="unpaired_body">AI社員と話しているアプリで「設定」から「スマホ操作」を開き、このスマホのカメラでコードをスキャンしてください。</string>
+  <string name="confirm_title">AI社員にこのスマホを使わせますか？</string>
+  <string name="confirm_body">応答するのはあなたのサーバーだけです：\n%1$s</string>
+  <string name="other_title">これはあなたのサーバーですか？</string>
+  <string name="other_body">%1$s\n\n知っているアドレスの場合だけ接続してください。このスマホを見て操作できるようになります。</string>
+  <string name="confirm_button">接続</string>
+  <string name="wait_title">接続しています…</string>
+  <string name="switch_title">あとスイッチ1つです</string>
+  <string name="switch_body">下をタップし、5dive Phone を選んでオンにしてください。\n\nAndroid に制限されていると表示されたら、ここに戻ってください。</string>
+  <string name="switch_button">スイッチを開く</string>
+  <string name="blocked_title">Android がスイッチをブロックしました</string>
+  <string name="blocked_body">ウェブサイトから入れたアプリでは必ず起こります。\n\n1. 下をタップして 5dive Phone を選ぶ\n2. 上の ⋮ をタップし、制限付き設定を許可する\n3. ここに戻る</string>
+  <string name="blocked_button">許可する</string>
+  <string name="on_title">準備完了</string>
+  <string name="on_body">AI社員がこのスマホを使えます。充電したままにしてください。</string>
+  <string name="offline_title">サーバーを探しています…</string>
+  <string name="offline_body">このスマホがオンラインになると自動でつながります。</string>
+  <string name="stop_button">停止</string>
+  <string name="stopped_title">停止中</string>
+  <string name="stopped_body">AI社員はこのスマホを見ることも触ることもできません。</string>
+  <string name="start_button">再開</string>
+  <string name="lately">最近の操作</string>
+  <string name="bad_code">このコードは期限切れです。「設定」の「スマホ操作」で新しいコードを出してください。</string>
+  <string name="bad_link">設定用のコードではないため、使いませんでした。</string>
+  <string name="no_net">サーバーにつながりませんでした。このスマホのインターネットを確認して、もう一度「接続」をタップしてください。</string>
+  <string name="sign_idle">5dive オン</string>
+  <string name="sign_busy">AI社員がこのスマホを使用中</string>
+  <string name="update_button">アップデートを入手</string>
+  <string name="log_stop">あなたが停止しました</string>
+  <string name="log_saw">%1$s を見ました</string>
+  <string name="log_shot">%1$s の画面を撮りました</string>
+  <string name="log_opened">%1$s を開きました</string>
+  <string name="log_link">リンクを開きました</string>
+  <string name="log_tapped">%1$s でタップしました</string>
+  <string name="log_swiped">%1$s でスワイプしました</string>
+  <string name="log_typed">%1$s で入力しました</string>
+  <string name="the_screen">画面</string>
+</resources>

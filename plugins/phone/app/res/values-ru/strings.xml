@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="service_summary">Позволяет ИИ-сотруднику пользоваться этим телефоном</string>
+  <string name="service_about">ИИ-сотрудник видит этот экран, нажимает и печатает за вас. Всё выключено, пока вы не включите. Когда он подключён, на экране есть значок, а кнопка «Стоп» сразу всё прекращает.</string>
+  <string name="unpaired_title">Отсканируйте код</string>
+  <string name="unpaired_body">В приложении, где вы общаетесь с ИИ-сотрудником, откройте «Настройки», затем «Управление телефоном». Отсканируйте код камерой этого телефона.</string>
+  <string name="confirm_title">Разрешить ИИ-сотруднику пользоваться этим телефоном?</string>
+  <string name="confirm_body">Телефон будет слушаться только вашего сервера:\n%1$s</string>
+  <string name="other_title">Это ваш сервер?</string>
+  <string name="other_body">%1$s\n\nПодключайте, только если знаете этот адрес. Он сможет видеть этот телефон и пользоваться им.</string>
+  <string name="confirm_button">Подключить</string>
+  <string name="wait_title">Подключаем…</string>
+  <string name="switch_title">Остался один переключатель</string>
+  <string name="switch_body">Нажмите ниже, выберите 5dive Phone и включите.\n\nЕсли Android напишет, что настройка ограничена, вернитесь сюда.</string>
+  <string name="switch_button">Открыть переключатель</string>
+  <string name="blocked_title">Android заблокировал переключатель</string>
+  <string name="blocked_body">Так бывает с любым приложением с сайта.\n\n1. Нажмите ниже и выберите 5dive Phone\n2. Нажмите ⋮ вверху и разрешите ограниченные настройки\n3. Вернитесь сюда</string>
+  <string name="blocked_button">Разрешить</string>
+  <string name="on_title">Готово</string>
+  <string name="on_body">ИИ-сотрудник может пользоваться этим телефоном. Держите его на зарядке.</string>
+  <string name="offline_title">Ищем ваш сервер…</string>
+  <string name="offline_body">Телефон подключится сам, когда появится интернет.</string>
+  <string name="stop_button">Стоп</string>
+  <string name="stopped_title">Остановлено</string>
+  <string name="stopped_body">ИИ-сотрудник не видит этот телефон и не может его трогать.</string>
+  <string name="start_button">Продолжить</string>
+  <string name="lately">Последние действия</string>
+  <string name="bad_code">Срок действия кода истёк. Получите новый: «Настройки», «Управление телефоном».</string>
+  <string name="bad_link">Это не код подключения, поэтому он не использован.</string>
+  <string name="no_net">Не удалось связаться с вашим сервером. Проверьте интернет на этом телефоне и снова нажмите «Подключить».</string>
+  <string name="sign_idle">5dive включён</string>
+  <string name="sign_busy">ИИ-сотрудник пользуется телефоном</string>
+  <string name="update_button">Скачать обновление</string>
+  <string name="log_stop">Вы нажали «Стоп»</string>
+  <string name="log_saw">Просмотр: %1$s</string>
+  <string name="log_shot">Снимок экрана: %1$s</string>
+  <string name="log_opened">Открыто: %1$s</string>
+  <string name="log_link">Открыта ссылка</string>
+  <string name="log_tapped">Нажатие: %1$s</string>
+  <string name="log_swiped">Прокрутка: %1$s</string>
+  <string name="log_typed">Ввод текста: %1$s</string>
+  <string name="the_screen">экран</string>
+</resources>

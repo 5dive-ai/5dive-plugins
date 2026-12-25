@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="service_summary">Permite que tu empleado de IA use este teléfono</string>
+  <string name="service_about">Tu empleado de IA puede ver esta pantalla, tocar y escribir por ti. Está apagado hasta que lo actives. Un aviso en la pantalla muestra cuándo está conectado, y Parar lo corta al instante.</string>
+  <string name="unpaired_title">Escanea el código</string>
+  <string name="unpaired_body">En la app donde hablas con tu empleado de IA, abre Ajustes y luego Control del teléfono. Escanea el código con la cámara de este teléfono.</string>
+  <string name="confirm_title">¿Dejar que tu empleado de IA use este teléfono?</string>
+  <string name="confirm_body">Solo responderá a tu servidor:\n%1$s</string>
+  <string name="other_title">¿Es este tu servidor?</string>
+  <string name="other_body">%1$s\n\nConecta solo si conoces esta dirección. Podrá ver y usar este teléfono.</string>
+  <string name="confirm_button">Conectar</string>
+  <string name="wait_title">Conectando…</string>
+  <string name="switch_title">Falta un interruptor</string>
+  <string name="switch_body">Toca abajo, elige 5dive Phone y actívalo.\n\nSi Android dice que está restringido, vuelve aquí.</string>
+  <string name="switch_button">Abrir el interruptor</string>
+  <string name="blocked_title">Android bloqueó el interruptor</string>
+  <string name="blocked_body">Lo hace con cualquier app de una web.\n\n1. Toca abajo y elige 5dive Phone\n2. Toca ⋮ arriba y permite los ajustes restringidos\n3. Vuelve aquí</string>
+  <string name="blocked_button">Permitirlo</string>
+  <string name="on_title">Listo</string>
+  <string name="on_body">Tu empleado de IA puede usar este teléfono. Déjalo cargando.</string>
+  <string name="offline_title">Buscando tu servidor…</string>
+  <string name="offline_body">Se conecta solo cuando este teléfono tiene internet.</string>
+  <string name="stop_button">Parar</string>
+  <string name="stopped_title">Parado</string>
+  <string name="stopped_body">Tu empleado de IA no puede ver ni tocar este teléfono.</string>
+  <string name="start_button">Reanudar</string>
+  <string name="lately">Últimos pasos</string>
+  <string name="bad_code">Este código ha caducado. Consigue otro en Ajustes, Control del teléfono.</string>
+  <string name="bad_link">Esto no es un código de conexión, así que no se usó.</string>
+  <string name="no_net">No se pudo llegar a tu servidor. Revisa el internet de este teléfono y toca Conectar otra vez.</string>
+  <string name="sign_idle">5dive activo</string>
+  <string name="sign_busy">Tu empleado de IA está usando este teléfono</string>
+  <string name="update_button">Descargar la actualización</string>
+  <string name="log_stop">Tocaste Parar</string>
+  <string name="log_saw">Miró %1$s</string>
+  <string name="log_shot">Hizo una captura de %1$s</string>
+  <string name="log_opened">Abrió %1$s</string>
+  <string name="log_link">Abrió un enlace</string>
+  <string name="log_tapped">Tocó en %1$s</string>
+  <string name="log_swiped">Deslizó en %1$s</string>
+  <string name="log_typed">Escribió en %1$s</string>
+  <string name="the_screen">la pantalla</string>
+</resources>

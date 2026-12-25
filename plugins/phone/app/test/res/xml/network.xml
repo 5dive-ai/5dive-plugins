@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Test build only: also trusts your own test certificate. Never in a build an owner gets. -->
+<network-security-config><base-config cleartextTrafficPermitted="false"><trust-anchors>
+  <certificates src="system"/><certificates src="@raw/test_ca"/></trust-anchors></base-config></network-security-config>

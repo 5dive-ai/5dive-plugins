@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="service_summary">Yapay zekâ çalışanınızın bu telefonu kullanmasını sağlar</string>
+  <string name="service_about">Yapay zekâ çalışanınız bu ekranı görebilir, sizin için dokunup yazabilir. Siz açana kadar kapalıdır. Bağlıyken ekranda bir işaret görünür, Durdur ise onu anında bitirir.</string>
+  <string name="unpaired_title">Kodu tarayın</string>
+  <string name="unpaired_body">Yapay zekâ çalışanınızla konuştuğunuz uygulamada Ayarlar\'ı, sonra Telefon kontrolü\'nü açın. Kodu bu telefonun kamerasıyla tarayın.</string>
+  <string name="confirm_title">Yapay zekâ çalışanınız bu telefonu kullansın mı?</string>
+  <string name="confirm_body">Yalnızca sizin sunucunuza yanıt verir:\n%1$s</string>
+  <string name="other_title">Bu sizin sunucunuz mu?</string>
+  <string name="other_body">%1$s\n\nYalnızca bu adresi tanıyorsanız bağlanın. Bu telefonu görebilecek ve kullanabilecek.</string>
+  <string name="confirm_button">Bağlan</string>
+  <string name="wait_title">Bağlanıyor…</string>
+  <string name="switch_title">Tek bir anahtar kaldı</string>
+  <string name="switch_body">Aşağıya dokunun, 5dive Phone\'u seçin ve açın.\n\nAndroid kısıtlı olduğunu söylerse buraya dönün.</string>
+  <string name="switch_button">Anahtarı aç</string>
+  <string name="blocked_title">Android anahtarı engelledi</string>
+  <string name="blocked_body">Bunu web sitesinden gelen her uygulamaya yapar.\n\n1. Aşağıya dokunup 5dive Phone\'u seçin\n2. Üstteki ⋮ simgesine dokunup kısıtlanmış ayarlara izin verin\n3. Buraya dönün</string>
+  <string name="blocked_button">İzin ver</string>
+  <string name="on_title">Hazır</string>
+  <string name="on_body">Yapay zekâ çalışanınız bu telefonu kullanabilir. Şarjda tutun.</string>
+  <string name="offline_title">Sunucunuz aranıyor…</string>
+  <string name="offline_body">Bu telefon internete bağlanınca kendiliğinden bağlanır.</string>
+  <string name="stop_button">Durdur</string>
+  <string name="stopped_title">Durduruldu</string>
+  <string name="stopped_body">Yapay zekâ çalışanınız bu telefonu göremez ve ona dokunamaz.</string>
+  <string name="start_button">Yeniden başlat</string>
+  <string name="lately">Son adımlar</string>
+  <string name="bad_code">Bu kodun süresi doldu. Ayarlar, Telefon kontrolü\'nden yenisini alın.</string>
+  <string name="bad_link">Bu bir kurulum kodu değil, bu yüzden kullanılmadı.</string>
+  <string name="no_net">Sunucunuza ulaşılamadı. Bu telefonun internetini kontrol edip Bağlan\'a yeniden dokunun.</string>
+  <string name="sign_idle">5dive açık</string>
+  <string name="sign_busy">Yapay zekâ çalışanı bu telefonu kullanıyor</string>
+  <string name="update_button">Güncellemeyi al</string>
+  <string name="log_stop">Durdur\'a bastınız</string>
+  <string name="log_saw">Bakıldı: %1$s</string>
+  <string name="log_shot">Ekran görüntüsü alındı: %1$s</string>
+  <string name="log_opened">Açıldı: %1$s</string>
+  <string name="log_link">Bir bağlantı açıldı</string>
+  <string name="log_tapped">Dokunuldu: %1$s</string>
+  <string name="log_swiped">Kaydırıldı: %1$s</string>
+  <string name="log_typed">Yazıldı: %1$s</string>
+  <string name="the_screen">ekran</string>
+</resources>
