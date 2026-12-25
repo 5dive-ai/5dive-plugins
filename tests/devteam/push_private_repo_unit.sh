@@ -231,10 +231,10 @@ grep -q PR-LEG-REACHED "$TMP/o" \
 # --- 5. MUTANT: scans back before the mint -> red ----------------------------------
 # Rebuild cmd_push_do with the two scan calls hoisted above the JWT, i.e. the
 # pre-9177 order, and re-run arm 1. It must refuse; if it lands, arm 1 grades nothing.
-mut=$(declare -f cmd_push_do | python3 -c '
+mut=$(declare -f _push_do_run | python3 -c '
 import sys; s=sys.stdin.read()
-a="_push_author_scan \"$repopath\" \"$repourl\" \"$branch\" \"$author\" \"the caller'"'"'s resolved target\" authoritative;"
-p="_push_pii_scan \"$repopath\" \"$repourl\" \"$branch\" authoritative;"
+a="_push_author_scan \"$clean\" \"$repourl\" \"$branch\" \"$author\" \"the caller'"'"'s resolved target\" authoritative;"
+p="_push_pii_scan \"$clean\" \"$repourl\" \"$branch\" authoritative;"
 k="local now iat exp header payload unsigned sig jwt;"
 if not (a in s and p in s and k in s): sys.exit(1)
 s=s.replace(a,"",1).replace(p,"",1)
@@ -248,7 +248,7 @@ if [[ -n "$mut" ]]; then
     && ok_t "MUTANT (scans before the mint) reds: the private push refuses COULD NOT RUN" \
     || bad_t "MUTANT reds" "rc=$rc :: $out"
 else
-  bad_t "MUTANT could be built" "declare -f cmd_push_do did not match the rewrite anchors"
+  bad_t "MUTANT could be built" "declare -f _push_do_run did not match the rewrite anchors"
 fi
 
 printf '\n%s arms: %s pass, %s fail\n' "$((PASS+FAIL))" "$PASS" "$FAIL"
