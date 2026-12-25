@@ -173,6 +173,9 @@ Confirm a closure with `sudo 5dive gate-proof verify <task>` (root only).
 - **Repo-scoped, short-lived token.** The installation token is minted scoped to
   just the target repo (`repositories:[<repo>]` + `contents:write`) and lives
   ~9 minutes. A captured token can't reach other repos in your org.
+- **Git runs as the calling account.** The caller's account packs the commits and
+  runs the checkout's pre-push hooks. Root scans and pushes from a clean repo of its
+  own, made for that one push, and never opens the checkout.
 - **Gate is authoritative root-side.** The cleared-gate predicate is re-read
   fresh from the task DB inside `_push_do`, not trusted from the caller — so a
   direct `sudo 5dive _push_do` can't bypass the signed human/reviewer gate.

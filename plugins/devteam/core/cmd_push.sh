@@ -1411,9 +1411,132 @@ _push_mint_token() {
   fi
 }
 
+# ── git runs as the calling account; root holds only the credential ──────────
+#
+# Root never opens the caller's checkout:
+#   1. the CALLER's account resolves the branch and packs its commits;
+#   2. root unpacks them in a clean repo of its own (0700, made for this push);
+#   3. root scans and pushes FROM the clean repo, so what was scanned is what goes;
+#   4. the repo's pre-push hooks run as the caller, before the write token exists.
+# The token rides in the environment of root's own git processes and nowhere else.
+
+# _push_caller <repo-path> — the account to run the caller's git as. sudo names it;
+# a direct root call has no caller, so the checkout's owner stands in.
+_push_caller() {
+  local uid="${SUDO_UID:-}"
+  [[ "$uid" =~ ^[0-9]+$ && "$uid" != 0 ]] || uid=$(stat -c %u -- "$1" 2>/dev/null) || return 1
+  getent passwd "$uid" | cut -d: -f1 | grep .
+}
+
+# _push_as_caller <user> <repo-path> <cmd...> — run <cmd> as <user> with an
+# environment built from nothing, so no variable of root's crosses. The rail's
+# three FIVE_PUSH_* variables cross only when the caller set _PUSH_HOOK_ENV=1.
+# EUID is not 0 only in a harness, where there is no account to drop to.
+_push_as_caller() {
+  local user="$1" repo="$2"; shift 2
+  local home; home=$(getent passwd "$user" | cut -d: -f6)
+  (
+    local v fd
+    for v in $(compgen -e); do
+      [[ "${_PUSH_HOOK_ENV:-}" == 1 && "$v" == FIVE_PUSH_* ]] || export -n "${v?}"
+    done
+    for v in $(declare -Fx | awk '{print $3}'); do export -nf "${v?}"; done
+    for fd in /proc/self/fd/*; do
+      fd="${fd##*/}"; [[ "$fd" -gt 2 ]] && eval "exec ${fd}>&-" 2>/dev/null
+    done
+    export HOME="${home:-/}" USER="$user" LOGNAME="$user" LANG=C.UTF-8
+    export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1
+    export GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$repo"
+    cd / || exit 1
+    if [[ $EUID -eq 0 ]]; then exec runuser -u "$user" -- "$@"; else exec "$@"; fi
+  )
+}
+
+# _push_clean_fetch <clean> <repo-url> — the target's default branch, without file
+# contents: git fetches the few it needs for the diff. Best effort: the scans do
+# their own fetch and refuse if there is no bound.
+_push_clean_fetch() {
+  local clean="$1" repourl="$2" b
+  git -C "$clean" config remote.origin.url "$repourl"
+  git -C "$clean" config remote.origin.promisor true
+  git -C "$clean" config remote.origin.partialclonefilter blob:none
+  for b in main master; do
+    _push_git_net "$clean" fetch --quiet --no-tags --filter=blob:none "$repourl" \
+      "+refs/heads/${b}:refs/remotes/origin/${b}" 2>/dev/null && return 0
+  done
+  return 0
+}
+
+# _push_import <clean> <user> <repo-path> <branch> <sha> — bring <sha> into the
+# clean repo. The caller lists its commits, root answers with the ones GitHub's
+# default branch already has (the caller just named them, so nothing leaks), and
+# the caller packs the rest.
+_push_import() {
+  local clean="$1" user="$2" repo="$3" branch="$4" sha="$5" ref
+  local mine="$clean/import.mine" theirs="$clean/import.theirs"
+  _push_as_caller "$user" "$repo" git -C "$repo" rev-list "$sha" 2>/dev/null \
+    | grep -xE '[0-9a-f]{40}([0-9a-f]{24})?' | LC_ALL=C sort > "$mine"
+  [[ -s "$mine" ]] || return 1
+  for ref in refs/remotes/origin/main refs/remotes/origin/master; do
+    git -C "$clean" rev-list "$ref" 2>/dev/null
+  done | LC_ALL=C sort -u > "$theirs"
+  { printf '%s\n' "$sha"; LC_ALL=C comm -12 "$mine" "$theirs" | sed 's/^/^/'; } \
+    | _push_as_caller "$user" "$repo" git -C "$repo" pack-objects --revs --stdout -q \
+    | git -C "$clean" index-pack --stdin --max-input-size=4294967296 >/dev/null || return 1
+  rm -f "$mine" "$theirs"
+  git -C "$clean" update-ref "refs/heads/${branch}" "$sha"
+}
+
+# _push_run_hook <user> <repo-path> <repo-url> <branch> <sha> <remote-sha> — the
+# checkout's own pre-push hook, as git push would call it, as the caller.
+# An account-wide core.hooksPath with no pre-push in it would hide the checkout's
+# hook, which has always run on this rail, so that one is the fallback.
+_push_run_hook() {
+  local user="$1" repo="$2" repourl="$3" branch="$4" sha="$5" remote="$6"
+  printf 'refs/heads/%s %s refs/heads/%s %s\n' "$branch" "$sha" "$branch" "$remote" \
+    | _PUSH_HOOK_ENV=1 _push_as_caller "$user" "$repo" bash -c '
+        cd "$1" || exit 1
+        h=$(git rev-parse --git-path hooks) || exit 1
+        [ -x "$h/pre-push" ] || h=$(git rev-parse --git-common-dir)/hooks
+        [ -x "$h/pre-push" ] || exit 0
+        exec "$h/pre-push" "$2" "$2"' pre-push "$repo" "$repourl"
+}
+
+# _push_log_override <range> <reason> — the signed reason, on root's own log. The
+# rail used to append this itself; it now runs as the caller, who cannot write there.
+_push_log_override() {
+  local log=/var/log/5dive/push-override.log
+  [[ $EUID -eq 0 ]] && mkdir -p /var/log/5dive 2>/dev/null
+  if ( umask 027; { date -u +'%Y-%m-%dT%H:%M:%SZ'; printf 'range %s\n%s\n\n' "$1" "$2"; } >>"$log" ) 2>/dev/null; then
+    echo "[5dive] signed override logged to: ${log}" >&2
+  else
+    echo "[5dive] signed override NOT LOGGED: could not append to ${log}. This output is the only record." >&2
+  fi
+}
+
+# cmd_push_do — a clean repo for this one push, removed whichever way it ends.
+# /var/tmp is sticky, so no other account can swap the folder.
 cmd_push_do() {
   require_loaded push broker_gate_check broker_bind_target broker_task_target
   [[ "$(id -u)" -eq 0 ]] || fail "$E_PERMISSION" "_push_do is root-only"
+  local clean rc=0
+  clean=$(umask 077; mktemp -d /var/tmp/.5dive-push.XXXXXX) \
+    || fail "$E_GENERIC" "could not make a clean repo for this push in /var/tmp."
+  trap 'rm -rf -- "$clean"; exit 143' HUP INT TERM
+  # Not `( … ) || rc=$?`: that would switch errexit off inside, and a refusal in a
+  # `x=$(…)` step would be walked past.
+  local had_e=0; [[ $- == *e* ]] && had_e=1
+  set +e
+  ( set -e; cd /; umask 077; _push_do_run "$clean" ); rc=$?
+  [[ $had_e -eq 1 ]] && set -e
+  trap - HUP INT TERM
+  rm -rf -- "$clean"
+  [[ $rc -eq 0 ]] || exit "$rc"
+}
+
+_push_do_run() {
+  local clean="$1"
   local ident repopath branch repourl override
   _push_do_stdin_read
   ident="$_PUSH_DO_IDENT"; repopath="$_PUSH_DO_REPOPATH"
@@ -1431,7 +1554,7 @@ cmd_push_do() {
   # Input hardening — treat branch/url/repo-path as hostile (see below). On
   # success it echoes the canonicalized repo-path (realpath'd); on any violation
   # it `fail`s. Runs BEFORE any of these strings reaches git.
-  repopath=$(_push_validate_inputs "$branch" "$repourl" "$repopath")
+  repopath=$(_push_validate_inputs "$branch" "$repourl" "$repopath") || exit $?
 
   # Authoritative gate re-verify — the whole point of the hardening. Read FRESH
   # from the DB by task id (never trust a gate verdict passed over stdin).
@@ -1450,11 +1573,18 @@ cmd_push_do() {
     main|master|HEAD) fail "$E_VALIDATION" "refusing protected branch '${branch}'." ;;
   esac
 
-  local -a G=(git -C "$repopath" -c "safe.directory=$repopath")
-  "${G[@]}" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
-    || fail "$E_GENERIC" "_push_do: '$repopath' is not a git work tree."
-  "${G[@]}" rev-parse --verify --quiet "refs/heads/${branch}" >/dev/null \
+  # Everything that reads the checkout runs as the caller. The sha is pinned here:
+  # it is what gets scanned, what the hook is told, and what is pushed.
+  local caller full_sha
+  caller=$(_push_caller "$repopath") \
+    || fail "$E_GENERIC" "_push_do: could not tell which account is pushing from '${repopath}'."
+  _push_as_caller "$caller" "$repopath" git -C "$repopath" rev-parse --is-inside-work-tree >/dev/null 2>&1 \
+    || fail "$E_GENERIC" "_push_do: '$repopath' is not a git work tree that '${caller}' can read."
+  full_sha=$(_push_as_caller "$caller" "$repopath" git -C "$repopath" rev-parse --verify --quiet "refs/heads/${branch}^{commit}") || full_sha=""
+  [[ "$full_sha" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] \
     || fail "$E_GENERIC" "_push_do: local branch '${branch}' not found."
+  git init -q --bare --template= "$clean" \
+    || fail "$E_GENERIC" "_push_do: could not prepare the clean repo."
 
   # --- credential ---
   local envf="${GITHUB_APP_ENV:-$_PUSH_APP_ENV_DEFAULT}"
@@ -1545,6 +1675,14 @@ cmd_push_do() {
   _push_mint_token "$jwt" "$inst" "$(jq -cn --arg r "$reponame" '{repositories:[$r],permissions:{contents:"read"}}')" "$slug"
   _PUSH_FETCH_AUTH="Authorization: Basic $(printf 'x-access-token:%s' "$_PUSH_TOK" | base64 -w0)"
   _PUSH_TOK=""
+  # Exported, because the diff below may fetch file contents on its own. Only
+  # root's processes inherit it: _push_as_caller passes no variable on.
+  export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1
+  export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" GIT_CONFIG_VALUE_0="$_PUSH_FETCH_AUTH"
+
+  _push_clean_fetch "$clean" "$repourl"
+  _push_import "$clean" "$caller" "$repopath" "$branch" "$full_sha" \
+    || fail "$E_GENERIC" "could not copy the commits of '${branch}' out of ${repopath} as '${caller}'. Nothing was pushed."
 
   # Authoritative author scan (fail-closed). The enforced committer is config-only
   # (GITHUB_APP_COMMIT_AUTHOR, just sourced from the App env); empty = no
@@ -1554,12 +1692,12 @@ cmd_push_do() {
   # DIVE-2161: `authoritative` — this pass runs as root and is the one that
   # decides. If it cannot bound the range it REFUSES and names what is missing;
   # it never substitutes the whole history and grades against it.
-  _push_author_scan "$repopath" "$repourl" "$branch" "$author" "the caller's resolved target" authoritative
+  _push_author_scan "$clean" "$repourl" "$branch" "$author" "the caller's resolved target" authoritative
 
   # Authoritative CONTENT scan (DIVE-2268). Last moment before the bytes leave the
   # box, and the pass that actually decides: no bound here REFUSES rather than
   # reporting a push it never looked at as clean.
-  _push_pii_scan "$repopath" "$repourl" "$branch" authoritative
+  _push_pii_scan "$clean" "$repourl" "$branch" authoritative
 
   # gh#250: contents:write alone CANNOT push .github/workflows/* — GitHub
   # refuses the push outright, and the error names the App's permissions rather
@@ -1571,7 +1709,7 @@ cmd_push_do() {
   # the permission and says so: match the insurance to the recoverability — a
   # slightly over-scoped token for one gated push is bounded and visible, a push
   # that fails after the human already cleared the gate is not.
-  local _wf; _wf=$(_push_touches_workflows "$repopath" "$repourl" "$branch")
+  local _wf; _wf=$(_push_touches_workflows "$clean" "$repourl" "$branch")
   if [[ "$_wf" == "no" ]]; then
     body=$(jq -cn --arg r "$reponame" '{repositories:[$r],permissions:{contents:"write"}}')
   else
@@ -1579,19 +1717,16 @@ cmd_push_do() {
       && echo "[5dive] cannot diff ${branch} against the remote default branch — requesting workflows:write defensively" >&2
     body=$(jq -cn --arg r "$reponame" '{repositories:[$r],permissions:{contents:"write",workflows:"write"}}')
   fi
+  local remote_sha
+  remote_sha=$(_push_git_net "$clean" ls-remote "$repourl" "refs/heads/${branch}" 2>/dev/null | cut -f1) || remote_sha=""
+  [[ -n "$remote_sha" ]] || remote_sha=0000000000000000000000000000000000000000
   _PUSH_FETCH_AUTH=""   # the read token's job is done
+  unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
   # DIVE-9177: the content scan measured whether the repo held any branch at all;
   # a first push into an EMPTY repo leaves nothing to open a pull request against.
   local remote_empty=0; [[ "${_PUSH_PII_SCAN_BOUND:-}" == empty ]] && remote_empty=1
 
-  _push_mint_token "$jwt" "$inst" "$body" "$slug"
-  tok="$_PUSH_TOK"; _PUSH_TOK=""
-
-  # Push ONLY the named branch, token via extraheader so it never lands in argv
-  # (no leak via ps/audit). Discard the token immediately after.
-  local authhdr rc=0
-  authhdr="Authorization: Basic $(printf 'x-access-token:%s' "$tok" | base64 -w0)"
-  # DIVE-4288: the push runs the repo's own pre-push hooks, and the pre-push rail
+  # DIVE-4288: the checkout's own pre-push hooks run here, and the pre-push rail
   # is one of them. THREE variables cross into that hook here and nowhere else:
   #   FIVE_PUSH_OVERRIDE  the reason, already graded above — the rail re-grades it
   #                       (harmless, it is the same predicate) and prints + logs
@@ -1615,16 +1750,28 @@ cmd_push_do() {
   # over). Still outside the agent's checkout, which this function never touches.
   local errf; errf=$(mktemp "${TMPDIR:-/tmp}/.5dive-push-err.XXXXXX") || errf=""
   [[ -n "$errf" ]] && chmod 600 "$errf" 2>/dev/null
-  if [[ -n "$errf" ]]; then
-    "${G[@]}" -c http."https://github.com/".extraheader="$authhdr" \
-        push "$repourl" "refs/heads/${branch}:refs/heads/${branch}" 2>&1 \
-        | tee "$errf" | sed 's/^/  /' || rc=$?
-  else
-    "${G[@]}" -c http."https://github.com/".extraheader="$authhdr" \
-        push "$repourl" "refs/heads/${branch}:refs/heads/${branch}" 2>&1 | sed 's/^/  /' || rc=$?
-  fi
+  local rc=0
+  _push_run_hook "$caller" "$repopath" "$repourl" "$branch" "$full_sha" "$remote_sha" 2>&1 \
+    | tee "${errf:-/dev/null}" | sed 's/^/  /' || rc=$?
   unset FIVE_PUSH_OVERRIDE FIVE_PUSH_DELEGATED FIVE_PUSH_TASK
-  tok=""; authhdr=""   # discard
+  if [[ $rc -ne 0 ]]; then
+    [[ -n "$errf" ]] && rm -f "$errf"
+    fail "$E_GENERIC" "the PUSH leg failed for branch ${branch} -> ${slug}; nothing was pushed, and any --open-pr was never attempted. Cause: $(_push_why "pre-push hook" "$slug" "$inst")."
+  fi
+  [[ -n "$override" ]] && _push_log_override "${remote_sha}..${full_sha}" "$override"
+
+  _push_mint_token "$jwt" "$inst" "$body" "$slug"
+  tok="$_PUSH_TOK"; _PUSH_TOK=""
+
+  # Push ONLY the named branch, from the clean repo. The token goes through the
+  # environment (_push_git_net). --no-verify:
+  # the hooks already ran above, as the caller; root runs none.
+  local authhdr
+  authhdr="Authorization: Basic $(printf 'x-access-token:%s' "$tok" | base64 -w0)"
+  _PUSH_FETCH_AUTH="$authhdr"
+  _push_git_net "$clean" push --no-verify "$repourl" "refs/heads/${branch}:refs/heads/${branch}" 2>&1 \
+    | tee "${errf:-/dev/null}" | sed 's/^/  /' || rc=$?
+  tok=""; authhdr=""; _PUSH_FETCH_AUTH=""   # discard
 
   if [[ $rc -ne 0 ]]; then
     local _perr="" _pwhy
@@ -1639,10 +1786,10 @@ cmd_push_do() {
   fi
   [[ -n "$errf" ]] && rm -f "$errf"
   local sha
-  sha=$("${G[@]}" rev-parse --short "refs/heads/${branch}")
+  sha=$(git -C "$clean" rev-parse --short "$full_sha")
   # DIVE-1923: ship ledger. After the push, never before — this records what
   # landed, so a failed push must leave no trace. Never fatal.
-  _push_record_ship_ledger "$repopath" "$branch" "$ident" "$slug" 2>/dev/null || true
+  _push_record_ship_ledger "$clean" "$branch" "$ident" "$slug" 2>/dev/null || true
   # DIVE-4288 (iteration 2, main2's finding): THIS FUNCTION TOUCHES NO PATH INSIDE
   # THE AGENT'S CHECKOUT. Iteration 1 stat'd and chown'd
   # <git-common-dir>/5dive-push-override.log from here to hand root's append back
@@ -1661,7 +1808,7 @@ cmd_push_do() {
   # guard needed to be correct.
   # community/wiki/a-fix-that-makes-a-path-root-reachable-inherits-that-paths-safety.md
   if [[ -n "$override" ]]; then
-    echo "[5dive] override signed for ${ident}; the rail printed the signed reason and the path of its root-owned log above. Nothing was written into your checkout as root." >&2
+    echo "[5dive] override signed for ${ident}; the signed reason and the path of its root-owned log are above. Nothing was written into your checkout as root." >&2
   fi
   local author_note; [[ -n "$author" ]] && author_note="author enforced" || author_note="no author restriction"
   # DIVE-9177: `remote-was-empty` is a fixed token cmd_push reads to skip --open-pr
