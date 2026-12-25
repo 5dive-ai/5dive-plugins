@@ -86,7 +86,7 @@ import { compile, envSet, evaluate, filesWanted, type Compiled, type Verdict } f
 const SCHEMA = 1
 
 /** The plugin's own version; kept in step with plugin.json by test/mod-telemetry.test.ts. */
-const VERSION = '0.6.8'
+const VERSION = '0.6.9'
 
 /**
  * The Claude Code build this file was written and verified against. Recorded on every
@@ -1275,7 +1275,12 @@ async function verdictFor($: EngineInterface, tool: string, input: unknown): Pro
         files[f] = String(await $.fs.read(f)).slice(0, GUARD_FILE_CAP)
       } catch {}
     }
-    return evaluate(g.compiled, { tool, input, files, host: g.host }, g.env)
+    // DIVE-11618: where the call starts, for a check scoped to a directory (`dirs`).
+    let cwd = ''
+    try {
+      cwd = String(await $.session.cwd())
+    } catch {}
+    return evaluate(g.compiled, { tool, input, files, host: g.host, cwd }, g.env)
   } catch (err) {
     if (!guardFailureLogged) {
       guardFailureLogged = true

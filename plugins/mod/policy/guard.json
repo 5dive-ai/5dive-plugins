@@ -63,7 +63,7 @@
       "checks": [
         {
           "id": "git-no-verify",
-          "find": "(?:^|[;&|(]\\s*)(?:\\S*/)?git\\s+(?:-\\S+\\s+)*(?:commit|push)\\b[^;&|\\n]*?\\s--no-verify\\b",
+          "find": "(?:^|[;&|({\\n]|\\$\\(|`|(?<![\\w.-])(?:then|do|else|elif|if|while|until|xargs|!)\\s|\\b(?:ba|da|z|k)?sh\\s+(?:-\\S+\\s+(?:pipefail\\s+)?)*?-[a-zA-Z]*c\\s+\\$?\\\\?['\"]|\\beval\\s+['\"]|\\bssh\\s[^;&|\\n'\"]{0,300}['\"])\\s*(?:(?:[A-Za-z_][A-Za-z0-9_]*=\\S*|sudo(?:\\s+-[ugh]\\s+\\S+|\\s+-[A-Za-z]+)*|env(?:\\s+-\\S+)*|time|nohup|command|exec|nice(?:\\s+-n)?(?:\\s+-?\\d+)?|ionice(?:\\s+-\\S+)*|timeout(?:\\s+-\\S+)*\\s+\\d+[smhd]?)\\s+)*(?:\\S*/)?git\\s+(?:-[Cc]\\s+(?:\"[^\"]*\"|'[^']*'|\\S+)\\s+|-\\S+\\s+)*(?:commit|push)\\b[^;&|\\n]*?\\s--no-verify\\b",
           "flags": "",
           "say": "a git commit or push with --no-verify"
         }
@@ -121,8 +121,10 @@
         },
         {
           "id": "git-clean-outside",
-          "find": "\\bgit\\s+(?:-C\\s+(/\\S+)\\s+)?clean\\b[^;&|\\n]*-[a-zA-Z]*f",
-          "flags": "",
+          "find": "\\bgit\\s+(?:-[Cc]\\s+(?:\\\"[^\\\"]*\\\"|'[^']*'|\\S+)\\s+|-\\S+\\s+)*clean\\b[^;&|\\n]*\\s(?:-[a-zA-Z]*f|--force\\b)",
+          "flags": "g",
+          "dirs": ["^/home/claude/projects/5dive/(?:5dive-a2a|5dive-api|5dive-backup|5dive-blog|5dive-chat|5dive-cli|5dive-connector|5dive-desktop|5dive-laya|5dive-mcp|5dive-onboarder|5dive-plugins|5dive-plugin-template|5dive-skills|5dive-voice|agenticloops-cli|agent-profile|AgentSpace|app|buzz-upstream|character-packs|claude-always-on|example-weather-loop|langgraph-telegram-hitl|loops-repo|mobile|openagent|openagent-crewai|openagent-gallery|openagent-pi|ops|zerohuman|[a-z]+-(?:marketplace-turnkey|site|skills))(?:$|/(?!\\.claude/worktrees/|\\.wt))"],
+          "dirs_unread": true,
           "say": "a `git clean -f`, which deletes another seat's uncommitted work when the checkout is shared"
         }
       ],
@@ -356,6 +358,162 @@
         }
       ],
       "deny": "{found}. Public 5dive-ai repos never name that country, its language, its cities, a partner or a region-only service. For a language write \"more languages\" or \"the owner's language\" (a code like ru and the word Cyrillic are fine); for a partner write \"a partner\"; for a site, example.test. Check a draft first with `python3 scripts/wording-guard.py --text \"<title>\"` in a 5dive-ai/5dive checkout. If the target really is a private lodar/ repo or the partner's own org, name it: --repo <owner>/<repo>. Only lodar's own word opens this, through the seat's FIVEDIVE_MOD_GUARD_ALLOW_PUBLIC_WORDING setting. [{rule}]"
+    },
+    {
+      "id": "secret-file-print",
+      "rule": "Never print a line of a secrets file or a queued job's environment into a transcript (main's seat hook since 2026-12-10, ported for every seat; DIVE-11618)",
+      "tools": [
+        "Bash",
+        "Read"
+      ],
+      "path_keys": [
+        "file_path"
+      ],
+      "text_keys": [
+        "command"
+      ],
+      "unless_env": "FIVEDIVE_MOD_GUARD_ALLOW_SECRET_PRINT",
+      "checks": [
+        {
+          "id": "at-job-env",
+          "find": "(?:^|[;&|({\\n]|\\$\\(|`|(?<![\\w.-])(?:then|do|else|elif|if|while|until|xargs|!)\\s|\\b(?:ba|da|z|k)?sh\\s+(?:-\\S+\\s+(?:pipefail\\s+)?)*?-[a-zA-Z]*c\\s+\\$?\\\\?['\"]|\\beval\\s+['\"]|\\bssh\\s[^;&|\\n'\"]{0,300}['\"])\\s*(?:(?:[A-Za-z_][A-Za-z0-9_]*=\\S*|sudo(?:\\s+-[ugh]\\s+\\S+|\\s+-[A-Za-z]+)*|env(?:\\s+-\\S+)*|time|nohup|command|exec|nice(?:\\s+-n)?(?:\\s+-?\\d+)?|ionice(?:\\s+-\\S+)*|timeout(?:\\s+-\\S+)*\\s+\\d+[smhd]?)\\s+)*at\\s+(?:-q\\s+\\S+\\s+)*-c\\s+(?!\\S+\\s*(?:2>[^|\\n]*)?\\|\\s*grep\\s+(?:-[A-Za-z]*[qcl][A-Za-z]*\\s|(?:-E\\s+)?[\"']\\^?\\(?(?:cat <<|5dive agent send)))",
+          "flags": "",
+          "say": "`at -c`, which prints the job's whole environment (keys and tokens) before its command"
+        },
+        {
+          "id": "secret-file-grep-values",
+          "find": "(?:(?:^|[;&|({\\n]|\\$\\(|`|(?<![\\w.-])(?:then|do|else|elif|if|while|until|xargs|!)\\s|\\b(?:ba|da|z|k)?sh\\s+(?:-\\S+\\s+(?:pipefail\\s+)?)*?-[a-zA-Z]*c\\s+\\$?\\\\?['\"]|\\beval\\s+['\"]|\\bssh\\s[^;&|\\n'\"]{0,300}['\"])\\s*(?:(?:[A-Za-z_][A-Za-z0-9_]*=\\S*|sudo(?:\\s+-[ugh]\\s+\\S+|\\s+-[A-Za-z]+)*|env(?:\\s+-\\S+)*|time|nohup|command|exec|nice(?:\\s+-n)?(?:\\s+-?\\d+)?|ionice(?:\\s+-\\S+)*|timeout(?:\\s+-\\S+)*\\s+\\d+[smhd]?)\\s+)*|\\b(?:ssh|docker\\s+exec|xargs|find)\\s[^;&|\\n'\"]{0,300}?\\s)(?:\\S*/)?(?:[ef]?grep|zgrep|rg)\\b(?<![$<]\\((?:[^()]|\\([^()]*\\)){0,2000})(?=(?:'[^'\\n]*'|\"[^\"\\n]*\"|\\d?>\\s*/dev/null|\\d>&\\d|[^;|&\\n'\">])*?\\s['\"]?[^\\s;|&'\">]*(?:(?<![\\w-])api\\.env(?![\\w-]|\\.(?:example|sample|template|dist)\\b)|/etc/5dive/connectors/|/var/spool/cron/atjobs/))(?:(?!(?:'[^'\\n]*'|\"[^\"\\n]*\"|\\d?>\\s*/dev/null|\\d>&\\d|[^;|&\\n'\">])*?\\s(?:-[A-Za-z]*[ocqlL][A-Za-z]*|--(?:only-matching|count|quiet|silent|files-with-matches|files-without-match))(?![\\w-]))|(?=(?:'[^'\\n]*'|\"[^\"\\n]*\"|\\d?>\\s*/dev/null|\\d>&\\d|[^;|&\\n'\">])*?\\s(?:-[A-Za-z]*o[A-Za-z]*|--only-matching)(?![\\w-]))(?=(?:'[^'\\n]*'|\"[^\"\\n]*\"|\\d?>\\s*/dev/null|\\d>&\\d|[^;|&\\n'\">])*?(?:'[^'\\n]*(?:=[.\\[(\\\\]|(?<=['^])\\.[*+])|\"[^\"\\n]*(?:=[.\\[(\\\\]|(?<=[\"^])\\.[*+]))))",
+          "flags": "",
+          "say": "a grep that prints lines or values of a secrets file (api.env, /etc/5dive/connectors/ or a queued at job)"
+        },
+        {
+          "id": "secret-file-read",
+          "find": "(?:(?:^|[;&|({\\n]|\\$\\(|`|(?<![\\w.-])(?:then|do|else|elif|if|while|until|xargs|!)\\s|\\b(?:ba|da|z|k)?sh\\s+(?:-\\S+\\s+(?:pipefail\\s+)?)*?-[a-zA-Z]*c\\s+\\$?\\\\?['\"]|\\beval\\s+['\"]|\\bssh\\s[^;&|\\n'\"]{0,300}['\"])\\s*(?:(?:[A-Za-z_][A-Za-z0-9_]*=\\S*|sudo(?:\\s+-[ugh]\\s+\\S+|\\s+-[A-Za-z]+)*|env(?:\\s+-\\S+)*|time|nohup|command|exec|nice(?:\\s+-n)?(?:\\s+-?\\d+)?|ionice(?:\\s+-\\S+)*|timeout(?:\\s+-\\S+)*\\s+\\d+[smhd]?)\\s+)*|\\b(?:ssh|docker\\s+exec|xargs|find)\\s[^;&|\\n'\"]{0,300}?\\s)(?:\\S*/)?(?:cat|tac|nl|head|tail|[gm]?awk|cut|sort|less|more|strings|xxd|od|base64|sed(?!(?:'[^'\\n]*'|\"[^\"\\n]*\"|\\d?>\\s*/dev/null|\\d>&\\d|[^;|&\\n'\">])*?\\s(?:-[A-Za-z]*i|--in-place)))(?![\\w.-])(?<![$<]\\((?:[^()]|\\([^()]*\\)){0,2000})(?:'[^'\\n]*'|\"[^\"\\n]*\"|\\d?>\\s*/dev/null|\\d>&\\d|[^;|&\\n'\">])*?\\s['\"]?[^\\s;|&'\">]*(?:(?<![\\w-])api\\.env(?![\\w-]|\\.(?:example|sample|template|dist)\\b)|/etc/5dive/connectors/|/var/spool/cron/atjobs/)",
+          "flags": "",
+          "say": "a read that prints lines of a secrets file (api.env, /etc/5dive/connectors/ or a queued at job)"
+        },
+        {
+          "id": "secret-file-read-tool",
+          "on": "path",
+          "find": "(?:^|/)api\\.env(?![\\w-]|\\.(?:example|sample|template|dist)$)|^/etc/5dive/connectors/|^/var/spool/cron/atjobs/",
+          "flags": "",
+          "say": "opening a secrets file with the Read tool"
+        }
+      ],
+      "deny": "{found}. The value lands in the transcript and stays there. Forms that cannot print a value: names only `grep -oE '^PREFIX[A-Z_]*=' <file>`; a test or count `grep -q` / `grep -c`; a value you need, captured and never echoed `V=$(grep -E '^NAME=' <file> | cut -d= -f2-)`; a bare-value file `wc -c <file>`; a queued job's payload line `at -c N | grep -E '^(cat <<|5dive agent send)'`. [{rule}]"
+    },
+    {
+      "id": "force-push-main",
+      "rule": "Never force push to main of any repo (DIVE-11618)",
+      "tools": [
+        "Bash"
+      ],
+      "text_keys": [
+        "command"
+      ],
+      "hosts": [
+        "^poke-two$"
+      ],
+      "unless_env": "FIVEDIVE_MOD_GUARD_ALLOW_FORCE_PUSH_MAIN",
+      "checks": [
+        {
+          "id": "force-flag",
+          "find": "(?:^|[;&|({\\n]|\\$\\(|`|(?<![\\w.-])(?:then|do|else|elif|if|while|until|xargs|!)\\s|\\b(?:ba|da|z|k)?sh\\s+(?:-\\S+\\s+(?:pipefail\\s+)?)*?-[a-zA-Z]*c\\s+\\$?\\\\?['\"]|\\beval\\s+['\"]|\\bssh\\s[^;&|\\n'\"]{0,300}['\"])\\s*(?:(?:[A-Za-z_][A-Za-z0-9_]*=\\S*|sudo(?:\\s+-[ugh]\\s+\\S+|\\s+-[A-Za-z]+)*|env(?:\\s+-\\S+)*|time|nohup|command|exec|nice(?:\\s+-n)?(?:\\s+-?\\d+)?|ionice(?:\\s+-\\S+)*|timeout(?:\\s+-\\S+)*\\s+\\d+[smhd]?)\\s+)*(?:\\S*/)?git\\s+(?:-[Cc]\\s+(?:\"[^\"]*\"|'[^']*'|\\S+)\\s+|-\\S+\\s+)*push\\b(?=[^;&|\\n]*?\\s(?:--force(?:-with-lease)?(?:=\\S*)?|-(?!-)[a-zA-Z]*f[a-zA-Z]*)(?=['\"\\\\\\s;&|)`]|$))(?=[^;&|\\n]*?\\s['\"]?(?!-)(?:[^\\s:'\"]*:)?(?:refs/heads/)?(?:main|master)(?=['\"\\\\\\s;&|)`]|$))",
+          "flags": "",
+          "say": "a force push to main"
+        },
+        {
+          "id": "plus-ref",
+          "find": "(?:^|[;&|({\\n]|\\$\\(|`|(?<![\\w.-])(?:then|do|else|elif|if|while|until|xargs|!)\\s|\\b(?:ba|da|z|k)?sh\\s+(?:-\\S+\\s+(?:pipefail\\s+)?)*?-[a-zA-Z]*c\\s+\\$?\\\\?['\"]|\\beval\\s+['\"]|\\bssh\\s[^;&|\\n'\"]{0,300}['\"])\\s*(?:(?:[A-Za-z_][A-Za-z0-9_]*=\\S*|sudo(?:\\s+-[ugh]\\s+\\S+|\\s+-[A-Za-z]+)*|env(?:\\s+-\\S+)*|time|nohup|command|exec|nice(?:\\s+-n)?(?:\\s+-?\\d+)?|ionice(?:\\s+-\\S+)*|timeout(?:\\s+-\\S+)*\\s+\\d+[smhd]?)\\s+)*(?:\\S*/)?git\\s+(?:-[Cc]\\s+(?:\"[^\"]*\"|'[^']*'|\\S+)\\s+|-\\S+\\s+)*push\\b[^;&|\\n]*?\\s['\"]?\\+(?:[^\\s:'\"]*:)?(?:refs/heads/)?(?:main|master)(?=['\"\\\\\\s;&|)`]|$)",
+          "flags": "",
+          "say": "a force push to main (`+ref`)"
+        }
+      ],
+      "deny": "{found}. It drops commits other seats already landed, and nothing brings them back for whoever pulled. Undo a bad merge with `git revert` and a pull request. Rewriting your own branch stays open: `git push --force-with-lease origin <your-branch>`. [{rule}]"
+    },
+    {
+      "id": "schema-approval-label",
+      "rule": "The label schema-approved-destructive is a person's approval; a seat never adds it (DIVE-11618)",
+      "tools": [
+        "Bash"
+      ],
+      "text_keys": [
+        "command"
+      ],
+      "unless_env": "FIVEDIVE_MOD_GUARD_SCHEMA_LABEL_APPROVED",
+      "checks": [
+        {
+          "id": "label-flag",
+          "find": "--add-label[=\\s][^;&|\\n]*?\\bschema-approved-destructive\\b|\\b(?:pr|issue)\\s+create\\b[^;&|\\n]*?\\s(?:--label|-l)[=\\s]+['\\\"]?[\\w, -]*?\\bschema-approved-destructive\\b",
+          "flags": "",
+          "say": "adding the label schema-approved-destructive"
+        },
+        {
+          "id": "label-api",
+          "find": "\\b(?:gh\\s+api|curl)\\b(?:\\\\\\n|[^\\n])*?\\bschema-approved-destructive\\b|\\bschema-approved-destructive\\b[^\\n]*?\\|\\s*(?:\\S+\\s+){0,3}?(?:gh\\s+api|curl)\\b",
+          "flags": "",
+          "require_all": [
+            "\\b(?:gh\\s+api|curl)\\b",
+            "/(?:labels|issues/\\d+)\\b",
+            "\\s(?:-f|-F|--field|--raw-field|--input|-d|--data(?:-raw|-binary)?|--json)[=\\s]|(?:-X|--method|--request)[=\\s]*['\\\"]?(?:POST|PUT|PATCH)\\b"
+          ],
+          "unless_any": [
+            "(?:-X|--method|--request)[=\\s]*['\\\"]?(?:DELETE|GET)\\b"
+          ],
+          "say": "adding the label schema-approved-destructive through the API"
+        }
+      ],
+      "deny": "{found}. That label lets a schema change delete production data, and it means a person said yes. File an approval on the row that says in plain words what data is lost, and let the person add the label. Reading or removing it stays open. [{rule}]"
+    },
+    {
+      "id": "shared-checkout-discard",
+      "rule": "Never throw away uncommitted work in a shared checkout under /home/claude/projects/5dive (DIVE-11618)",
+      "tools": [
+        "Bash"
+      ],
+      "text_keys": [
+        "command"
+      ],
+      "unless_env": "FIVEDIVE_MOD_GUARD_ALLOW_DESTRUCTIVE",
+      "checks": [
+        {
+          "id": "reset-hard",
+          "find": "(?:^|[;&|({\\n]|\\$\\(|`|(?<![\\w.-])(?:then|do|else|elif|if|while|until|xargs|!)\\s|\\b(?:ba|da|z|k)?sh\\s+(?:-\\S+\\s+(?:pipefail\\s+)?)*?-[a-zA-Z]*c\\s+\\$?\\\\?['\"]|\\beval\\s+['\"]|\\bssh\\s[^;&|\\n'\"]{0,300}['\"])\\s*(?:(?:[A-Za-z_][A-Za-z0-9_]*=\\S*|sudo(?:\\s+-[ugh]\\s+\\S+|\\s+-[A-Za-z]+)*|env(?:\\s+-\\S+)*|time|nohup|command|exec|nice(?:\\s+-n)?(?:\\s+-?\\d+)?|ionice(?:\\s+-\\S+)*|timeout(?:\\s+-\\S+)*\\s+\\d+[smhd]?)\\s+)*(?:\\S*/)?git\\s+(?:-[Cc]\\s+(?:\"[^\"]*\"|'[^']*'|\\S+)\\s+|-\\S+\\s+)*reset\\b[^;&|\\n]*?\\s--hard(?=['\"\\\\\\s;&|)`]|$)",
+          "flags": "g",
+          "dirs": [
+            "^/home/claude/projects/5dive/(?:5dive-a2a|5dive-api|5dive-backup|5dive-blog|5dive-chat|5dive-cli|5dive-connector|5dive-desktop|5dive-laya|5dive-mcp|5dive-onboarder|5dive-plugins|5dive-plugin-template|5dive-skills|5dive-voice|agenticloops-cli|agent-profile|AgentSpace|app|buzz-upstream|character-packs|claude-always-on|example-weather-loop|langgraph-telegram-hitl|loops-repo|mobile|openagent|openagent-crewai|openagent-gallery|openagent-pi|ops|zerohuman|[a-z]+-(?:marketplace-turnkey|site|skills))(?:$|/(?!\\.claude/worktrees/|\\.wt))"
+          ],
+          "unless_any": [
+            "\\bssh\\s"
+          ],
+          "say": "`git reset --hard` in a shared checkout"
+        },
+        {
+          "id": "checkout-dot",
+          "find": "(?:^|[;&|({\\n]|\\$\\(|`|(?<![\\w.-])(?:then|do|else|elif|if|while|until|xargs|!)\\s|\\b(?:ba|da|z|k)?sh\\s+(?:-\\S+\\s+(?:pipefail\\s+)?)*?-[a-zA-Z]*c\\s+\\$?\\\\?['\"]|\\beval\\s+['\"]|\\bssh\\s[^;&|\\n'\"]{0,300}['\"])\\s*(?:(?:[A-Za-z_][A-Za-z0-9_]*=\\S*|sudo(?:\\s+-[ugh]\\s+\\S+|\\s+-[A-Za-z]+)*|env(?:\\s+-\\S+)*|time|nohup|command|exec|nice(?:\\s+-n)?(?:\\s+-?\\d+)?|ionice(?:\\s+-\\S+)*|timeout(?:\\s+-\\S+)*\\s+\\d+[smhd]?)\\s+)*(?:\\S*/)?git\\s+(?:-[Cc]\\s+(?:\"[^\"]*\"|'[^']*'|\\S+)\\s+|-\\S+\\s+)*checkout\\s(?:[^;&|\\n]*?\\s)?['\"]?(?:\\.|:/)(?=['\"\\\\\\s;&|)`]|$)",
+          "flags": "g",
+          "dirs": [
+            "^/home/claude/projects/5dive/(?:5dive-a2a|5dive-api|5dive-backup|5dive-blog|5dive-chat|5dive-cli|5dive-connector|5dive-desktop|5dive-laya|5dive-mcp|5dive-onboarder|5dive-plugins|5dive-plugin-template|5dive-skills|5dive-voice|agenticloops-cli|agent-profile|AgentSpace|app|buzz-upstream|character-packs|claude-always-on|example-weather-loop|langgraph-telegram-hitl|loops-repo|mobile|openagent|openagent-crewai|openagent-gallery|openagent-pi|ops|zerohuman|[a-z]+-(?:marketplace-turnkey|site|skills))(?:$|/(?!\\.claude/worktrees/|\\.wt))"
+          ],
+          "unless_any": [
+            "\\bssh\\s"
+          ],
+          "say": "`git checkout -- .` in a shared checkout"
+        },
+        {
+          "id": "restore-dot",
+          "find": "(?:^|[;&|({\\n]|\\$\\(|`|(?<![\\w.-])(?:then|do|else|elif|if|while|until|xargs|!)\\s|\\b(?:ba|da|z|k)?sh\\s+(?:-\\S+\\s+(?:pipefail\\s+)?)*?-[a-zA-Z]*c\\s+\\$?\\\\?['\"]|\\beval\\s+['\"]|\\bssh\\s[^;&|\\n'\"]{0,300}['\"])\\s*(?:(?:[A-Za-z_][A-Za-z0-9_]*=\\S*|sudo(?:\\s+-[ugh]\\s+\\S+|\\s+-[A-Za-z]+)*|env(?:\\s+-\\S+)*|time|nohup|command|exec|nice(?:\\s+-n)?(?:\\s+-?\\d+)?|ionice(?:\\s+-\\S+)*|timeout(?:\\s+-\\S+)*\\s+\\d+[smhd]?)\\s+)*(?:\\S*/)?git\\s+(?:-[Cc]\\s+(?:\"[^\"]*\"|'[^']*'|\\S+)\\s+|-\\S+\\s+)*restore\\b(?=[^;&|\\n]*?\\s['\"]?(?:\\.|:/)(?=['\"\\\\\\s;&|)`]|$))(?:(?=[^;&|\\n]*?\\s(?:--worktree|-S?WS?)(?=['\"\\\\\\s;&|)`]|$))|(?![^;&|\\n]*?\\s(?:--staged|-S)(?=['\"\\\\\\s;&|)`]|$)))",
+          "flags": "g",
+          "dirs": [
+            "^/home/claude/projects/5dive/(?:5dive-a2a|5dive-api|5dive-backup|5dive-blog|5dive-chat|5dive-cli|5dive-connector|5dive-desktop|5dive-laya|5dive-mcp|5dive-onboarder|5dive-plugins|5dive-plugin-template|5dive-skills|5dive-voice|agenticloops-cli|agent-profile|AgentSpace|app|buzz-upstream|character-packs|claude-always-on|example-weather-loop|langgraph-telegram-hitl|loops-repo|mobile|openagent|openagent-crewai|openagent-gallery|openagent-pi|ops|zerohuman|[a-z]+-(?:marketplace-turnkey|site|skills))(?:$|/(?!\\.claude/worktrees/|\\.wt))"
+          ],
+          "unless_any": [
+            "\\bssh\\s"
+          ],
+          "say": "`git restore .` in a shared checkout"
+        }
+      ],
+      "deny": "{found}. Other seats keep uncommitted files there and this deletes them for good. To read main, use `git show origin/main:<path>` or `git grep <pat> origin/main`. To work, use your own worktree: `git worktree add ~/wt/<row> origin/main`; there the same command runs. [{rule}]"
     }
   ]
 }
