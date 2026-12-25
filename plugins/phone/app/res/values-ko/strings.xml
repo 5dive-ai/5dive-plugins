@@ -11,7 +11,9 @@
   <string name="confirm_button">연결</string>
   <string name="wait_title">연결하는 중…</string>
   <string name="switch_title">스위치 하나만 남았어요</string>
-  <string name="switch_body">아래를 누르고 5dive Phone을 선택해 켜세요.\n\nAndroid에서 제한되었다고 하면 여기로 돌아오세요.</string>
+  <string name="switch_body">아래를 누르고 5dive Phone을 선택해 켜세요. 목록에 없으면 “설치된 앱”을 열어 보세요.\n\nAndroid가 막으면 여기로 돌아오세요.</string>
+  <string name="notes_body">알림이 꺼져 있어요. AI 직원이 쓸 때 화면이 켜지지 않을 수 있어요.</string>
+  <string name="notes_button">알림 허용</string>
   <string name="switch_button">스위치 열기</string>
   <string name="blocked_title">Android가 스위치를 막았어요</string>
   <string name="blocked_body">웹사이트에서 받은 앱은 모두 그래요.\n\n1. 아래를 누르고 5dive Phone을 선택하세요\n2. 위쪽 ⋮를 누르고 제한된 설정을 허용하세요\n3. 여기로 돌아오세요</string>

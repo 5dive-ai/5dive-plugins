@@ -23,6 +23,10 @@ final class Store {
         try { return (int) c.getPackageManager().getPackageInfo(c.getPackageName(), 0).getLongVersionCode(); }
         catch (android.content.pm.PackageManager.NameNotFoundException e) { return 0; }
     }
+    /** Android's own question about notifications: put to the owner once by itself, later only from the button. */
+    static boolean asked(Context c) { return p(c).getBoolean("asked", false); }
+    static void asked(Context c, boolean on) { p(c).edit().putBoolean("asked", on).commit(); }
+    static boolean notes(Context c) { return c.getSystemService(android.app.NotificationManager.class).areNotificationsEnabled(); }
     static void forget(Context c) { p(c).edit().remove("url").remove("token").commit(); }
     static String log(Context c) { return p(c).getString("log", ""); }
     static synchronized void log(Context c, String line) {

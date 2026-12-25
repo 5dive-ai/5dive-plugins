@@ -11,7 +11,9 @@
   <string name="confirm_button">Падключыць</string>
   <string name="wait_title">Падключаем…</string>
   <string name="switch_title">Застаўся адзін пераключальнік</string>
-  <string name="switch_body">Націсніце ніжэй, выберыце 5dive Phone і ўключыце.\n\nКалі Android напіша, што налада абмежавана, вярніцеся сюды.</string>
+  <string name="switch_body">Націсніце ніжэй, выберыце 5dive Phone і ўключыце. Няма ў спісе? Глядзіце ў раздзеле «Усталяваныя праграмы».\n\nКалі Android яго заблакуе, вярніцеся сюды.</string>
+  <string name="notes_body">Апавяшчэнні выключаны, таму тэлефон можа не прачнуцца, калі ён спатрэбіцца ШІ-супрацоўніку.</string>
+  <string name="notes_button">Дазволіць апавяшчэнні</string>
   <string name="switch_button">Адкрыць пераключальнік</string>
   <string name="blocked_title">Android заблакаваў пераключальнік</string>
   <string name="blocked_body">Так бывае з любой праграмай з сайта.\n\n1. Націсніце ніжэй і выберыце 5dive Phone\n2. Націсніце ⋮ уверсе і дазвольце абмежаваныя налады\n3. Вярніцеся сюды</string>

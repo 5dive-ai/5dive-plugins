@@ -11,7 +11,9 @@
   <string name="confirm_button">اتصال</string>
   <string name="wait_title">جارٍ الاتصال…</string>
   <string name="switch_title">بقي مفتاح واحد</string>
-  <string name="switch_body">انقر أدناه واختر 5dive Phone ثم فعّله.\n\nإذا قال Android إن الإعداد مقيَّد، فارجع إلى هنا.</string>
+  <string name="switch_body">انقر أدناه واختر 5dive Phone ثم فعّله. ليس في القائمة؟ ابحث ضمن «التطبيقات المثبتة».\n\nإذا حظره Android، فارجع إلى هنا.</string>
+  <string name="notes_body">الإشعارات متوقفة، لذلك قد تبقى شاشة الهاتف مطفأة عندما يحتاجه موظف الذكاء الاصطناعي.</string>
+  <string name="notes_button">السماح بالإشعارات</string>
   <string name="switch_button">فتح المفتاح</string>
   <string name="blocked_title">حظر Android المفتاح</string>
   <string name="blocked_body">يفعل ذلك مع أي تطبيق من موقع ويب.\n\n1. انقر أدناه واختر 5dive Phone\n2. انقر ⋮ في الأعلى ثم اسمح بالإعدادات المقيَّدة\n3. ارجع إلى هنا</string>

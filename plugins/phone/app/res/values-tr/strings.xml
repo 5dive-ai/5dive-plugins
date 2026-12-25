@@ -11,7 +11,9 @@
   <string name="confirm_button">Bağlan</string>
   <string name="wait_title">Bağlanıyor…</string>
   <string name="switch_title">Tek bir anahtar kaldı</string>
-  <string name="switch_body">Aşağıya dokunun, 5dive Phone\'u seçin ve açın.\n\nAndroid kısıtlı olduğunu söylerse buraya dönün.</string>
+  <string name="switch_body">Aşağıya dokunun, 5dive Phone\'u seçin ve açın. Listede yok mu? “Yüklü uygulamalar” bölümüne bakın.\n\nAndroid engellerse buraya dönün.</string>
+  <string name="notes_body">Bildirimler kapalı. Yapay zekâ çalışanınız kullanmak istediğinde telefon uyanmayabilir.</string>
+  <string name="notes_button">Bildirimlere izin ver</string>
   <string name="switch_button">Anahtarı aç</string>
   <string name="blocked_title">Android anahtarı engelledi</string>
   <string name="blocked_body">Bunu web sitesinden gelen her uygulamaya yapar.\n\n1. Aşağıya dokunup 5dive Phone\'u seçin\n2. Üstteki ⋮ simgesine dokunup kısıtlanmış ayarlara izin verin\n3. Buraya dönün</string>

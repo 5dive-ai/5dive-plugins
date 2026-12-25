@@ -49,6 +49,8 @@ and so does the switch: `python3 tests/phone_control_unit.py`.
 ## What it keeps to
 
 - It is off until the owner turns it on, on the phone.
+- It asks for notifications only because some phones (Samsung) will not let it turn the screen on without
+  them. It sends none.
 - A setup link works once, for 30 minutes, and a new one ends the one before it. Opening a link only
   asks: the owner reads which server it is and taps Connect.
 - One phone at a time. Pairing another one ends the first.

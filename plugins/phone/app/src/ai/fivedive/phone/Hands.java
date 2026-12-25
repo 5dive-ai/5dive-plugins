@@ -16,6 +16,7 @@ import android.os.Bundle;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Base64;
+import android.util.Log;
 import android.view.Display;
 import android.view.KeyEvent;
 import android.view.WindowManager;
@@ -24,6 +25,7 @@ import java.io.ByteArrayOutputStream;
 import java.util.TreeSet;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -43,10 +45,12 @@ final class Hands {
             if (!op.equals("info") && !op.equals("apps")) s.busy();
             if (!reads) mine(cmd);
             if (Store.stopped(s)) throw new No("stopped");
+            boolean dark = op.equals("info") || op.equals("apps") || wakes(cmd);
+            if (!dark && !lit(0)) throw new No("the screen is off");
             switch (op) {
                 case "info": info(r); break;
                 case "apps": r.put("apps", new JSONArray(apps())); break;
-                case "ui": settle(); r.put("xml", Screen.xml(root())); s.log(s.getString(R.string.log_saw, name(pkg()))); break;
+                case "ui": settle(); r.put("xml", ui()); s.log(s.getString(R.string.log_saw, name(pkg()))); break;
                 case "shot": r.put("png", shot()); s.log(s.getString(R.string.log_shot, name(pkg()))); break;
                 case "open": open(cmd); break;
                 case "tap": swipe(cmd.getInt("x"), cmd.getInt("y"), cmd.getInt("x"), cmd.getInt("y"), 60); s.log(s.getString(R.string.log_tapped, name(pkg()))); break;
@@ -71,9 +75,48 @@ final class Hands {
     private void mine(JSONObject cmd) throws Exception {
         String op = cmd.getString("op"), k = cmd.optString("key");
         if (s.getPackageName().equals(cmd.optString("app"))) throw new No("5dive Phone is the owner's to open");
-        boolean leaves = op.equals("open") || (op.equals("key") && (k.equals("home") || k.equals("3") || k.equals("4") || k.equals("wakeup") || k.equals("224")));
+        boolean leaves = op.equals("open") || (op.equals("key") && (k.equals("home") || k.equals("3") || k.equals("4") || wakes(cmd)));
         if (!leaves && s.getPackageName().equals(pkg())) throw new No("5dive Phone is on the screen, and only the owner uses it: press home first");
     }
+
+    private static boolean wakes(JSONObject cmd) { String k = cmd.optString("key"); return cmd.optString("op").equals("key") && (k.equals("wakeup") || k.equals("224")); }
+
+    /** Is the screen on, now or within `ms`? */
+    private boolean lit(long ms) {
+        PowerManager p = (PowerManager) s.getSystemService(Context.POWER_SERVICE);
+        for (long end = SystemClock.uptimeMillis() + ms; !p.isInteractive(); SystemClock.sleep(100)) if (SystemClock.uptimeMillis() >= end) return false;
+        return true;
+    }
+
+    /** Two ways, because some phones refuse the first. The answer is what the screen did, not what was asked of it. */
+    @SuppressWarnings("deprecation")
+    private void wake() throws No {
+        if (lit(0)) return;
+        ((PowerManager) s.getSystemService(Context.POWER_SERVICE)).newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE, "5dive:wake").acquire(15000);
+        if (lit(1500)) { Log.i("5dive", "screen on: wake lock"); return; }
+        Wake.up = true;
+        s.startActivity(new Intent(s, Wake.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+        boolean on = lit(2500);
+        for (int i = 0; i < 20 && Wake.up; i++) SystemClock.sleep(100);      // our page is gone before the next step
+        Wake.up = false;
+        if (!on) throw new No("the screen did not turn on" + (Store.notes(s) ? "" : ": notifications are off"));
+        Log.i("5dive", "screen on: page");
+    }
+
+    /**
+     * The screen for the reader. Android 14 and newer keeps its own questions to the owner (may this app
+     * see your contacts?) from an app like this one: it hands over an empty screen. That is said, not guessed around.
+     */
+    private String ui() {
+        AccessibilityNodeInfo n = root();
+        String x = Screen.xml(n), who = n == null || n.getPackageName() == null ? "" : n.getPackageName().toString();
+        boolean asks = who.isEmpty() || who.endsWith(".permissioncontroller") || who.endsWith(".packageinstaller");
+        boolean empty = !WORDS.matcher(x).find();
+        boolean locked = ((KeyguardManager) s.getSystemService(Context.KEYGUARD_SERVICE)).isKeyguardLocked();
+        return asks && empty && !locked ? x.replaceFirst("<hierarchy", "<hierarchy hidden=\"true\"") : x;
+    }
+    private static final Pattern WORDS = Pattern.compile(" (?:text|content-desc)=\"[^\"]");
 
     private AccessibilityNodeInfo root() {
         for (int i = 0; i < 8; i++) {
@@ -184,11 +227,7 @@ final class Hands {
             case "move_end": return;                                      // erase works on both sides of the cursor
             case "61": code = KeyEvent.KEYCODE_TAB; break;
             case "19": case "20": case "21": case "22": code = Integer.parseInt(k); break;
-            case "224": case "wakeup":
-                PowerManager.WakeLock w = ((PowerManager) s.getSystemService(Context.POWER_SERVICE)).newWakeLock(
-                        PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE, "5dive:wake");
-                w.acquire(15000);
-                return;
+            case "224": case "wakeup": wake(); return;
             case "82": case "menu": {                                     // a swipe-only lock opens on a swipe up
                 Point p = new Point();
                 ((WindowManager) s.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealSize(p);

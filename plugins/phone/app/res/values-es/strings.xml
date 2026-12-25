@@ -11,7 +11,9 @@
   <string name="confirm_button">Conectar</string>
   <string name="wait_title">Conectando…</string>
   <string name="switch_title">Falta un interruptor</string>
-  <string name="switch_body">Toca abajo, elige 5dive Phone y actívalo.\n\nSi Android dice que está restringido, vuelve aquí.</string>
+  <string name="switch_body">Toca abajo, elige 5dive Phone y actívalo. ¿No está en la lista? Mira en «Aplicaciones instaladas».\n\nSi Android lo bloquea, vuelve aquí.</string>
+  <string name="notes_body">Las notificaciones están desactivadas, así que el teléfono puede no despertarse cuando tu empleado de IA lo necesite.</string>
+  <string name="notes_button">Permitir notificaciones</string>
   <string name="switch_button">Abrir el interruptor</string>
   <string name="blocked_title">Android bloqueó el interruptor</string>
   <string name="blocked_body">Lo hace con cualquier app de una web.\n\n1. Toca abajo y elige 5dive Phone\n2. Toca ⋮ arriba y permite los ajustes restringidos\n3. Vuelve aquí</string>

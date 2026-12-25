@@ -49,6 +49,9 @@ command again: the new port is found on its own. No port to ask for, no new code
 - Type in any language, with emoji and line breaks: the text is pasted, so a line break never
   sends. An Enter that sends is its own step: `{"op":"key","key":"enter","kind":"send"}`.
 - A refused screen read (a bank app's secure screen, a game) reads empty: take a screenshot.
+- "Android is asking your owner something": a permission question only they may answer. Tell them what the
+  screenshot shows and wait, or press `back`. Do not tap at it by position: that is refused.
+- Exit 69 with "screen is off" or "locked": nothing was done. Send the owner the words it prints.
 
 ## Sending, posting, paying, deleting
 
