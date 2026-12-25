@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="service_summary">يتيح لموظف الذكاء الاصطناعي استخدام هذا الهاتف</string>
+  <string name="service_about">يستطيع موظف الذكاء الاصطناعي رؤية هذه الشاشة والنقر والكتابة نيابةً عنك. يبقى متوقفًا حتى تفعّله. تظهر علامة على الشاشة عند الاتصال، وزر «إيقاف» ينهيه فورًا.</string>
+  <string name="unpaired_title">امسح الرمز</string>
+  <string name="unpaired_body">في التطبيق الذي تتحدث فيه مع موظف الذكاء الاصطناعي، افتح الإعدادات ثم «التحكم بالهاتف». امسح الرمز بكاميرا هذا الهاتف.</string>
+  <string name="confirm_title">هل تسمح لموظف الذكاء الاصطناعي باستخدام هذا الهاتف؟</string>
+  <string name="confirm_body">لن يستجيب إلا لخادمك:\n%1$s</string>
+  <string name="other_title">هل هذا خادمك؟</string>
+  <string name="other_body">%1$s\n\nاتصل فقط إذا كنت تعرف هذا العنوان. سيتمكن من رؤية هذا الهاتف واستخدامه.</string>
+  <string name="confirm_button">اتصال</string>
+  <string name="wait_title">جارٍ الاتصال…</string>
+  <string name="switch_title">بقي مفتاح واحد</string>
+  <string name="switch_body">انقر أدناه واختر 5dive Phone ثم فعّله.\n\nإذا قال Android إن الإعداد مقيَّد، فارجع إلى هنا.</string>
+  <string name="switch_button">فتح المفتاح</string>
+  <string name="blocked_title">حظر Android المفتاح</string>
+  <string name="blocked_body">يفعل ذلك مع أي تطبيق من موقع ويب.\n\n1. انقر أدناه واختر 5dive Phone\n2. انقر ⋮ في الأعلى ثم اسمح بالإعدادات المقيَّدة\n3. ارجع إلى هنا</string>
+  <string name="blocked_button">السماح</string>
+  <string name="on_title">جاهز</string>
+  <string name="on_body">يستطيع موظف الذكاء الاصطناعي استخدام هذا الهاتف. أبقِه على الشاحن.</string>
+  <string name="offline_title">جارٍ البحث عن خادمك…</string>
+  <string name="offline_body">يتصل تلقائيًا عندما يكون هذا الهاتف متصلًا بالإنترنت.</string>
+  <string name="stop_button">إيقاف</string>
+  <string name="stopped_title">متوقف</string>
+  <string name="stopped_body">لا يستطيع موظف الذكاء الاصطناعي رؤية هذا الهاتف أو لمسه.</string>
+  <string name="start_button">البدء من جديد</string>
+  <string name="lately">آخر الخطوات</string>
+  <string name="bad_code">انتهت صلاحية هذا الرمز. احصل على رمز جديد من الإعدادات، «التحكم بالهاتف».</string>
+  <string name="bad_link">هذا ليس رمز إعداد، لذلك لم يُستخدم.</string>
+  <string name="no_net">تعذّر الوصول إلى خادمك. تحقق من الإنترنت على هذا الهاتف وانقر «اتصال» مرة أخرى.</string>
+  <string name="sign_idle">5dive يعمل</string>
+  <string name="sign_busy">موظف الذكاء الاصطناعي يستخدم هذا الهاتف</string>
+  <string name="update_button">تنزيل التحديث</string>
+  <string name="log_stop">ضغطت على «إيقاف»</string>
+  <string name="log_saw">عرض: %1$s</string>
+  <string name="log_shot">لقطة شاشة: %1$s</string>
+  <string name="log_opened">فتح: %1$s</string>
+  <string name="log_link">فتح رابطًا</string>
+  <string name="log_tapped">نقر في: %1$s</string>
+  <string name="log_swiped">تمرير في: %1$s</string>
+  <string name="log_typed">كتابة في: %1$s</string>
+  <string name="the_screen">الشاشة</string>
+</resources>

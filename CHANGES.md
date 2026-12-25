@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Added — phone 0.4.0: Phone control, turned on in the app and paired by a code (DIVE-11581)
+
+- `plugins/phone` synced from 5dive-ai/5dive-phone 0.4.0 (`bash tests/phone_mirror.sh sync`). `phone app on|off|status|link` runs one relay for the whole server as its own locked-down service behind the server's HTTPS, with no port opened; the signed 5dive Phone app is served from the server's own page. Off until the owner turns it on. The way without the app is unchanged. Details: 5dive-phone's CHANGES.md. Merge 5dive-phone first.
+
 ### Fixed — browser 1.120.0 mirror: the owner's answer in the app reaches the agent, and the list shows only what waits (DIVE-11554)
 
 - `plugins/browser` re-synced byte for byte from 5dive-ai/5dive-browser 1.120.0. Approve or Decline in the 5dive app now tells the asking agent at once, one message per answer.

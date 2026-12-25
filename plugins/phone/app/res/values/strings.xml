@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <style name="App" parent="android:Theme.Material.NoActionBar">
+    <item name="android:windowBackground">#0B0D10</item><item name="android:colorAccent">#2F7CFF</item>
+    <item name="android:statusBarColor">#0B0D10</item><item name="android:navigationBarColor">#0B0D10</item>
+  </style>
+  <string name="app" translatable="false">5dive Phone</string>
+  <string name="service_summary">Lets your AI employee use this phone</string>
+  <string name="service_about">Your AI employee can see this screen, tap and type for you. It is off until you turn it on. A sign on the screen shows when it is connected, and Stop ends it at once.</string>
+  <string name="unpaired_title">Scan the code</string>
+  <string name="unpaired_body">In the app where you talk to your AI employee, open Settings, then Phone control. Scan the code with this phone\'s camera.</string>
+  <string name="confirm_title">Let your AI employee use this phone?</string>
+  <string name="confirm_body">It will answer only to your server:\n%1$s</string>
+  <string name="other_title">Is this your server?</string>
+  <string name="other_body">%1$s\n\nConnect only if you know this address. It will be able to see and use this phone.</string>
+  <string name="confirm_button">Connect</string>
+  <string name="wait_title">Connecting…</string>
+  <string name="switch_title">One switch left</string>
+  <string name="switch_body">Tap below, choose 5dive Phone, and turn it on.\n\nIf Android says “Restricted”, come back here.</string>
+  <string name="switch_button">Open the switch</string>
+  <string name="blocked_title">Android blocked the switch</string>
+  <string name="blocked_body">It does this for any app from a website.\n\n1. Tap below and choose 5dive Phone\n2. Tap ⋮ at the top, then “Allow restricted settings”\n3. Come back here</string>
+  <string name="blocked_button">Allow it</string>
+  <string name="on_title">Ready</string>
+  <string name="on_body">Your AI employee can use this phone. Keep it on a charger.</string>
+  <string name="offline_title">Looking for your server…</string>
+  <string name="offline_body">It connects by itself when this phone is online.</string>
+  <string name="stop_button">Stop</string>
+  <string name="stopped_title">Stopped</string>
+  <string name="stopped_body">Your AI employee cannot see or touch this phone.</string>
+  <string name="start_button">Start again</string>
+  <string name="lately">Lately</string>
+  <string name="bad_code">This code has expired. Get a new one in Settings, Phone control.</string>
+  <string name="bad_link">This is not a setup code, so it was not used.</string>
+  <string name="no_net">Could not reach your server. Check the internet on this phone and tap Connect again.</string>
+  <string name="sign_idle">5dive on</string>
+  <string name="sign_busy">AI employee is using this phone</string>
+  <string name="update_button">Get the update</string>
+  <string name="log_stop">You pressed Stop</string>
+  <string name="log_saw">Looked at %1$s</string>
+  <string name="log_shot">Took a picture of %1$s</string>
+  <string name="log_opened">Opened %1$s</string>
+  <string name="log_link">Opened a link</string>
+  <string name="log_tapped">Tapped in %1$s</string>
+  <string name="log_swiped">Swiped in %1$s</string>
+  <string name="log_typed">Typed in %1$s</string>
+  <string name="the_screen">the screen</string>
+</resources>

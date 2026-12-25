@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- isAccessibilityTool stays unset: this is not an aid for a disability, and saying so would be false. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeWindowsChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows|flagInputMethodEditor"
+    android:canPerformGestures="true" android:canRetrieveWindowContent="true" android:canTakeScreenshot="true"
+    android:notificationTimeout="50" android:settingsActivity="ai.fivedive.phone.MainActivity"
+    android:summary="@string/service_summary" android:description="@string/service_about"/>

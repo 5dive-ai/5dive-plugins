@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="service_summary">Lässt Ihren KI-Mitarbeiter dieses Telefon benutzen</string>
+  <string name="service_about">Ihr KI-Mitarbeiter kann diesen Bildschirm sehen und für Sie tippen und schreiben. Es ist aus, bis Sie es einschalten. Ein Zeichen auf dem Bildschirm zeigt die Verbindung an, und Stopp beendet sie sofort.</string>
+  <string name="unpaired_title">Code scannen</string>
+  <string name="unpaired_body">Öffnen Sie in der App, in der Sie mit Ihrem KI-Mitarbeiter sprechen, die Einstellungen und dann Telefonsteuerung. Scannen Sie den Code mit der Kamera dieses Telefons.</string>
+  <string name="confirm_title">Darf Ihr KI-Mitarbeiter dieses Telefon benutzen?</string>
+  <string name="confirm_body">Es hört nur auf Ihren Server:\n%1$s</string>
+  <string name="other_title">Ist das Ihr Server?</string>
+  <string name="other_body">%1$s\n\nVerbinden Sie nur, wenn Sie diese Adresse kennen. Sie kann dieses Telefon dann sehen und benutzen.</string>
+  <string name="confirm_button">Verbinden</string>
+  <string name="wait_title">Verbindung wird hergestellt…</string>
+  <string name="switch_title">Noch ein Schalter</string>
+  <string name="switch_body">Tippen Sie unten, wählen Sie 5dive Phone und schalten Sie es ein.\n\nMeldet Android eine Einschränkung, kommen Sie hierher zurück.</string>
+  <string name="switch_button">Schalter öffnen</string>
+  <string name="blocked_title">Android hat den Schalter gesperrt</string>
+  <string name="blocked_body">Das macht es bei jeder App von einer Website.\n\n1. Tippen Sie unten und wählen Sie 5dive Phone\n2. Tippen Sie oben auf ⋮ und lassen Sie eingeschränkte Einstellungen zu\n3. Kommen Sie hierher zurück</string>
+  <string name="blocked_button">Zulassen</string>
+  <string name="on_title">Bereit</string>
+  <string name="on_body">Ihr KI-Mitarbeiter kann dieses Telefon benutzen. Lassen Sie es am Ladegerät.</string>
+  <string name="offline_title">Ihr Server wird gesucht…</string>
+  <string name="offline_body">Es verbindet sich von selbst, sobald dieses Telefon online ist.</string>
+  <string name="stop_button">Stopp</string>
+  <string name="stopped_title">Gestoppt</string>
+  <string name="stopped_body">Ihr KI-Mitarbeiter kann dieses Telefon weder sehen noch berühren.</string>
+  <string name="start_button">Wieder starten</string>
+  <string name="lately">Zuletzt</string>
+  <string name="bad_code">Dieser Code ist abgelaufen. Einen neuen gibt es unter Einstellungen, Telefonsteuerung.</string>
+  <string name="bad_link">Das ist kein Einrichtungscode, daher wurde er nicht verwendet.</string>
+  <string name="no_net">Ihr Server ist nicht erreichbar. Prüfen Sie das Internet auf diesem Telefon und tippen Sie erneut auf Verbinden.</string>
+  <string name="sign_idle">5dive ist an</string>
+  <string name="sign_busy">KI-Mitarbeiter benutzt dieses Telefon</string>
+  <string name="update_button">Update herunterladen</string>
+  <string name="log_stop">Sie haben Stopp gedrückt</string>
+  <string name="log_saw">Angesehen: %1$s</string>
+  <string name="log_shot">Bildschirmfoto: %1$s</string>
+  <string name="log_opened">Geöffnet: %1$s</string>
+  <string name="log_link">Einen Link geöffnet</string>
+  <string name="log_tapped">Getippt: %1$s</string>
+  <string name="log_swiped">Gewischt: %1$s</string>
+  <string name="log_typed">Geschrieben: %1$s</string>
+  <string name="the_screen">der Bildschirm</string>
+</resources>

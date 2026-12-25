@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="service_summary">让你的 AI 员工使用这部手机</string>
+  <string name="service_about">你的 AI 员工可以查看此屏幕，并替你点按和输入。在你开启之前它一直关闭。连接时屏幕上会有标志，点“停止”会立即结束。</string>
+  <string name="unpaired_title">扫描二维码</string>
+  <string name="unpaired_body">在你与 AI 员工对话的应用中，打开“设置”，再打开“手机控制”。用这部手机的相机扫描二维码。</string>
+  <string name="confirm_title">让你的 AI 员工使用这部手机？</string>
+  <string name="confirm_body">它只听从你的服务器：\n%1$s</string>
+  <string name="other_title">这是你的服务器吗？</string>
+  <string name="other_body">%1$s\n\n只有认识这个地址时才连接。它将能查看和使用这部手机。</string>
+  <string name="confirm_button">连接</string>
+  <string name="wait_title">正在连接…</string>
+  <string name="switch_title">还差一个开关</string>
+  <string name="switch_body">点按下方，选择 5dive Phone，然后开启。\n\n如果 Android 提示受限，请回到这里。</string>
+  <string name="switch_button">打开开关页面</string>
+  <string name="blocked_title">Android 拦截了这个开关</string>
+  <string name="blocked_body">从网站安装的应用都会这样。\n\n1. 点按下方，选择 5dive Phone\n2. 点按顶部的 ⋮，允许受限制的设置\n3. 回到这里</string>
+  <string name="blocked_button">去允许</string>
+  <string name="on_title">已就绪</string>
+  <string name="on_body">你的 AI 员工可以使用这部手机了。请让它保持充电。</string>
+  <string name="offline_title">正在寻找你的服务器…</string>
+  <string name="offline_body">这部手机联网后会自动连接。</string>
+  <string name="stop_button">停止</string>
+  <string name="stopped_title">已停止</string>
+  <string name="stopped_body">你的 AI 员工无法查看或操作这部手机。</string>
+  <string name="start_button">重新开始</string>
+  <string name="lately">最近操作</string>
+  <string name="bad_code">此二维码已过期。请在“设置”的“手机控制”中获取新的。</string>
+  <string name="bad_link">这不是设置用的二维码，因此未使用。</string>
+  <string name="no_net">无法连接到你的服务器。请检查这部手机的网络，然后再点“连接”。</string>
+  <string name="sign_idle">5dive 已开启</string>
+  <string name="sign_busy">AI 员工正在使用这部手机</string>
+  <string name="update_button">获取更新</string>
+  <string name="log_stop">你点了停止</string>
+  <string name="log_saw">查看了 %1$s</string>
+  <string name="log_shot">截取了 %1$s 的画面</string>
+  <string name="log_opened">打开了 %1$s</string>
+  <string name="log_link">打开了一个链接</string>
+  <string name="log_tapped">在 %1$s 中点按</string>
+  <string name="log_swiped">在 %1$s 中滑动</string>
+  <string name="log_typed">在 %1$s 中输入</string>
+  <string name="the_screen">屏幕</string>
+</resources>

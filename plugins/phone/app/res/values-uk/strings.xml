@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="service_summary">Дозволяє ШІ-працівнику користуватися цим телефоном</string>
+  <string name="service_about">ШІ-працівник бачить цей екран, натискає і друкує за вас. Усе вимкнено, доки ви не ввімкнете. Коли він підключений, на екрані є позначка, а кнопка «Стоп» одразу все припиняє.</string>
+  <string name="unpaired_title">Відскануйте код</string>
+  <string name="unpaired_body">У застосунку, де ви спілкуєтеся з ШІ-працівником, відкрийте «Налаштування», потім «Керування телефоном». Відскануйте код камерою цього телефона.</string>
+  <string name="confirm_title">Дозволити ШІ-працівнику користуватися цим телефоном?</string>
+  <string name="confirm_body">Телефон слухатиметься лише вашого сервера:\n%1$s</string>
+  <string name="other_title">Це ваш сервер?</string>
+  <string name="other_body">%1$s\n\nПідключайте, лише якщо знаєте цю адресу. Він зможе бачити цей телефон і користуватися ним.</string>
+  <string name="confirm_button">Підключити</string>
+  <string name="wait_title">Підключаємо…</string>
+  <string name="switch_title">Залишився один перемикач</string>
+  <string name="switch_body">Натисніть нижче, виберіть 5dive Phone і ввімкніть.\n\nЯкщо Android напише, що налаштування обмежене, поверніться сюди.</string>
+  <string name="switch_button">Відкрити перемикач</string>
+  <string name="blocked_title">Android заблокував перемикач</string>
+  <string name="blocked_body">Так буває з будь-яким застосунком із сайту.\n\n1. Натисніть нижче й виберіть 5dive Phone\n2. Натисніть ⋮ угорі й дозвольте обмежені налаштування\n3. Поверніться сюди</string>
+  <string name="blocked_button">Дозволити</string>
+  <string name="on_title">Готово</string>
+  <string name="on_body">ШІ-працівник може користуватися цим телефоном. Тримайте його на зарядці.</string>
+  <string name="offline_title">Шукаємо ваш сервер…</string>
+  <string name="offline_body">Телефон підключиться сам, коли з’явиться інтернет.</string>
+  <string name="stop_button">Стоп</string>
+  <string name="stopped_title">Зупинено</string>
+  <string name="stopped_body">ШІ-працівник не бачить цей телефон і не може його торкатися.</string>
+  <string name="start_button">Продовжити</string>
+  <string name="lately">Останні дії</string>
+  <string name="bad_code">Термін дії коду минув. Отримайте новий: «Налаштування», «Керування телефоном».</string>
+  <string name="bad_link">Це не код підключення, тому його не використано.</string>
+  <string name="no_net">Не вдалося зв’язатися з вашим сервером. Перевірте інтернет на цьому телефоні й знову натисніть «Підключити».</string>
+  <string name="sign_idle">5dive увімкнено</string>
+  <string name="sign_busy">ШІ-працівник користується телефоном</string>
+  <string name="update_button">Завантажити оновлення</string>
+  <string name="log_stop">Ви натиснули «Стоп»</string>
+  <string name="log_saw">Перегляд: %1$s</string>
+  <string name="log_shot">Знімок екрана: %1$s</string>
+  <string name="log_opened">Відкрито: %1$s</string>
+  <string name="log_link">Відкрито посилання</string>
+  <string name="log_tapped">Натискання: %1$s</string>
+  <string name="log_swiped">Прокручування: %1$s</string>
+  <string name="log_typed">Введення тексту: %1$s</string>
+  <string name="the_screen">екран</string>
+</resources>
