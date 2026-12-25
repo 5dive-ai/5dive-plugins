@@ -139,13 +139,14 @@ export function verdictFor(
   env: Record<string, unknown>,
   host: string,
   read: (f: string) => string = (f) => readFileSync(f, 'utf8'),
+  cwd = '',
 ): Verdict {
   for (const c of asGuardCalls(tool, input)) {
     const files: Record<string, string> = {}
     for (const f of filesWanted(compiled, { tool: c.tool, input: c.input, host }, env)) {
       try { files[f] = String(read(f)).slice(0, FILE_CAP) } catch {}
     }
-    const v = evaluate(compiled, { tool: c.tool, input: c.input, files, host }, env)
+    const v = evaluate(compiled, { tool: c.tool, input: c.input, files, host, cwd }, env)
     if (v !== null) return v
   }
   return null
@@ -173,7 +174,7 @@ export function run(raw: string, env: Record<string, string | undefined>, opts: 
     if (host === undefined) { try { host = readFileSync('/etc/hostname', 'utf8').trim() } catch { host = '' } }
     const p = raw.trim() ? JSON.parse(raw) : {}
     if (p.hook_event_name && p.hook_event_name !== 'PreToolUse') return { code: 0, err: '' }
-    const v = verdictFor(compiled, String(p.tool_name ?? ''), p.tool_input, env as Record<string, unknown>, host ?? "")
+    const v = verdictFor(compiled, String(p.tool_name ?? ''), p.tool_input, env as Record<string, unknown>, host ?? "", undefined, String(p.tool_input?.workdir ?? p.cwd ?? ''))
     return v === null ? { code: 0, err: '' } : { code: 2, err: v.reason }
   } catch (err) {
     logOnce(log, `5dive mod guard: evaluation failed, call allowed: ${String(err)}`)
