@@ -176,6 +176,11 @@ Confirm a closure with `sudo 5dive gate-proof verify <task>` (root only).
 - **Git runs as the calling account.** The caller's account packs the commits and
   runs the checkout's pre-push hooks. Root scans and pushes from a clean repo of its
   own, made for that one push, and never opens the checkout.
+- **`gh` runs as the calling account too.** `5dive gh` as the machine account gives
+  `gh` a placeholder. The credential stays in a small relay, run by the locked account
+  `5dive-gh` for the length of that call, which adds it to requests to GitHub. Files
+  `gh` reads or writes are read and written with the caller's own rights, and a clone
+  belongs to the caller.
 - **Gate is authoritative root-side.** The cleared-gate predicate is re-read
   fresh from the task DB inside `_push_do`, not trusted from the caller — so a
   direct `sudo 5dive _push_do` can't bypass the signed human/reviewer gate.

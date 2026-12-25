@@ -1597,7 +1597,12 @@ _push_do_run() {
   full_sha=$(_push_as_caller "$caller" "$repopath" git -C "$repopath" rev-parse --verify --quiet "refs/heads/${branch}^{commit}") || full_sha=""
   [[ "$full_sha" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] \
     || fail "$E_GENERIC" "_push_do: local branch '${branch}' not found."
-  git init -q --bare --template= "$clean" \
+  # Private inside and out. Opening the task store set a group umask, and a
+  # server-wide core.sharedRepository would open the repo to root's group: so it is
+  # 0600 for the init, and in the repo's own config for what git writes there later.
+  umask 077
+  { git -c core.sharedRepository=0600 init -q --bare --template= "$clean" \
+      && git -C "$clean" config core.sharedRepository 0600; } \
     || fail "$E_GENERIC" "_push_do: could not prepare the clean repo."
 
   # --- credential ---
@@ -1802,7 +1807,9 @@ _push_do_run() {
   local sha
   sha=$(git -C "$clean" rev-parse --short "$full_sha")
   # DIVE-1923: ship ledger. After the push, never before — this records what
-  # landed, so a failed push must leave no trace. Never fatal.
+  # landed, so a failed push must leave no trace. Never fatal. The task store is
+  # the group's, so its umask comes back first.
+  umask 0002
   _push_record_ship_ledger "$clean" "$branch" "$ident" "$slug" 2>/dev/null || true
   # DIVE-4288 (iteration 2, main2's finding): THIS FUNCTION TOUCHES NO PATH INSIDE
   # THE AGENT'S CHECKOUT. Iteration 1 stat'd and chown'd

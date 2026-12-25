@@ -1,5 +1,13 @@
 ## Unreleased
 
+### Fixed — devteam 0.4.14: gh runs without root (DIVE-11682)
+
+- `5dive gh` as the machine account runs `gh`, and any git it starts, as the calling account. The credential stays in a relay that lives for one call and runs as a locked account of its own (`5dive-gh`, made on first use). Files are read and written with the caller's rights, and a clone belongs to the caller.
+- `sudo 5dive gh …` hands itself back to the account that typed it, as `5dive push` does.
+- The reviewer's credential can add a review and nothing else; the relay checks each request.
+- The clean repo root makes for a push is private whatever the server's git config says.
+- `tests/devteam/push_as_caller_unit.sh`: 20 arms, run as real root.
+
 ### Fixed — phone 0.5.0: a sleeping phone wakes, or says it did not (DIVE-11581)
 
 - `plugins/phone` synced from 5dive-ai/5dive-phone 0.5.0 (`bash tests/phone_mirror.sh sync`). The 5dive Phone app 0.3.0 asks for notifications during set-up, which Samsung needs before an app may turn the screen on. A screen that stays off or a locked phone is now an error with the words for the owner, and Android's own permission questions are named instead of read as an empty screen.
