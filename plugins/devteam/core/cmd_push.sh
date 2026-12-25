@@ -776,6 +776,18 @@ cmd_push() {
     printf '%s\n       5dive push setup   # scaffold + check the GitHub App credential (root)\n' "$usage"
     return 0
   fi
+  # Started as root: hand the whole verb to the calling account, which reaches the
+  # root half the usual way. The checkout is read below, and that is never root's job.
+  if [[ $EUID -eq 0 ]]; then
+    local _as; _as=$(_push_caller "$PWD") || fail "$E_GENERIC" "could not tell which account is pushing from '${PWD}'."
+    if [[ "$_as" != root ]]; then
+      local -a _js=(); [[ "${JSON_MODE:-0}" == 1 ]] && _js=(--json)
+      local _hrc=0
+      _PUSH_HOOK_ENV=1 _push_as_caller "$_as" "$PWD" bash -c 'cd "$1" && shift && exec "$@"' push "$PWD" \
+        "${_PUSH_SELF:-/usr/local/bin/5dive}" push "${_js[@]}" "$@" || _hrc=$?
+      exit "$_hrc"
+    fi
+  fi
   require_loaded push broker_gate_check broker_bind_target broker_task_target broker_gate_sig_note
   tasks_db_init
   local branch="" repo="" dry=0 yes=0
