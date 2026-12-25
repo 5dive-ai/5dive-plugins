@@ -96,6 +96,21 @@ t "T17 box-defaults.json holds exactly the four settings, each a string" \
 t "T18 and keeps today's values" 'main marketing|5dive-ai lodar|lodar|/home/claude/projects/5dive' \
   "$(jq -r '[.wake_protected, .own_orgs, .principals, .projects_root] | join("|")' "$D/core/box-defaults.json")"
 
+# DIVE-11682: root does not read a seat's git config.
+t "T19 no \`timeout N git\` or gh that keeps SUDO_UID (write: timeout N env -u SUDO_UID git)" "" \
+  "$(grep -rnE 'timeout [^#|;&]*\b(git|gh) ' "$D/core" --include=*.sh | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#|-u SUDO_UID|_own_rights_run')"
+t "T20 a delivery's repo is read through _task_repo_git, never a bare --git-dir" "" \
+  "$(awk '/^_task_repo_git\(\)/{i=1} !i&&/^[^#]*git --git-dir/{print FILENAME": "FNR} i&&/^}/{i=0}' "$D"/core/*.sh "$D"/core/task/*.sh)"
+G=$(mktemp -d); git init -q "$G/r"
+rgit() { ( eval "$(sed -n '/^_task_repo_git() {/,/^}/p' "$D/core/task/delivery.sh")"
+           _BOARD_EUID=$1; stat() { echo "$OWNER"; }; _push_as_caller() { echo "as $1: ${*:3}"; }
+           _own_rights_run() { echo "own: $*"; }; _task_repo_git "${@:2}" ); }
+t "T21 as root it runs as the repo's owner" "as seat: timeout 60 git --git-dir=$G/r/.git fetch -q" "$(OWNER=seat rgit 0 --timeout=60 "$G/r/.git" fetch -q)"
+t "T22 below root, with the seat's own rights" "own: timeout 60 git --git-dir=$G/r/.git fetch -q" "$(OWNER=seat rgit 1000 --timeout=60 "$G/r/.git" fetch -q)"
+t "T23 root's own repo is read by root" "." "$(OWNER=root rgit 0 "$G/r/.git" rev-parse --git-dir)"
+OWNER=seat rgit 0 "$G/none" rev-parse HEAD >/dev/null 2>&1; t "T24 no such folder is a refusal, not a guess" 128 "$?"
+rm -rf "$G"
+
 # DIVE-10006: `5dive push` to a 5dive-ai repo runs the public wording list BEFORE the
 # push, over branch, title, body, new commit messages, added lines and paths. The list
 # here is a stand-in (one made-up word) so the arms grade the plumbing, not the list.

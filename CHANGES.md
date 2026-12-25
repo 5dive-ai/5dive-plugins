@@ -6,7 +6,8 @@
 - `sudo 5dive gh …` hands itself back to the account that typed it, as `5dive push` does.
 - The reviewer's credential can add a review and nothing else; the relay checks each request.
 - The clean repo root makes for a push is private whatever the server's git config says.
-- `tests/devteam/push_as_caller_unit.sh`: 20 arms, run as real root.
+- When a delivery is graded by a root job, its repo is read as the account that owns it.
+- `tests/devteam/push_as_caller_unit.sh`: 20 arms, run as real root. `tests/devteam_core_unit.sh`: T19 to T24.
 
 ### Fixed — phone 0.5.0: a sleeping phone wakes, or says it did not (DIVE-11581)
 
