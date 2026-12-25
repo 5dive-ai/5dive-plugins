@@ -1433,9 +1433,11 @@ _push_mint_token() {
 # The token rides in the environment of root's own git processes and nowhere else.
 
 # _push_caller <repo-path> — the account to run the caller's git as. sudo names it;
-# a direct root call has no caller, so the checkout's owner stands in.
+# a direct root call has no caller, so the checkout's owner stands in. Below root
+# SUDO_UID is a variable anyone can set, so it is read only as root.
 _push_caller() {
-  local uid="${SUDO_UID:-}"
+  local uid=""
+  if [[ $EUID -eq 0 ]]; then uid="${SUDO_UID:-}"; fi
   [[ "$uid" =~ ^[0-9]+$ && "$uid" != 0 ]] || uid=$(stat -c %u -- "$1" 2>/dev/null) || return 1
   getent passwd "$uid" | cut -d: -f1 | grep .
 }
