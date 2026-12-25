@@ -4,6 +4,7 @@
 
 - New: printing a secrets file or a queued job's environment; a force push to main; adding the label `schema-approved-destructive`; `git reset --hard`, `git checkout -- .` and `git restore .` in a shared checkout. Each has a near miss that still runs, such as `--force-with-lease` to your own branch.
 - Fixed: `git commit --no-verify` ran when wrapped in `sh -c '…'`, typed on a second line, or given `git -C <dir>`.
+- Fixed: every policy reads a command split over lines with a trailing backslash as one line.
 - Changed: `git clean -f` runs in your own worktree. It was refused everywhere.
 - A check can be scoped to a directory (`dirs`). Details: docs/mod-guard.md.
 

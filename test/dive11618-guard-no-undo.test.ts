@@ -5,7 +5,7 @@
 import { describe, test, expect } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { compile, evaluate } from '../plugins/mod/hooks/guard'
+import { compile, evaluate, joinContinued } from '../plugins/mod/hooks/guard'
 import { run } from '../plugins/mod/hooks/codex-guard'
 
 const POLICY = join(import.meta.dir, '..', 'plugins', 'mod', 'policy', 'guard.json')
@@ -27,8 +27,12 @@ const wrapped = (cmd: string) => [
   `/bin/bash -euo pipefail -c '${cmd.replaceAll("'", '"')}'`,
   `sudo -u claude bash -lc '${cmd.replaceAll("'", '"')}'`,
 ]
+/** `cmd` split over two lines with a backslash, once at each of its spaces. */
+const continued = (cmd: string) =>
+  [...cmd.matchAll(/ /g)].map((m) => `${cmd.slice(0, m.index)} \\\n  ${cmd.slice((m.index ?? 0) + 1)}`)
 const refused = (policy: string, cmds: string[], cwd?: string) => {
-  for (const c of cmds) for (const w of wrapped(c)) expect([w, verdict(w, cwd)]).toEqual([w, policy])
+  for (const c of cmds)
+    for (const w of wrapped(c)) for (const x of [w, ...continued(w)]) expect([x, verdict(x, cwd)]).toEqual([x, policy])
 }
 const runs = (cmds: string[], cwd?: string) => {
   for (const c of cmds) expect([c, verdict(c, cwd)]).toEqual([c, null])
@@ -165,6 +169,10 @@ describe('shared-checkout-discard', () => {
       expect(verdict(`cd ${shared} && ${c}`, WT)).toBe('shared-checkout-discard')
       expect(verdict(`cd ${BASE}; cd app; ${c}`, WT)).toBe('shared-checkout-discard')
       expect(verdict(`git status\n${c}`, shared)).toBe('shared-checkout-discard')
+      for (const x of continued(c)) expect([x, verdict(x, shared)]).toEqual([x, 'shared-checkout-discard'])
+      for (const x of [`cd ${shared} && ${c}`, `git -C ${shared}${c.slice(3)}`].flatMap(continued)) {
+        expect([x, verdict(x, WT)]).toEqual([x, 'shared-checkout-discard'])
+      }
       expect(verdict(`sh -c '${c}'`, shared)).toBe('shared-checkout-discard')
       expect(verdict(`bash -c "cd ${shared} && ${c}"`, WT)).toBe('shared-checkout-discard')
       expect(verdict(c.replace('git', `git -C ${shared}`), WT)).toBe('shared-checkout-discard')
@@ -195,6 +203,39 @@ describe('shared-checkout-discard', () => {
   })
 })
 
+describe('a command split over two lines', () => {
+  test('an older policy reads it too', () => {
+    refused('destructive-outside-workdir', ['rm -rf /etc/5dive'])
+  })
+  test('MUTANT: split near misses run', () => {
+    runs([
+      ...continued('git push --force-with-lease origin dive-1-x'),
+      ...continued('git push origin main'),
+      ...continued('grep -q KEY /etc/5dive/api.env'),
+      ...continued('git commit -m x'),
+      'git push -f origin dive-1-x \\\n  && git checkout main',
+    ])
+    for (const x of continued(`git -C ${WT} reset --hard`)) expect([x, verdict(x, `${BASE}/app`)]).toEqual([x, null])
+  })
+  test('a comment or a literal backslash does not swallow the next command', () => {
+    expect(verdict('ls # note \\\ngit push -f origin main')).toBe('force-push-main')
+    expect(verdict('git commit -m "fix #12" \\\n  --no-verify')).toBe('no-verify')
+    expect(verdict('# tidy up \\\ngit push -f origin main')).toBe('force-push-main')
+    expect(verdict('echo x\\\\\ngit push -f origin main')).toBe('force-push-main')
+    expect(joinContinued('a \\\n  b\nc')).toBe('a    b\nc')
+  })
+  test('the text of a Write is not joined', () => {
+    const check = { id: 'c', find: 'a +b', say: 's' }
+    const doc = compile({
+      v: 1,
+      policies: [{ id: 't', rule: 'r', deny: 'd', tools: ['Write', 'Bash'], text_keys: ['content', 'command'], checks: [check] }],
+    })
+    expect(doc.drops).toEqual([])
+    expect(evaluate(doc, { tool: 'Write', input: { content: 'a \\\nb' } }, {})).toBeNull()
+    expect(evaluate(doc, { tool: 'Bash', input: { command: 'a \\\nb' } }, {})?.policy).toBe('t')
+  })
+})
+
 describe('wiring and cost', () => {
   test('a Codex call carries its directory', () => {
     const go = (tool_input: unknown, cwd: string) =>
@@ -209,7 +250,7 @@ describe('wiring and cost', () => {
     expect(src).toContain('files, host: g.host, cwd }')
   })
   test('a long command is judged quickly', () => {
-    for (const unit of ['git push -a ', 'grep "a" \'b\' ', 'sudo -u x ', '$(a (b) ', 'cat x ', 'A=1 ', 'ssh a b ', "sh -c '", 'cd a; ', '-x ']) {
+    for (const unit of ['git push -a ', 'grep "a" \'b\' ', 'sudo -u x ', '$(a (b) ', 'cat x ', 'A=1 ', 'ssh a b ', "sh -c '", 'cd a; ', '-x ', 'a \\\n', '\\']) {
       const t = process.cpuUsage() // not the clock: a busy box is not a slow check
       verdict(unit.repeat(20000 / unit.length))
       expect([unit, process.cpuUsage(t).user < 1_500_000]).toEqual([unit, true])

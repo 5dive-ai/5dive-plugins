@@ -305,9 +305,34 @@ function dirOf(text: string, hit: Hit, cwd: string): string {
   return c === null ? dir : resolveDir(dir, c[1] ?? '')
 }
 
+/**
+ * DIVE-11618: a shell command as one line per command. A backslash before a newline continues
+ * the line, so it reads as a space; without this a wrapped command walks past every pattern
+ * that stops at a newline. An even run of backslashes is a literal one, and a comment does not
+ * continue: joining it would hide the command under it.
+ */
+export function joinContinued(command: string): string {
+  if (!command.includes('\\\n')) return command
+  const lines = command.split('\n')
+  return lines
+    .map((line, i) => {
+      if (i === lines.length - 1) return line
+      const continues = /(?<!\\)(?:\\\\)*\\$/.test(line) && !/(?:^|\s)#/.test(line.replace(/'[^']*'|"[^"]*"/g, 'q'))
+      return continues ? `${line.slice(0, -1)} ` : `${line}\n`
+    })
+    .join('')
+}
+
+/** A policy's text keys off one call. Only a Bash command is joined; written text is judged as is. */
+function callText(p: CompiledPolicy, call: { tool: string; input: unknown }): string {
+  return p.textKeys
+    .map((k) => (call.tool === 'Bash' && k === 'command' ? joinContinued(str(call.input, k)) : str(call.input, k)))
+    .join('\n')
+}
+
 /** The text a policy judges: its text keys, then each named file's text the hook read. */
-function textOf(p: CompiledPolicy, input: unknown, files: Readonly<Record<string, string>>): string {
-  const text = p.textKeys.map((k) => str(input, k)).join('\n')
+function textOf(p: CompiledPolicy, call: { tool: string; input: unknown }, files: Readonly<Record<string, string>>): string {
+  const text = callText(p, call)
   const read = filePaths(p, text)
     .map((f) => files[f])
     .filter((v): v is string => typeof v === 'string')
@@ -337,7 +362,7 @@ export function filesWanted(compiled: Compiled, call: { tool: string; input: unk
     if (p.fileArgs.length === 0 || !p.tools.has(call.tool)) continue
     if (!onHost(p, call.host ?? '')) continue
     if (p.unlessEnv !== undefined && envSet(env, p.unlessEnv)) continue
-    const text = p.textKeys.map((k) => str(call.input, k)).join('\n')
+    const text = callText(p, call)
     for (const f of filePaths(p, text)) if (!out.includes(f)) out.push(f)
   }
   return out
@@ -372,7 +397,7 @@ export function evaluate(
 
     const path = p.pathKeys.map((k) => str(call.input, k)).find((v) => v !== '') ?? ''
     if (p.pathAny.length > 0 && !p.pathAny.some((r) => r.test(path))) continue
-    const text = textOf(p, call.input, call.files ?? {})
+    const text = textOf(p, call, call.files ?? {})
 
     for (const c of p.checks) {
       const subject = c.on === 'path' ? path : text

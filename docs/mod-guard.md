@@ -188,8 +188,10 @@ than one whose edges are written down.
 - **The no-undo policies read the command line (DIVE-11618).** `git push --force` with no branch named
   is not refused, because the branch is not on the line. Nor is a command built from variables, run by
   a script file, or a secrets file read by a program (`python3 -c`), after a `cd` into its folder, or
-  echoed from a capture (`echo "$(cat …)"`). A shared repo cloned after this list was written is not
-  in it: add its name to the `dirs` of `shared-checkout-discard` and `git-clean-outside`.
+  echoed from a capture (`echo "$(cat …)"`), or one naming a shared checkout by `--git-dir` or
+  `--work-tree`. A command split over lines with a trailing backslash is read as one line, except when
+  the split falls inside a word. A shared repo cloned after this list was written is not in it: add its
+  name to the `dirs` of `shared-checkout-discard` and `git-clean-outside`.
 - **`external-reply` only sees an explicit `--repo`/`-R`.** `gh pr comment 4` run from inside a
   foreign checkout carries no owner on the command line, so nothing is refused.
   It also cannot tell a list PR from any other PR: every `5dive gh --as=bot pr create` on a foreign
