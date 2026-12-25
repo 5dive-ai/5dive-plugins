@@ -15,7 +15,7 @@
 #           handover in its first hire like any box (the welcome is retired).
 #   P1      each agent type's instructions file is core's TYPE_PERSONA_FILE.
 #   S1-S2   status for a person and --json.
-#   W1-W4   wiring: the manifest declares handover (0.7.1 since DIVE-11355); `_tick` refuses a
+#   W1-W4   wiring: the manifest declares handover (0.7.2 since DIVE-11666); `_tick` refuses a
 #           non-root caller; no core internals are called; the marketplace.
 #   NC1     NEGATIVE CONTROL: a tick without the handed-over check is CAUGHT by H2.
 # Run: bash tests/hosted_handover_unit.sh   (no root, no network)
@@ -150,8 +150,8 @@ grep -q '^handover: eligible=true handover=done (.* to dude) welcomed=false help
 
 # ── W: wiring ────────────────────────────────────────────────────────────────
 PJ=plugins/hosted/.claude-plugin/plugin.json
-[[ "$(jq -c '[.fivedive.verbs[].name] | sort' "$PJ")" == '["calls","first-job","handover","partner","premium-team","reports"]' && "$(jq -r .version "$PJ")" == 0.7.1 ]] \
-  && ok_t "W1 plugin.json 0.7.1 declares calls (DIVE-10481), first-job, handover, partner, premium-team and reports" || bad_t "W1 manifest" "$(jq -c '.version, [.fivedive.verbs[].name]' "$PJ")"
+[[ "$(jq -c '[.fivedive.verbs[].name] | sort' "$PJ")" == '["calls","first-job","handover","partner","premium-team","reports"]' && "$(jq -r .version "$PJ")" == 0.7.2 ]] \
+  && ok_t "W1 plugin.json 0.7.2 declares calls (DIVE-10481), first-job, handover, partner, premium-team and reports" || bad_t "W1 manifest" "$(jq -c '.version, [.fivedive.verbs[].name]' "$PJ")"
 out=$(env -u FIVEDIVE_JSON_MODE "$BIN" _tick 2>&1); rc=$?; "$BIN" --help >/dev/null 2>&1; rc_help=$?; "$BIN" bogus >/dev/null 2>&1; rc_bad=$?
 { [[ -x "$BIN" && $rc -eq $E_PERMISSION && $rc_help -eq 0 && $rc_bad -eq $E_USAGE ]] && grep -q 'must run as root (5dive handover _tick)' <<<"$out"; } \
   && ok_t "W2 executed: _tick refuses a non-root caller; --help rc 0; an unknown word is a usage error" || bad_t "W2 entry" "rc=$rc $out help=$rc_help bad=$rc_bad"

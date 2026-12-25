@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Fixed — hosted 0.7.2: a new hire's first answer reaches an owner who has no Telegram (DIVE-11666)
+
+- An agent with no Telegram bot was told its first answer goes to Telegram, and the answer ended only in Tasks. It is now the agent's first message in its chat in the 5dive app, and the prompt says so. The same for a team lead's first job. An encrypted chat gets it sealed by the agent's own chat plugin.
+- The prompt also says the owner gets only that text, so the agent does not point to a report they cannot open.
+- An agent with a Telegram bot is unchanged.
+
 ### Fixed — devteam 0.4.14: gh runs without root (DIVE-11682)
 
 - `5dive gh` as the machine account runs `gh`, and any git it starts, as the calling account. The credential stays in a relay that lives for one call and runs as a locked account of its own (`5dive-gh`, made on first use). Files are read and written with the caller's rights, and a clone belongs to the caller.
