@@ -67,6 +67,15 @@ export type Check = {
    * point) from reading as running it here. Flags: `require_flags`.
    */
   unless_any?: string[]
+  /**
+   * DIVE-11618: regexes over the DIRECTORY the matched command runs in (`git -C <dir>`, else
+   * the last `cd <dir>` before it, else the call's own). When present, the check applies only
+   * in a matching one: how `git reset --hard` is refused in a shared checkout and runs in a
+   * seat's own worktree. A directory that cannot be read (`cd "$WT"`) matches nothing.
+   */
+  dirs?: string[]
+  /** With `dirs`: a directory that cannot be read counts as a match instead. */
+  dirs_unread?: boolean
   /** The human half of the deny, with `{match}` replaced by what was found. */
   say: string
 }
@@ -118,6 +127,8 @@ type CompiledCheck = {
   allowEnv?: string
   require: RegExp[]
   unless: RegExp[]
+  dirs: RegExp[]
+  dirsUnread: boolean
   say: string
 }
 
@@ -189,6 +200,8 @@ export function compile(doc: unknown): Compiled {
           ...(typeof c.allow_env === 'string' && c.allow_env !== '' ? { allowEnv: c.allow_env } : {}),
           require: (c.require_all ?? []).map((s) => re(s, c.require_flags ?? '')),
           unless: (c.unless_any ?? []).map((s) => re(s, c.require_flags ?? '')),
+          dirs: (c.dirs ?? []).map((s) => re(s, '')),
+          dirsUnread: c.dirs_unread === true,
           say: c.say,
         }
       })
@@ -248,21 +261,48 @@ function onHost(p: CompiledPolicy, host: string): boolean {
   return p.hostAny.length === 0 || (host !== '' && p.hostAny.some((r) => r.test(host)))
 }
 
+type Hit = { whole: string; value: string; at: number }
+
 /** Every match of `re` in `s`, as the whole match and the chosen group. */
-function hits(c: CompiledCheck, s: string): Array<{ whole: string; value: string }> {
-  const found: Array<{ whole: string; value: string }> = []
+function hits(c: CompiledCheck, s: string): Hit[] {
+  const found: Hit[] = []
   if (c.re.global) {
     c.re.lastIndex = 0
     for (const m of s.matchAll(c.re)) {
-      found.push({ whole: m[0], value: c.group === undefined ? m[0] : (m[c.group] ?? '') })
+      found.push({ whole: m[0], value: c.group === undefined ? m[0] : (m[c.group] ?? ''), at: m.index ?? 0 })
     }
     return found
   }
   const m = c.re.exec(s)
   if (m !== null) {
-    found.push({ whole: m[0], value: c.group === undefined ? m[0] : (m[c.group] ?? '') })
+    found.push({ whole: m[0], value: c.group === undefined ? m[0] : (m[c.group] ?? ''), at: m.index ?? 0 })
   }
   return found
+}
+
+const DIR_ARG = `("[^"]*"|'[^']*'|[^\\s;&|)'"\`]+)`
+const CD = new RegExp(`(?:^|[;&|({\\n'"\`]|\\b(?:then|do|else)\\s)\\s*(?:cd|pushd)\\s+(?:--\\s+)?${DIR_ARG}`, 'g')
+const GIT_C = new RegExp(`\\bgit\\s+(?:-\\S+\\s+)*?-C\\s+${DIR_ARG}`)
+
+/** `to` as seen from `from`, or '' when it cannot be known (a variable, `~`, `-`, no base). */
+function resolveDir(from: string, to: string): string {
+  const p = to.replace(/^(["'])(.*)\1$/, '$2')
+  if (p === '' || /^[~-]|[$`*?]/.test(p)) return ''
+  if (!p.startsWith('/') && from === '') return ''
+  const out: string[] = []
+  for (const part of (p.startsWith('/') ? p : `${from}/${p}`).split('/')) {
+    if (part === '..') out.pop()
+    else if (part !== '' && part !== '.') out.push(part)
+  }
+  return `/${out.join('/')}`
+}
+
+/** DIVE-11618: the directory a matched command runs in, or '' when it cannot be read. */
+function dirOf(text: string, hit: Hit, cwd: string): string {
+  let dir = cwd
+  for (const m of text.slice(0, hit.at + 1).matchAll(CD)) dir = resolveDir(dir, m[1] ?? '')
+  const c = GIT_C.exec(hit.whole)
+  return c === null ? dir : resolveDir(dir, c[1] ?? '')
 }
 
 /** The text a policy judges: its text keys, then each named file's text the hook read. */
@@ -313,7 +353,8 @@ export type Verdict = { policy: string; check: string; reason: string } | null
  * report, and the order in the file is the order ops sees in `jq`.
  *
  * `call.host` is the host's name (DIVE-8299), read once by the hook; only a policy with
- * `hosts` consults it.
+ * `hosts` consults it. `call.cwd` is the directory the call starts in (DIVE-11618); only a
+ * check with `dirs` consults it.
  *
  * `env` is the seat's settings `env` block: the same place the mod's own gates live,
  * so an escape hatch is a recorded seat setting rather than a flag on a command line
@@ -321,7 +362,7 @@ export type Verdict = { policy: string; check: string; reason: string } | null
  */
 export function evaluate(
   compiled: Compiled,
-  call: { tool: string; input: unknown; files?: Readonly<Record<string, string>>; host?: string },
+  call: { tool: string; input: unknown; files?: Readonly<Record<string, string>>; host?: string; cwd?: string },
   env: Record<string, unknown>,
 ): Verdict {
   for (const p of compiled.policies) {
@@ -342,6 +383,10 @@ export function evaluate(
       for (const h of hits(c, subject)) {
         if (c.allow.length > 0 && c.allow.some((r) => r.test(h.value))) continue
         if (seatAllow.includes(h.value.toLowerCase())) continue
+        if (c.dirs.length > 0) {
+          const dir = dirOf(subject, h, call.cwd ?? '')
+          if (dir === '' ? !c.dirsUnread : !c.dirs.some((r) => r.test(dir))) continue
+        }
         const found = c.say.replace('{match}', h.value)
         return {
           policy: p.id,

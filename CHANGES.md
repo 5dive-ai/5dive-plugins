@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Added — mod 0.6.9: the guard refuses the no-undo commands (DIVE-11618)
+
+- New: printing a secrets file or a queued job's environment; a force push to main; adding the label `schema-approved-destructive`; `git reset --hard`, `git checkout -- .` and `git restore .` in a shared checkout. Each has a near miss that still runs, such as `--force-with-lease` to your own branch.
+- Fixed: `git commit --no-verify` ran when wrapped in `sh -c '…'`, typed on a second line, or given `git -C <dir>`.
+- Changed: `git clean -f` runs in your own worktree. It was refused everywhere.
+- A check can be scoped to a directory (`dirs`). Details: docs/mod-guard.md.
+
 ### Added — phone 0.4.0: Phone control, turned on in the app and paired by a code (DIVE-11581)
 
 - `plugins/phone` synced from 5dive-ai/5dive-phone 0.4.0 (`bash tests/phone_mirror.sh sync`). `phone app on|off|status|link` runs one relay for the whole server as its own locked-down service behind the server's HTTPS, with no port opened; the signed 5dive Phone app is served from the server's own page. Off until the owner turns it on. The way without the app is unchanged. Details: 5dive-phone's CHANGES.md. Merge 5dive-phone first.

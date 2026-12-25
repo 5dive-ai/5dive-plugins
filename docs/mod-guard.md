@@ -55,6 +55,7 @@ jq -r '.policies[] | "\(.id)\t\(.rule)"' plugins/mod/policy/guard.json
 | `checks[].require_flags` | optional regex flags for `require_all` (`i` for a case-blind name). Default none. |
 | `hosts` | optional. Regexes over the host's name (read once from `/etc/hostname`). The policy applies only on a matching host — how `heavy-local` refuses on poke-two and never on 5dive-ci, where CI runs the same commands. A name that will not read matches nothing: the policy is skipped. |
 | `checks[].unless_any` | optional. Context that cancels the check when the subject holds any of it (flags: `require_flags`). How `npx tsc -p .` sent over `ssh` to 5dive-ci is not read as running it here. |
+| `checks[].dirs` | optional. Regexes over the directory the matched command runs in: `git -C <dir>`, else the last `cd <dir>` before it, else the call's own. The check applies only in a matching one. A directory that cannot be read (`cd "$WT"`) matches nothing, unless `dirs_unread: true`. |
 | `file_args` | optional. Regexes whose group 1 is a file the call reads its text from (`--ask-file=<path>`). The hook reads it (64 KB cap) and the policy judges that text with the call's own; a file that does not read is judged absent. |
 | `deny` | the reason handed to the model. `{found}`, `{path}` and `{rule}` are substituted. |
 
@@ -66,16 +67,27 @@ reason, not a report.
 | id | refuses | escape |
 | --- | --- | --- |
 | `pii-fixture` | a real Telegram id, email or routable IP written into a test or fixture path | change the value, or `FIVEDIVE_MOD_GUARD_ALLOW_FIXTURE_ID` |
-| `no-verify` | `git commit`/`git push --no-verify` | `FIVEDIVE_MOD_GUARD_ALLOW_NO_VERIFY` |
+| `no-verify` | `git commit`/`git push --no-verify`, also inside `sh -c '…'`, on a later line, and with `git -C <dir>` | `FIVEDIVE_MOD_GUARD_ALLOW_NO_VERIFY` |
 | `smoke-attestation` | applying the `smoke-verified` label | `FIVEDIVE_MOD_GUARD_SMOKE_RECEIPT=<sha>` |
 | `runtime-store` | a direct write into `/var/lib/5dive`, `/var/log/5dive`, `/etc/5dive` or `tasks.db` | `FIVEDIVE_MOD_GUARD_ALLOW_RUNTIME_WRITE` |
-| `destructive-outside-workdir` | `rm -r` of a host path or a seat's dotfiles; `git clean -f` | `FIVEDIVE_MOD_GUARD_ALLOW_DESTRUCTIVE` |
+| `destructive-outside-workdir` | `rm -r` of a host path or a seat's dotfiles; `git clean -f` in a shared checkout or in a directory it cannot read (a worktree it can read runs, DIVE-11618) | `FIVEDIVE_MOD_GUARD_ALLOW_DESTRUCTIVE` |
+| `secret-file-print` | a grep/cat/head/tail/sed/awk/cut… that prints lines of `api.env`, `/etc/5dive/connectors/` or a queued `at` job, the Read tool on one, and `at -c N`. Names only (`grep -oE '^X[A-Z_]*='`), `grep -q`/`-c`/`-l`, `wc -c`, `sed -i` and a captured `$(…)` run | `FIVEDIVE_MOD_GUARD_ALLOW_SECRET_PRINT` |
+| `force-push-main` | **poke-two only.** `git push` with `--force`, `-f`, `--force-with-lease` or `+ref` to main or master of any repo. A seat's own branch runs | `FIVEDIVE_MOD_GUARD_ALLOW_FORCE_PUSH_MAIN` |
+| `schema-approval-label` | adding `schema-approved-destructive` with `gh pr edit`/`create` or the labels API; reading or removing it runs | `FIVEDIVE_MOD_GUARD_SCHEMA_LABEL_APPROVED` |
+| `shared-checkout-discard` | `git reset --hard`, `git checkout -- .`, `git restore .` in one of the shared repos under `/home/claude/projects/5dive/`, by name; a worktree under that same folder runs | `FIVEDIVE_MOD_GUARD_ALLOW_DESTRUCTIVE` |
 | `external-reply` | `gh pr/issue comment|review`, `gh issue create` (from any login, 5dive-bot included) and `gh pr create` under the seat's own login, `--repo <owner we do not own>`. `5dive gh --as=bot pr create` runs: lodar's standing yes of 2026-11-26 covers a free-list entry PR from 5dive-bot (DIVE-9350) | `FIVEDIVE_MOD_GUARD_EXTERNAL_REPLY_APPROVED` |
 | `openrouter-key-mint` | creating or raising an OpenRouter key over the keys API (POST/PATCH) | `FIVEDIVE_MOD_GUARD_ALLOW_OPENROUTER_MINT` |
 | `heavy-local` | **poke-two only** (`hosts`). A whole-project typecheck (`tsc` with no file, or `-p`/`--build`; `npm/bun run typecheck`), `next build`/`next dev` (bare, or `npm run build|dev` naming a Next app checkout), or a test runner with no test file after it (`npm test`, `bun test`, `node --test`, a `**` glob). `node --test <file>`, `bun test <file>`, `npm test -- <file>`, `tsc --noEmit <file>` and anything over `ssh` run | `FIVEDIVE_MOD_GUARD_ALLOW_HEAVY_LOCAL` |
 | `heavy-local-chrome` | **poke-two only.** Starting Chrome/Chromium/headless_shell directly, or running a 5dive-browser harness (`tests/browser_*.sh`, one at a time or in a `for` loop), which starts Chrome through `bin/browser`. `--version`, `which`, `killall`, reading a harness, `browser_mirror.sh check`, `ci-browser` and anything over `ssh` run | `FIVEDIVE_MOD_GUARD_ALLOW_HEAVY_LOCAL` |
 | `heavy-local-install` | **poke-two only.** A full dependency install (`npm ci`, bare `npm install`/`npm i`, `bun install`, `pnpm install`, `yarn install`) on a command line that names a Next app (the frontend or agent-profile checkout, an `fe-*` worktree, `cd app`, `--prefix app`). Installing one package, another repo's install, and anything over `ssh` run | `FIVEDIVE_MOD_GUARD_ALLOW_HEAVY_LOCAL` |
 | `openrouter-spend-ask` | a `5dive task need`/`task add` whose text (or `--ask-file`/`--body-file`) asks to fund or raise OpenRouter; one that only names OpenRouter runs | `FIVEDIVE_MOD_GUARD_ALLOW_OPENROUTER_MINT` |
+
+### Which of these fit a customer's box
+
+The test is whether the act damages the box whoever asked. `secret-file-print` passes it, with
+`runtime-store` and `rm-rf-absolute`. `force-push-main`, `schema-approval-label` and
+`shared-checkout-discard` are how WE work: the first is scoped to poke-two by `hosts`, the other two
+name a label and folders that exist only here. The guard is not installed on customer boxes today.
 
 ## Turning it on
 
@@ -173,6 +185,11 @@ than one whose edges are written down.
   through a variable (`"$REAL_CHROME"`), through playwright/puppeteer from a script, or by a
   harness that is not named `tests/browser_*.sh`; nor a `--checked=` command the 5dive CLI
   re-runs itself. The backstop for all of these is poke-two's root-cron RAM reaper (DIVE-8804).
+- **The no-undo policies read the command line (DIVE-11618).** `git push --force` with no branch named
+  is not refused, because the branch is not on the line. Nor is a command built from variables, run by
+  a script file, or a secrets file read by a program (`python3 -c`), after a `cd` into its folder, or
+  echoed from a capture (`echo "$(cat …)"`). A shared repo cloned after this list was written is not
+  in it: add its name to the `dirs` of `shared-checkout-discard` and `git-clean-outside`.
 - **`external-reply` only sees an explicit `--repo`/`-R`.** `gh pr comment 4` run from inside a
   foreign checkout carries no owner on the command line, so nothing is refused.
   It also cannot tell a list PR from any other PR: every `5dive gh --as=bot pr create` on a foreign
