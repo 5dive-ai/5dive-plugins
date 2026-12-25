@@ -205,7 +205,8 @@ class Phone:
         if req.get("op") == "state":
             return {"ok": True, "paired": bool(self.state.get("token")), "connected": self.connected() and not self.state.get("stopped"),
                     "stopped": bool(self.state.get("stopped")), "model": self.state.get("model", ""),
-                    "android": self.state.get("android", ""), "app": self.state.get("app", 0), "latest": self.latest, "url": self.url}
+                    "android": self.state.get("android", ""), "app": self.state.get("app", 0), "pairedAt": self.state.get("paired_at", 0),
+                    "latest": self.latest, "url": self.url}
         if not self.state.get("token"):
             return {"ok": False, "err": "unpaired"}
         with self.cli:

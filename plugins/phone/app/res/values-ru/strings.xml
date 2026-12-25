@@ -11,7 +11,9 @@
   <string name="confirm_button">Подключить</string>
   <string name="wait_title">Подключаем…</string>
   <string name="switch_title">Остался один переключатель</string>
-  <string name="switch_body">Нажмите ниже, выберите 5dive Phone и включите.\n\nЕсли Android напишет, что настройка ограничена, вернитесь сюда.</string>
+  <string name="switch_body">Нажмите ниже, выберите 5dive Phone и включите. Нет в списке? Откройте «Установленные приложения».\n\nЕсли Android его заблокирует, вернитесь сюда.</string>
+  <string name="notes_body">Уведомления выключены, поэтому телефон может не проснуться, когда он понадобится ИИ-сотруднику.</string>
+  <string name="notes_button">Разрешить уведомления</string>
   <string name="switch_button">Открыть переключатель</string>
   <string name="blocked_title">Android заблокировал переключатель</string>
   <string name="blocked_body">Так бывает с любым приложением с сайта.\n\n1. Нажмите ниже и выберите 5dive Phone\n2. Нажмите ⋮ вверху и разрешите ограниченные настройки\n3. Вернитесь сюда</string>

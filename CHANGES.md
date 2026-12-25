@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Fixed — phone 0.5.0: a sleeping phone wakes, or says it did not (DIVE-11581)
+
+- `plugins/phone` synced from 5dive-ai/5dive-phone 0.5.0 (`bash tests/phone_mirror.sh sync`). The 5dive Phone app 0.3.0 asks for notifications during set-up, which Samsung needs before an app may turn the screen on. A screen that stays off or a locked phone is now an error with the words for the owner, and Android's own permission questions are named instead of read as an empty screen.
+- `phone app status --json` carries `pairedAt`, so a second phone of the same model is noticed (DIVE-11596).
+
 ### Added — phone 0.4.0: Phone control, turned on in the app and paired by a code (DIVE-11581)
 
 - `plugins/phone` synced from 5dive-ai/5dive-phone 0.4.0 (`bash tests/phone_mirror.sh sync`). `phone app on|off|status|link` runs one relay for the whole server as its own locked-down service behind the server's HTTPS, with no port opened; the signed 5dive Phone app is served from the server's own page. Off until the owner turns it on. The way without the app is unchanged. Details: 5dive-phone's CHANGES.md. Merge 5dive-phone first.

@@ -215,13 +215,39 @@ _screen_size() {  # -> "W H"
 # under pipefail a screen that is on reads as off.
 _screen_on() { local o; o="$(_adb shell dumpsys power 2>/dev/null)"; grep -qE 'mWakefulness=Awake|Display Power: state=ON' <<<"$o"; }
 _locked() { local o; o="$(_adb shell dumpsys window 2>/dev/null)"; grep -qE 'mDreamingLockscreen=true|isKeyguardShowing=true|mShowingLockscreen=true|KeyguardShowing=true' <<<"$o"; }
+_screen_off() { local o; o="$(_adb shell dumpsys power 2>/dev/null)"; grep -qE 'mWakefulness=(Asleep|Dozing)' <<<"$o" && ! grep -q 'Display Power: state=ON' <<<"$o"; }
+# Asked to wake is not awake: a phone may refuse, and every step after that would
+# act on a dark screen and look done. So the screen itself is read again.
 _wake() {
-  _screen_on && return 0
-  _adb shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1; sleep 0.6
+  local why="" i
+  if _screen_on; then
+    # The app's word on the lock is Android's own; `dumpsys window` can name a lock that is not in the way.
+    (( APP )) && _locked || return 0
+  else
+    why="$(_adb shell input keyevent KEYCODE_WAKEUP 2>&1 >/dev/null)"
+    for i in 1 2 3 4; do sleep 0.5; _screen_on && break; done
+    if ! _screen_on; then
+      _screen_off || die "$E_UNAVAILABLE" "the phone stopped answering, so nothing was done. Try again in a minute."
+      if [[ "$why" == *"notifications are off"* ]]; then
+        die "$E_UNAVAILABLE" "the phone's screen is off and would not turn on, so nothing was done. Ask your owner: \"Open 5dive Phone on the phone and tap Allow notifications. It cannot turn its screen on without that.\""
+      fi
+      die "$E_UNAVAILABLE" "the phone's screen is off and would not turn on, so nothing was done. Ask your owner to press its power button once and leave it on a charger."
+    fi
+  fi
   if _locked; then
     _adb shell input keyevent KEYCODE_MENU >/dev/null 2>&1; sleep 0.4   # a swipe-only lock opens on MENU
+    if (( APP )) && _locked; then
+      sleep 0.6
+      ! _locked || die "$E_UNAVAILABLE" "the phone is locked, so nothing was done. Ask your owner to unlock it, and to set Screen lock to None or Swipe in its settings."
+    fi
   fi
 }
+# A step that failed because the screen went dark under it says that, not "tap failed".
+_fail() { _screen_off && die "$E_UNAVAILABLE" "the phone's screen went off in the middle (${2:-}). Run it again; if it keeps happening, ask your owner to leave the phone on a charger."; die "$@"; }
+
+# Android 14+ hides its own questions to the owner from the app (Hands.ui): the screen reads empty, and says so.
+_hidden() { grep -qE '<hierarchy[^>]* hidden="true"' "$1"; }
+HIDDEN_ASK="Android is asking your owner something on the phone, most often a permission (contacts, camera, files), and only they may answer it. A screenshot may show what. Ask them to answer it on the phone, or press back to leave it."
 _current_app() {
   local o; o="$(_adb shell dumpsys window 2>/dev/null | tr -d '\r')"
   grep -m1 -oE 'mCurrentFocus=Window\{[^ ]+ [^ ]+ [^/} ]+' <<<"$o" | awk '{print $3}'
@@ -238,7 +264,7 @@ _dump() {
     fi
     sleep 0.7
   done
-  die 1 "could not read the screen (uiautomator gave no dump three times). Take a screenshot: 5dive phone screenshot"
+  _fail 1 "could not read the screen (uiautomator gave no dump three times). Take a screenshot: 5dive phone screenshot"
 }
 
 _shot() {  # <out-file> -> writes a PNG
@@ -557,7 +583,8 @@ _app_status() {
   if [[ "$(jq -r '.ok // false' <<<"${st:-null}" 2>/dev/null)" != true ]]; then
     _app_out '{"on":true,"running":false}' "Phone control is on, but the phone link is not running (journalctl -u $SYS_NAME)"; return
   fi
-  d="$(jq -c '{on:true, running:true, paired, connected, stopped, model, android, update:(.paired and .app < .latest)}' <<<"$st")"
+  d="$(jq -c '{on:true, running:true, paired, connected, stopped, model, android, update:(.paired and .app < .latest)}
+    + (if .paired and (.pairedAt // 0) > 0 then {pairedAt} else {} end)' <<<"$st")"
   _app_out "$d" "$(jq -r 'if .paired | not then "on, no phone connected yet"
     else "\(.model), Android \(.android): " + (if .stopped then "stopped by the owner" elif .connected then "connected" else "not answering" end)
       + (if .update then " · its app has an update" else "" end) end' <<<"$d")"
@@ -635,7 +662,7 @@ cmd_screenshot() {
   for a in "$@"; do case "$a" in --out=*) out="${a#*=}" ;; *) die "$E_USAGE" "unknown argument: $a" ;; esac; done
   _ensure_connected; _init_home; _wake
   [[ -n "$out" ]] || out="$HOME_DIR/shots/$(date -u +%Y%m%dT%H%M%SZ).png"
-  _shot "$out" || die 1 "the phone gave no screenshot"
+  _shot "$out" || _fail 1 "the phone gave no screenshot"
   printf '%s\n' "$out"
 }
 
@@ -752,10 +779,12 @@ _run_steps() {
       ok=0
       for try in 1 2 3; do
         _dump "$HOME_DIR/ui-now.xml"
-        res="$(python3 "$UI" resolve "$HOME_DIR/refs.json" "$ref" "$HOME_DIR/ui-now.xml" 2>&1)" && { ok=1; break; }
+        # Never "tap where it was" through a question Android put on top.
+        ! _hidden "$HOME_DIR/ui-now.xml" && res="$(python3 "$UI" resolve "$HOME_DIR/refs.json" "$ref" "$HOME_DIR/ui-now.xml" 2>&1)" && { ok=1; break; }
         sleep "${FIVEDIVE_PHONE_RETRY_WAIT:-1}"
       done
       if (( ! ok )); then
+        _hidden "$HOME_DIR/ui-now.xml" && { [[ "$MODE" == replay ]] && _checkpoint_stop "$((i+1))" "$s" "Android is asking the owner something"; die "$E_UNAVAILABLE" "step $((i+1)): $HIDDEN_ASK"; }
         # CHECKPOINT 2, the control: the button the routine taps is not there.
         [[ "$MODE" == replay ]] && _checkpoint_stop "$((i+1))" "$s" "there is no $(_ref_words "$ref") on the screen"
         die "$E_USAGE" "step $((i+1)): $res"
@@ -764,6 +793,8 @@ _run_steps() {
       x="$(jq -r '.x // empty' <<<"$s")"; y="$(jq -r '.y // empty' <<<"$s")"
       [[ "$x" =~ ^[0-9]+$ && "$y" =~ ^[0-9]+$ ]] || die "$E_USAGE" "step $((i+1)): a tap needs a ref or x and y"
       _dump "$HOME_DIR/ui-now.xml"
+      _hidden "$HOME_DIR/ui-now.xml" && { sleep "${FIVEDIVE_PHONE_RETRY_WAIT:-1}"; _dump "$HOME_DIR/ui-now.xml"; }
+      _hidden "$HOME_DIR/ui-now.xml" && { [[ "$MODE" == replay ]] && _checkpoint_stop "$((i+1))" "$s" "Android is asking the owner something"; die "$E_UNAVAILABLE" "step $((i+1)): $HIDDEN_ASK"; }
       res="$(python3 "$UI" at "$HOME_DIR/ui-now.xml" "$x" "$y")"
       if [[ "$MODE" == replay ]]; then
         want="$(jq -r '.check.label // empty' <<<"$s")"
@@ -804,14 +835,14 @@ _run_steps() {
       esac
     fi
     case "$op" in
-      tap)  _adb shell input tap "$x" "$y" >/dev/null 2>&1 || die 1 "step $((i+1)): tap failed" ;;
+      tap)  _adb shell input tap "$x" "$y" >/dev/null 2>&1 || _fail 1 "step $((i+1)): tap failed" ;;
       type)
         if [[ -n "$x" ]]; then _adb shell input tap "$x" "$y" >/dev/null 2>&1; sleep 0.3; fi
         if [[ "$(jq -r '.clear // false' <<<"$s")" == true && -n "$res" ]]; then
           r="$(jq -r '.value | length' <<<"$res")"
           (( r > 0 )) && { _adb shell input keyevent KEYCODE_MOVE_END >/dev/null 2>&1; _adb shell input keyevent $(printf '67 %.0s' $(seq 1 $((r + 2)))) >/dev/null 2>&1; }
         fi
-        _type_text "$(jq -r '.text // ""' <<<"$s")" || die 1 "step $((i+1)): typing failed" ;;
+        _type_text "$(jq -r '.text // ""' <<<"$s")" || _fail 1 "step $((i+1)): typing failed" ;;
       clear)
         _adb shell input tap "$x" "$y" >/dev/null 2>&1; sleep 0.3
         r="$(jq -r '.value | length' <<<"$res")"
@@ -837,12 +868,12 @@ _run_steps() {
         local pkg url; pkg="$(jq -r '.app // ""' <<<"$s")"; url="$(jq -r '.url // ""' <<<"$s")"
         if [[ -n "$url" ]]; then
           [[ "$url" =~ ^[a-z][a-z0-9+.-]*:[^\ \'\"]+$ ]] || die "$E_USAGE" "step $((i+1)): not a link: $url"
-          _adb shell am start -a android.intent.action.VIEW -d "'$url'" >/dev/null 2>&1 || die 1 "step $((i+1)): nothing on the phone opens $url"
+          _adb shell am start -a android.intent.action.VIEW -d "'$url'" >/dev/null 2>&1 || _fail 1 "step $((i+1)): nothing on the phone opens $url"
         else
           [[ "$pkg" =~ ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$ ]] || die "$E_USAGE" "step $((i+1)): open needs \"app\" (a package name: 5dive phone apps) or \"url\""
           local comp; comp="$(_adb shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER "$pkg" 2>/dev/null | tr -d '\r' | tail -1)"
           [[ "$comp" == "$pkg"/* ]] || die 1 "step $((i+1)): $pkg is not installed or has no launcher screen (5dive phone apps)"
-          _adb shell am start -n "$comp" >/dev/null 2>&1 || die 1 "step $((i+1)): $pkg did not open"
+          _adb shell am start -n "$comp" >/dev/null 2>&1 || _fail 1 "step $((i+1)): $pkg did not open"
         fi
         sleep "${FIVEDIVE_PHONE_OPEN_WAIT:-2}"; app="$(_current_app)" ;;
       wait)

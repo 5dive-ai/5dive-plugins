@@ -219,12 +219,17 @@ def cmd_snapshot(dump, refs_path, only_interactive, as_json):
             lines.append(line)
     with open(refs_path, "w") as f:
         json.dump({"at": int(time.time()), "app": pkg, "refs": refs}, f)
+    hidden = root.get("hidden") == "true"
     if as_json:
-        print(json.dumps({"app": pkg, "controls": [dict(ref=r, **{k: v for k, v in n.items() if k != "password"})
+        print(json.dumps({"app": pkg, **({"hidden": True} if hidden else {}), "controls": [dict(ref=r, **{k: v for k, v in n.items() if k != "password"})
                                                    for r, n in refs.items() if n["interactive"] or not only_interactive]}))
         return
     print("app: %s" % (pkg or "?"))
-    if not lines:
+    if hidden:
+        print("(Android is asking your owner something on the phone, most often a permission (contacts, camera, files). "
+              "Only they may answer it, so its words are kept from you. A screenshot may show what it is. Ask them to "
+              "answer it on the phone, or press back to leave it. A few apps hide their own screens the same way.)")
+    elif not lines:
         print("(nothing on screen it can read: the screen may be off or locked, or the app draws "
               "without accessibility labels; take a screenshot)")
     print("\n".join(lines))

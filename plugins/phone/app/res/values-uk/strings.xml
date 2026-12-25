@@ -11,7 +11,9 @@
   <string name="confirm_button">Підключити</string>
   <string name="wait_title">Підключаємо…</string>
   <string name="switch_title">Залишився один перемикач</string>
-  <string name="switch_body">Натисніть нижче, виберіть 5dive Phone і ввімкніть.\n\nЯкщо Android напише, що налаштування обмежене, поверніться сюди.</string>
+  <string name="switch_body">Натисніть нижче, виберіть 5dive Phone і ввімкніть. Немає в списку? Відкрийте «Встановлені програми».\n\nЯкщо Android його заблокує, поверніться сюди.</string>
+  <string name="notes_body">Сповіщення вимкнено, тому телефон може не прокинутися, коли він знадобиться ШІ-працівнику.</string>
+  <string name="notes_button">Дозволити сповіщення</string>
   <string name="switch_button">Відкрити перемикач</string>
   <string name="blocked_title">Android заблокував перемикач</string>
   <string name="blocked_body">Так буває з будь-яким застосунком із сайту.\n\n1. Натисніть нижче й виберіть 5dive Phone\n2. Натисніть ⋮ угорі й дозвольте обмежені налаштування\n3. Поверніться сюди</string>

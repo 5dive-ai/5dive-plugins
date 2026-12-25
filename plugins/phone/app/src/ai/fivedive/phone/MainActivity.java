@@ -1,6 +1,9 @@
 package ai.fivedive.phone;
 
+import android.Manifest;
 import android.app.Activity;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ComponentName;
@@ -24,9 +27,14 @@ public final class MainActivity extends Activity {
 
     static void refresh() { MainActivity a = now; if (a != null) a.runOnUiThread(a::draw); }
 
-    @Override protected void onCreate(Bundle b) { super.onCreate(b); if (b == null) take(getIntent()); }
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        // Without a channel Android greys out the switch the owner would need.
+        getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("use", getString(R.string.app), NotificationManager.IMPORTANCE_LOW));
+        if (b == null) take(getIntent());
+    }
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); take(i); draw(); }
-    @Override protected void onResume() { super.onResume(); now = this; draw(); }
+    @Override protected void onResume() { super.onResume(); now = this; draw(); askNotes(false); }
     @Override protected void onPause() { now = null; super.onPause(); }
 
     /** Opened straight from the installer: the page left its link on the clipboard. Android lets only the app in front read it. */
@@ -40,6 +48,15 @@ public final class MainActivity extends Activity {
         c.clearPrimaryClip();
         take(new Intent(Intent.ACTION_VIEW, Uri.parse(t.toString())));
         draw();
+    }
+
+    /** Notifications let the app turn a sleeping screen on. Android asks once by itself, right after Connect; then there is a button. */
+    private void askNotes(boolean tapped) {
+        if (askUrl != null || Store.token(this).isEmpty() || Store.notes(this) || (!tapped && Store.asked(this))) return;
+        if (Build.VERSION.SDK_INT >= 33 && (!Store.asked(this) || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) {
+            Store.asked(this, true);
+            requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 1);
+        } else if (tapped) startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
     }
 
     /** A scanned code only ASKS. Nothing connects until the owner taps Connect and has read whose server it is. */
@@ -75,6 +92,7 @@ public final class MainActivity extends Activity {
                 pairing = false; problem = p;
                 if (t != null) { Store.pair(this, url, t); askUrl = null; if (PhoneService.on != null) PhoneService.on.start(); }
                 draw();
+                askNotes(false);
             });
         }).start();
     }
@@ -90,6 +108,11 @@ public final class MainActivity extends Activity {
 
     private void openSwitch() {
         sentToSwitch = true;
+        // Samsung keeps installed apps one page deeper; this opens that page.
+        if ("samsung".equalsIgnoreCase(Build.MANUFACTURER)) try {
+            startActivity(new Intent("com.samsung.accessibility.installed_service"));
+            return;
+        } catch (RuntimeException e) { /* not on this one: the general page */ }
         // Android scrolls to and highlights our row; it has no public way to open it directly.
         String me = new ComponentName(this, PhoneService.class).flattenToString();
         Bundle b = new Bundle();
@@ -143,6 +166,10 @@ public final class MainActivity extends Activity {
         } else {
             screen(getString(Link.online ? R.string.on_title : R.string.offline_title), getString(Link.online ? R.string.on_body : R.string.offline_body));
             button(R.string.stop_button, red, () -> { if (PhoneService.on != null) PhoneService.on.stop(); });
+        }
+        if (live && askUrl == null && !Store.token(this).isEmpty() && !Store.notes(this)) {
+            text(getString(R.string.notes_body), 17, 0xFFFFB020, 12, false);
+            button(R.string.notes_button, 0xFF2A3036, () -> askNotes(true));
         }
         // The new version is on the owner's own server; Android installs it over this one.
         if (askUrl == null && !Store.token(this).isEmpty() && Store.latest(this) > Store.mine(this))

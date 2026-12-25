@@ -11,7 +11,9 @@
   <string name="confirm_button">接続</string>
   <string name="wait_title">接続しています…</string>
   <string name="switch_title">あとスイッチ1つです</string>
-  <string name="switch_body">下をタップし、5dive Phone を選んでオンにしてください。\n\nAndroid に制限されていると表示されたら、ここに戻ってください。</string>
+  <string name="switch_body">下をタップし、5dive Phone を選んでオンにしてください。一覧にないときは「インストール済みアプリ」を開いてください。\n\nAndroid にブロックされたら、ここに戻ってください。</string>
+  <string name="notes_body">通知がオフです。AI社員が使うときに、画面がつかないことがあります。</string>
+  <string name="notes_button">通知を許可</string>
   <string name="switch_button">スイッチを開く</string>
   <string name="blocked_title">Android がスイッチをブロックしました</string>
   <string name="blocked_body">ウェブサイトから入れたアプリでは必ず起こります。\n\n1. 下をタップして 5dive Phone を選ぶ\n2. 上の ⋮ をタップし、制限付き設定を許可する\n3. ここに戻る</string>
