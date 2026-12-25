@@ -11,7 +11,9 @@
   <string name="confirm_button">连接</string>
   <string name="wait_title">正在连接…</string>
   <string name="switch_title">还差一个开关</string>
-  <string name="switch_body">点按下方，选择 5dive Phone，然后开启。\n\n如果 Android 提示受限，请回到这里。</string>
+  <string name="switch_body">点按下方，选择 5dive Phone，然后开启。列表里没有？请打开“已安装的应用”。\n\n如果 Android 拦截，请回到这里。</string>
+  <string name="notes_body">通知已关闭，AI 员工需要用手机时，屏幕可能无法亮起。</string>
+  <string name="notes_button">允许通知</string>
   <string name="switch_button">打开开关页面</string>
   <string name="blocked_title">Android 拦截了这个开关</string>
   <string name="blocked_body">从网站安装的应用都会这样。\n\n1. 点按下方，选择 5dive Phone\n2. 点按顶部的 ⋮，允许受限制的设置\n3. 回到这里</string>

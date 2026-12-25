@@ -11,7 +11,9 @@
   <string name="confirm_button">Conectar</string>
   <string name="wait_title">Conectando…</string>
   <string name="switch_title">Falta uma chave</string>
-  <string name="switch_body">Toque abaixo, escolha 5dive Phone e ative.\n\nSe o Android disser que está restrito, volte aqui.</string>
+  <string name="switch_body">Toque abaixo, escolha 5dive Phone e ative. Não está na lista? Veja em “Aplicativos instalados”.\n\nSe o Android bloquear, volte aqui.</string>
+  <string name="notes_body">As notificações estão desativadas, então o celular pode não acordar quando seu funcionário de IA precisar.</string>
+  <string name="notes_button">Permitir notificações</string>
   <string name="switch_button">Abrir a chave</string>
   <string name="blocked_title">O Android bloqueou a chave</string>
   <string name="blocked_body">Ele faz isso com qualquer app vindo de um site.\n\n1. Toque abaixo e escolha 5dive Phone\n2. Toque em ⋮ no topo e permita as configurações restritas\n3. Volte aqui</string>

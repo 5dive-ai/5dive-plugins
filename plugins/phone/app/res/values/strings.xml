@@ -16,7 +16,9 @@
   <string name="confirm_button">Connect</string>
   <string name="wait_title">Connecting…</string>
   <string name="switch_title">One switch left</string>
-  <string name="switch_body">Tap below, choose 5dive Phone, and turn it on.\n\nIf Android says “Restricted”, come back here.</string>
+  <string name="switch_body">Tap below, choose 5dive Phone, and turn it on. Not in the list? Look under “Installed apps”.\n\nIf Android blocks it, come back here.</string>
+  <string name="notes_body">Notifications are off, so this phone may stay asleep when your AI employee needs it.</string>
+  <string name="notes_button">Allow notifications</string>
   <string name="switch_button">Open the switch</string>
   <string name="blocked_title">Android blocked the switch</string>
   <string name="blocked_body">It does this for any app from a website.\n\n1. Tap below and choose 5dive Phone\n2. Tap ⋮ at the top, then “Allow restricted settings”\n3. Come back here</string>

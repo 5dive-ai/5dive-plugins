@@ -11,7 +11,9 @@
   <string name="confirm_button">Verbinden</string>
   <string name="wait_title">Verbindung wird hergestellt…</string>
   <string name="switch_title">Noch ein Schalter</string>
-  <string name="switch_body">Tippen Sie unten, wählen Sie 5dive Phone und schalten Sie es ein.\n\nMeldet Android eine Einschränkung, kommen Sie hierher zurück.</string>
+  <string name="switch_body">Tippen Sie unten, wählen Sie 5dive Phone und schalten Sie es ein. Nicht in der Liste? Sehen Sie unter „Installierte Apps“ nach.\n\nSperrt Android es, kommen Sie hierher zurück.</string>
+  <string name="notes_body">Benachrichtigungen sind aus. Das Telefon wacht dann vielleicht nicht auf, wenn Ihr KI-Mitarbeiter es braucht.</string>
+  <string name="notes_button">Benachrichtigungen erlauben</string>
   <string name="switch_button">Schalter öffnen</string>
   <string name="blocked_title">Android hat den Schalter gesperrt</string>
   <string name="blocked_body">Das macht es bei jeder App von einer Website.\n\n1. Tippen Sie unten und wählen Sie 5dive Phone\n2. Tippen Sie oben auf ⋮ und lassen Sie eingeschränkte Einstellungen zu\n3. Kommen Sie hierher zurück</string>
