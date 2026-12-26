@@ -535,6 +535,13 @@ _task_grade_checked_text() {  # [stdin]
 _task_grade_harness_mentions() {  # [stdin]
   local t tf
   t=$(_task_grade_checked_text | sed -E 's/sudo([[:space:]]+-[A-Za-z]+)*[[:space:]]+[^[:space:]`;,]+//g')
+  # DIVE-11748: "npm test + tsc" and "the npm test job" are a CI job's NAME, not a
+  # suite the maker ran here. Read as a command, it started the whole suite on
+  # every delivery (DIVE-11385).
+  local suite='(npm[[:space:]]+(run[[:space:]]+)?test|bun[[:space:]]+test)'
+  t=$(sed -E -e "s/${suite}[[:space:]]*\\+/ +/g" \
+             -e "s/\\+[[:space:]]*${suite}([[:space:]]*([]\"'\`;,.)]|\$))/+ \\3/g" \
+             -e "s/${suite}[[:space:]]+(CI[[:space:]]+)?(job|check|workflow)([^A-Za-z0-9_-]|\$)/ \\5/g" <<<"$t")
   [[ -n "$t" ]] || return 0
   tf='[^-[:space:]`;,()][^[:space:]`;,()]*\.test\.[cm]?[jt]sx?'
   {
@@ -757,11 +764,60 @@ _task_grade_derive_check() {  # <id> <ident> <result>
     for _line in "${plan[@]}"; do _check+="; ${_line%%$'\t'*} || rc=1"; done
     _check+='; exit $rc'
   fi
+  if _task_heavy_here "$_check" "$repo"; then
+    warn "$ident: CI runs '${_check}', this host does not (${_HEAVY_WHY}) — not derived, so this row takes its ordinary grader, who reads CI at the delivered commit (DIVE-11748)."
+    return 1
+  fi
   _TASK_GRADE_DERIVED_REPO="$repo"
   db "UPDATE tasks SET verify_command=$(sqlq "$_check"), review_mode='check' WHERE id=${id};"
   _task_check_author_is_me "$id"
   warn "$ident: graded by the COMPUTED PASS (DIVE-4825) — the check was derived from your CHECKED line ('${_check}') and no grader session is booked unless the table flags. File --review=<seat> if a seat's judgement, not a computed table, is what this row needs."
   return 0
+}
+
+# DIVE-11748: 0 = this host must not run <command> (the mod guard's heavy rules,
+# read by the CLI's _heavy_local_refusal, which leaves the reason in _HEAVY_WHY).
+# An older CLI has no such helper and runs it, as before.
+_task_heavy_here() {  # <command> [dir]
+  declare -F _heavy_local_refusal >/dev/null 2>&1 || return 1
+  _heavy_local_refusal "$1" "${2:-$PWD}"
+}
+
+# `_task_ci_state_at <pr> <sha>` — green | red:<names> | pending:<names> |
+# head-moved:<head> | none | unreadable. `_merge_checks_probe`, except that a
+# head with NO checks is `none`: here green stands in for a check that did not
+# run, and checks that have not registered yet are not a green.
+_task_ci_state_at() {  # <pr> <sha>
+  local tok raw
+  [[ -n "${2:-}" ]] || { printf 'unreadable'; return 0; }
+  tok=$(_gate_gh_token 2>/dev/null || printf '')
+  raw=$(_gate_gh "$tok" 20 pr view "$1" --json statusCheckRollup 2>/dev/null) || raw=""
+  if [[ "$(jq -r '(.statusCheckRollup // []) | length' <<<"$raw" 2>/dev/null)" == 0 ]]; then
+    printf 'none'; return 0
+  fi
+  _merge_checks_probe "$1" "$2"
+}
+
+# `_task_deliver_heavy_check <id> <ident> <check> <result> <want_result>` — the
+# row's own check is one this host must not run. Its answer is CI at the
+# delivered commit: finished and green there, CI is the grade (`ci:heavy-check`,
+# the DIVE-6223 record); anything else goes to the grader with the state on the
+# row. The skipped command is never written down as a pass. rc 0 = graded by CI.
+_task_deliver_heavy_check() {
+  local id="$1" ident="$2" check="$3" pr sha ci comp
+  pr=$(db "SELECT COALESCE(delivery_ref,'') FROM tasks WHERE id=${id};")
+  sha=$(db "SELECT COALESCE(delivered_sha,'') FROM tasks WHERE id=${id};")
+  comp=$(db "SELECT COALESCE(delivery_companions,'') FROM tasks WHERE id=${id};")
+  ci=$(_task_ci_state_at "$pr" "$sha")
+  warn "$ident: CI runs '${check}', this host does not (${_HEAVY_WHY}). CI at ${sha:0:12}: ${ci} (DIVE-11748)."
+  if [[ "$ci" == green && -z "$comp" ]] && ! _task_grade_sample_hit "$id" "$ident"; then
+    _task_deliver_ci_grade "$id" "$ident" "$pr" \
+      "heavy-check|the row's check ('${check}') was not run on this host, and CI is green at the delivered commit" "$4" "$5"
+    return 0
+  fi
+  db "UPDATE tasks SET body=COALESCE(body,'')||$(sqlq "$(printf '\n\n## CHECK NOT RUN HERE (DIVE-11748)\n\nCI runs `%s`, this host does not: %s. CI at %s when delivered: %s. Grade from CI at the delivered commit; do not run it here.\n' "$check" "$_HEAVY_WHY" "${sha:0:12}" "$ci")") WHERE id=${id};"
+  declare -F _five_flush_write_notes >/dev/null 2>&1 && _five_flush_write_notes
+  return 1
 }
 
 # `_task_grade_underive <id> <mode-before>` — undo the derivation's two writes.
@@ -911,6 +967,12 @@ _task_deliver_command_grade() {  # <id> <ident> <cmd-given-at-delivery> <result>
   if [[ -z "$stored" ]]; then
     warn "$ident: filed --review=check (graded by a command) but the row carries NO command, so there is nothing to grade with. Add one at delivery: 'task deliver $ident --pr=… --verify=\"<cmd>\"' (DIVE-4576)."
     return 1
+  fi
+  # DIVE-11748: asked before anything below starts it, the mutant command included.
+  local _hv_mutant; _hv_mutant=$(db "SELECT COALESCE(mutant_command,'') FROM tasks WHERE id=${id};" 2>/dev/null || printf '')
+  if _task_heavy_here "$stored" || { ! mutant_escape_reason "$_hv_mutant" >/dev/null && _task_heavy_here "$_hv_mutant"; }; then
+    _task_deliver_heavy_check "$id" "$ident" "$stored" "$result" "$want_result"
+    return $?
   fi
   # ── DIVE-4623: THE NEGATIVE CONTROL, RUN BEFORE THE GRADE IS BELIEVED ─────
   # Read from the row rather than from argv so a row filed with `--mutant=` is

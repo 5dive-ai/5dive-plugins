@@ -90,8 +90,8 @@ done
 for f in $DATA; do
   t "T16 $f matches core/SOURCE" "$(awk -v f="$f" '$2 == f { print $1 }' "$D/core/SOURCE")" "$(sha256sum < "$D/core/$f" | cut -d' ' -f1)"
 done
-t "T17 box-defaults.json holds exactly the four settings, each a string" \
-  'own_orgs principals projects_root wake_protected' \
+t "T17 box-defaults.json holds exactly the five settings, each a string" \
+  'heavy_local_host own_orgs principals projects_root wake_protected' \
   "$(jq -r '[to_entries[] | select(.value | type == "string") | .key] | sort | join(" ")' "$D/core/box-defaults.json")"
 t "T18 and keeps today's values" 'main marketing|5dive-ai lodar|lodar|/home/claude/projects/5dive' \
   "$(jq -r '[.wake_protected, .own_orgs, .principals, .projects_root] | join("|")' "$D/core/box-defaults.json")"
