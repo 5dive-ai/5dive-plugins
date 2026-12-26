@@ -11,6 +11,11 @@
 - A CI job's name on the CHECKED line ("npm test + tsc", "the npm test job") is no longer read as the command `npm test`.
 - Needs the CLI that ships `_heavy_local_refusal`; with an older one deliveries behave as before.
 
+### Fixed — hosted 0.7.3: a first job given to a busy agent still reaches the owner (DIVE-11666)
+
+- A new hire who was already in the middle of something got the first job queued and answered it a minute later, but the server had stopped listening after 11 seconds and marked the job failed. It now waits for the answer to that same question, up to 20 minutes, and never asks a second time.
+- A first job that does fail, for an agent with no Telegram bot, now says so in its chat in the 5dive app. Before, the chat stayed empty.
+
 ### Fixed — hosted 0.7.2: a new hire's first answer reaches an owner who has no Telegram (DIVE-11666)
 
 - An agent with no Telegram bot was told its first answer goes to Telegram, and the answer ended only in Tasks. It is now the agent's first message in its chat in the 5dive app, and the prompt says so. The same for a team lead's first job. An encrypted chat gets it sealed by the agent's own chat plugin.
