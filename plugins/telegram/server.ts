@@ -92,6 +92,7 @@ import { createAckStatus, restoreJournal, type ShownRecord } from './ackstatus.t
 import { parseConnectTap, connectStdin, parseConnectLink, parseConnectVerdict, renderConnectLink, renderConnectVerdict, connectAgentNote, connectFailureText, type ConnectTap } from './browser-connect.ts'
 import { relayOwnerAskTap } from './owner-ask.ts'
 import { relayKnockTap } from './knocktap.ts'
+import { answerStranger } from './knockask.ts'
 import { relayGuardTap } from './guardtap.ts'
 import { ownerOnlyRefusal, ownerOnlyTapRefusal, questionTapRefusal, ownerMayAct, mayAnswerGate, gateAnswerRefusal, FULL_OWNER_ONLY_COMMANDS } from './ownercmd.ts'
 import { parseAccessTap, resolveTarget, planTap, applyAdd, applyRemove, ownerIds, isOwner, guestIds, personLabel, agentNote, readStore, writeStore, pruneStore, findOpen, openCount, newRequestId, newPickId, ACCESS_STRINGS, REQUEST_TTL_MS, MAX_OPEN_REQUESTS, MAX_GUEST_BUTTONS, type AccessTap, type AccessRequest, type Person } from './accessreq.ts'
@@ -604,6 +605,8 @@ type PendingEntry = {
   replies: number
   name?: string
   username?: string
+  /** DIVE-11822: the owner has the request; no code was shown (knockask.ts) */
+  asked?: boolean
 }
 
 type GroupPolicy = {
@@ -6158,6 +6161,17 @@ async function runKnockAnswer(args: string[]): Promise<string> {
   }
 }
 
+// DIVE-11822: a new person's request to the owner, through the seat's
+// `people knock file *` line. A refusal or a timeout leaves stdout without a
+// filed knock, and knockask.ts falls back to the pairing code.
+async function runKnockFile(args: string[]): Promise<string> {
+  try {
+    return (await sudo5dive(args, { timeout: 45_000 })).stdout
+  } catch (err) {
+    return String((err as { stdout?: unknown })?.stdout ?? '')
+  }
+}
+
 // DIVE-10767: the owner's Undo / Keep / Turn on on Root's guard steps. No sudo:
 // `5dive guard` re-execs itself through its own sudoers line, so the bare binary
 // runs as this seat. execFile with an argv array (no shell) and a timeout; a
@@ -7733,10 +7747,33 @@ async function replyPair(ctx: Context, result: { code: string; isResend: boolean
     if (!result.isResend) await ctx.reply(ASK_OWNER[liteLang(ctx.from?.language_code)])
     return
   }
-  const lead = result.isResend ? 'Still pending' : 'Pairing required'
-  await ctx.reply(
-    `${lead} — run in Claude Code:\n\n/telegram:access pair ${result.code}`,
-  )
+  // DIVE-11822: the owner is asked (Team tab + card); the code is the fallback.
+  // Not awaited: the poll loop must not wait for the CLI.
+  const from = ctx.from!
+  void answerStranger({
+    code: result.code,
+    isResend: result.isResend,
+    senderId: String(from.id),
+    name: [from.first_name, from.last_name].filter(Boolean).join(' '),
+    lang: from.language_code,
+  }, {
+    on5dive: existsSync(FIVEDIVE),
+    allowFrom: loadAccess().allowFrom,
+    asked: code => loadAccess().pending[code]?.asked === true,
+    setAsked: (code, on) => {
+      const a = loadAccess()
+      const p = a.pending[code]
+      if (!p) return
+      if (on) p.asked = true
+      else delete p.asked
+      saveAccess(a)
+    },
+    run: runKnockFile,
+    say: text => ctx.reply(text),
+    sayCode: () => ctx.reply(
+      `${result.isResend ? 'Still pending' : 'Pairing required'} — run in Claude Code:\n\n/telegram:access pair ${result.code}`,
+    ),
+  }).catch(err => process.stderr.write(`telegram channel: could not answer a new person: ${err}\n`))
 }
 
 async function handleInbound(

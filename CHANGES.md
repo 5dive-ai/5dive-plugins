@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Fixed — telegram 0.5.174, telegram-codex 0.5.85: the owner sees a new person who writes to an agent's bot (DIVE-11822)
+
+- Someone new who writes to an agent's own Telegram bot now shows in the app's Team tab, and the owner gets the Allow / Admin / No card. Before, that person got a pairing code and a terminal command, and the owner saw nothing.
+- The new person is told, in their language (the app's 11), that the owner has been asked. Someone the owner said No to is told once an hour at most that the agent can't chat with them; the owner is not asked again.
+- The pairing code stays for a bot nobody is paired with yet (its first person becomes the owner), for a host without the 5dive CLI, and for any request that could not be filed. Lite bots are unchanged.
+
 ### Fixed — phone 0.6.0: the 5dive app and an Approve on the phone are the owner's alone (DIVE-11757)
 
 - `plugins/phone` synced from 5dive-ai/5dive-phone 0.6.0 (`bash tests/phone_mirror.sh sync`). An agent using the phone is refused, by the server and by the 5dive Phone app 0.4.0, when it tries to open or read the 5dive app or our signed-in pages, tap Approve, Decline or Allow in a chat app, or tap a 5dive notification. No policy and no `--approved` turns this off. Phones on an older app are offered the update. What stays open: 5dive-phone's CHANGES.md.

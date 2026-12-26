@@ -327,6 +327,7 @@ describe('DIVE-8036 Telegram: the owner\'s tap', () => {
     expect(standardSeatMayHold(argv)).toBe(true)
     expect(standardSeatMayHold(['5dive', 'people', 'knock', 'answer'])).toBe(false)
     expect(standardSeatMayHold(['5dive', 'people', 'knock', 'file', '--channel=teams'])).toBe(false)
+    expect(standardSeatMayHold(['5dive', 'people', 'knock', 'file', '--channel=telegram', '--sender=1'])).toBe(true) // DIVE-11822
     expect(standardSeatMayHold(['5dive', 'people', 'add', 'x'])).toBe(false)
     const calls: string[][] = []
     const gate = (has: boolean) => createSudoGate({
