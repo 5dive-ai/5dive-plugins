@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Fixed — devteam 0.4.15: a delivery does not start what the mod guard refuses (DIVE-11748)
+
+- `task deliver` asks the guard's own heavy rules (`plugins/mod/policy/guard.json`, read by the CLI) before it runs a stored or derived check. On a host those rules name, a full suite, a browser harness or an app build is not started. Other hosts are unchanged.
+- The delivery still lands. A check read off the CHECKED line is dropped and the row takes its ordinary grader. A row's own check is graded by CI when CI is already green at the delivered commit; otherwise the grader gets the row with the CI state on it.
+- A CI job's name on the CHECKED line ("npm test + tsc", "the npm test job") is no longer read as the command `npm test`.
+- Needs the CLI that ships `_heavy_local_refusal`; with an older one deliveries behave as before.
+
 ### Fixed — hosted 0.7.2: a new hire's first answer reaches an owner who has no Telegram (DIVE-11666)
 
 - An agent with no Telegram bot was told its first answer goes to Telegram, and the answer ended only in Tasks. It is now the agent's first message in its chat in the 5dive app, and the prompt says so. The same for a team lead's first job. An encrypted chat gets it sealed by the agent's own chat plugin.
