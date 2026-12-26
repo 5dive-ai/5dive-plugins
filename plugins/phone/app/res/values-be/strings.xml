@@ -34,6 +34,7 @@
   <string name="sign_busy">ШІ-супрацоўнік карыстаецца тэлефонам</string>
   <string name="update_button">Спампаваць абнаўленне</string>
   <string name="log_stop">Вы націснулі «Стоп»</string>
+  <string name="log_owner">Спынена: гэта адкрываеце і вырашаеце толькі вы</string>
   <string name="log_saw">Прагляд: %1$s</string>
   <string name="log_shot">Здымак экрана: %1$s</string>
   <string name="log_opened">Адкрыта: %1$s</string>

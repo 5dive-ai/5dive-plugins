@@ -25,6 +25,9 @@ public final class PhoneService extends AccessibilityService {
     final Hands hands = new Hands(this);
     Sign sign;
     volatile long lastChange;
+    Rule rule;
+    /** The 5dive app is a web page inside the phone's browser: only the window it opened from says whose it is. */
+    volatile boolean ownersApp;
     private Link link;
     private PowerManager.WakeLock awake;
     private final Runnable quiet = () -> { if (link != null && sign != null) sign.show(false); };
@@ -34,6 +37,7 @@ public final class PhoneService extends AccessibilityService {
 
     @Override protected void onServiceConnected() {
         sign = new Sign(this);
+        try (java.io.InputStream in = getResources().openRawResource(R.raw.owner)) { rule = new Rule(in); } catch (java.io.IOException e) { rule = null; }
         awake = ((PowerManager) getSystemService(Context.POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "5dive:link");
         awake.setReferenceCounted(false);
         ((ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE)).registerDefaultNetworkCallback(net);
@@ -86,6 +90,12 @@ public final class PhoneService extends AccessibilityService {
 
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
         if (e.getPackageName() == null || !getPackageName().contentEquals(e.getPackageName())) lastChange = SystemClock.uptimeMillis();
+        if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && e.getPackageName() != null && rule != null) whose(e.getPackageName().toString(), String.valueOf(e.getClassName()));
+    }
+    private void whose(String pkg, String cls) {
+        if (rule.app(pkg)) ownersApp = true;
+        else if (rule.among(pkg, "browser")) { if (cls.contains("TabbedActivity") || cls.contains("LauncherActivity")) ownersApp = false; }
+        else if (cls.endsWith("Activity") || cls.contains("auncher")) ownersApp = false;     // a dialog or the keyboard over it changes nothing
     }
     @Override public void onInterrupt() { }
     @Override public void onDestroy() {

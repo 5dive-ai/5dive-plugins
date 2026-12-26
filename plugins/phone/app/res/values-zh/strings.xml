@@ -34,6 +34,7 @@
   <string name="sign_busy">AI 员工正在使用这部手机</string>
   <string name="update_button">获取更新</string>
   <string name="log_stop">你点了停止</string>
+  <string name="log_owner">已停止：只有您本人可以打开或回答</string>
   <string name="log_saw">查看了 %1$s</string>
   <string name="log_shot">截取了 %1$s 的画面</string>
   <string name="log_opened">打开了 %1$s</string>

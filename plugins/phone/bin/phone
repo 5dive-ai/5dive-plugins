@@ -38,6 +38,7 @@ set -uo pipefail
 PROG="5dive phone"
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 UI="$SELF_DIR/../lib/ui.py"
+OWNER="$SELF_DIR/../lib/owner.py"
 STATE_DIR="${STATE_DIR:-/var/lib/5dive}"
 HOME_DIR="${FIVEDIVE_PHONE_HOME:-${HOME:-/tmp}/.5dive/phone}"
 ADB="${FIVEDIVE_PHONE_ADB:-adb}"
@@ -253,22 +254,75 @@ _current_app() {
   grep -m1 -oE 'mCurrentFocus=Window\{[^ ]+ [^ ]+ [^/} ]+' <<<"$o" | awk '{print $3}'
 }
 
+# ---------- what is the owner's alone (DIVE-11757) ----------
+# The 5dive app, our signed-in pages, and an Approve / Decline / Allow in a chat or
+# a notification: an agent that taps those gives itself the owner's yes. lib/owner.py
+# says what they are; the app on the phone holds the same rule by itself. Asked
+# before every step and every reading, apart from the policy: neither yolo nor
+# --approved reaches it. Leaving (home, back, open something else) is always free.
+STEP_I="" STEP_S=""
+_owner_stop() {  # <why>
+  _log "$(jq -nc --arg i "$STEP_I" --arg w "$1" '{step:($i | tonumber? // null), op:"owner-only", why:$w, allowed_by:"nobody: the owner does this"}')"
+  [[ "${MODE:-}" == replay && -n "$STEP_I" ]] && _checkpoint_stop "$STEP_I" "$STEP_S" "$1"
+  die "$E_OWNER" "${STEP_I:+step $STEP_I: }$1. Your owner does this on the phone themselves; no approval changes it, so do not look for a way around."
+}
+# The app's own refusal, out of what it answered.
+_owner_words() { sed -n "s/^phone app: \(.*\(is the owner's to\|only the owner\).*\)$/\1/p" <<<"$1" | head -1; }
+# Whose window is in front. The 5dive app draws inside the phone's browser, so the
+# package in front is the browser's: the task it belongs to names the app.
+_front_owner() {
+  (( APP )) && return 0
+  local o t; o="$(_adb shell dumpsys activity activities 2>/dev/null | tr -d '\r')"
+  t="$(grep -m1 -E '(topResumedActivity|mResumedActivity|ResumedActivity)[=:]' <<<"$o" | grep -oE ' t[0-9]+' | tail -1 | tr -dc 0-9)"
+  [[ -n "$t" ]] && grep -E "[ {]#$t([^0-9]|$)" <<<"$o" | grep -oE ' A=([0-9]+:)?[A-Za-z0-9_.]+' | head -1 | sed -E 's/^ A=([0-9]+:)?//'
+}
+_owner_screen() {  # <dump>: stops when the screen is the owner's
+  local why; why="$(python3 "$OWNER" screen "$1" "$(_front_owner)")" && return 0
+  _owner_stop "${why:-the check of what only the owner may use did not run}"
+}
+_owner_ask_rule() {  # <owner.py arguments>: stops on a no, and when the check itself failed
+  local why; why="$(python3 "$OWNER" "$@")" && return 0
+  _owner_stop "${why:-the check of what only the owner may use did not run}"
+}
+# A touch or a key, and the app's own no passed on in its words.
+_input() {
+  local o rc=0 w; o="$(_adb shell input "$@" 2>&1)" || rc=$?
+  w="$(_owner_words "$o")"; [[ -z "$w" ]] || _owner_stop "$w"
+  return "$rc"
+}
+
 # One fresh screen dump into <file>. uiautomator refuses while an animation runs
 # ("could not get idle state"), so it is tried three times.
 _dump() {
-  local out="$1" i
+  local out="$1" i w
   for i in 1 2 3; do
     if _adb shell uiautomator dump /sdcard/.5dive-ui.xml >/dev/null 2>&1 \
-       && _adb exec-out cat /sdcard/.5dive-ui.xml > "$out" 2>/dev/null && grep -q '<hierarchy' "$out"; then
-      return 0
+       && _adb exec-out cat /sdcard/.5dive-ui.xml > "$out" 2>"$out.err" && grep -q '<hierarchy' "$out"; then
+      rm -f -- "$out.err"; _owner_screen "$out"; return 0
     fi
+    w="$(_owner_words "$(cat "$out.err" 2>/dev/null)")"; rm -f -- "$out.err"
+    [[ -z "$w" ]] || { rm -f -- "$out"; _owner_stop "$w"; }
     sleep 0.7
   done
   _fail 1 "could not read the screen (uiautomator gave no dump three times). Take a screenshot: 5dive phone screenshot"
 }
 
+# A picture of the owner's own screen is not taken. SHOT_WHY says so to the caller.
+SHOT_WHY=""
 _shot() {  # <out-file> -> writes a PNG
-  _adb exec-out screencap -p > "$1" 2>/dev/null && [[ -s "$1" ]] && chmod 600 "$1"
+  local err="$1.err" x="$1.xml"
+  SHOT_WHY=""
+  if (( ! APP )); then      # the app looks for itself, before and after
+    # A game or a bank gives no dump: then the app in front is what can be told.
+    { _adb shell uiautomator dump /sdcard/.5dive-ui.xml && _adb exec-out cat /sdcard/.5dive-ui.xml > "$x"; } >/dev/null 2>&1
+    grep -q '<hierarchy' "$x" 2>/dev/null || printf '<hierarchy/>' > "$x"
+    local front; front="$(_front_owner)"; [[ -n "$front" ]] || front="$(_current_app)"
+    SHOT_WHY="$(python3 "$OWNER" screen "$x" "$front")" || { rm -f -- "$x"; return 1; }
+    rm -f -- "$x"
+  fi
+  _adb exec-out screencap -p > "$1" 2>"$err" && [[ -s "$1" ]] && chmod 600 "$1" && { rm -f -- "$err"; return 0; }
+  SHOT_WHY="$(_owner_words "$(cat "$err" 2>/dev/null)")"; rm -f -- "$err" "$1"
+  return 1
 }
 
 # ---------- the owner's policy (the browser's file) ----------
@@ -662,7 +716,7 @@ cmd_screenshot() {
   for a in "$@"; do case "$a" in --out=*) out="${a#*=}" ;; *) die "$E_USAGE" "unknown argument: $a" ;; esac; done
   _ensure_connected; _init_home; _wake
   [[ -n "$out" ]] || out="$HOME_DIR/shots/$(date -u +%Y%m%dT%H%M%SZ).png"
-  _shot "$out" || _fail 1 "the phone gave no screenshot"
+  _shot "$out" || { [[ -z "$SHOT_WHY" ]] || _owner_stop "$SHOT_WHY"; _fail 1 "the phone gave no screenshot"; }
   printf '%s\n' "$out"
 }
 
@@ -701,7 +755,11 @@ _keycode() {
 _plain_text() { local LC_ALL=C; [[ "$1" =~ ^[\ -~]*$ && "$1" != *%s* ]]; }  # a literal %s would type a space
 _type_text() {
   local t="$1" chunk q
-  if (( APP )); then _adb shell 5dive-type "$(printf '%s' "$t" | base64 -w0)" >/dev/null 2>&1; return; fi
+  if (( APP )); then
+    local o rc=0 w; o="$(_adb shell 5dive-type "$(printf '%s' "$t" | base64 -w0)" 2>&1)" || rc=$?
+    w="$(_owner_words "$o")"; [[ -z "$w" ]] || _owner_stop "$w"
+    return "$rc"
+  fi
   _plain_text "$t" || { _paste_text "$t"; return; }
   while [[ -n "$t" ]]; do
     chunk="${t:0:80}"; t="${t:80}"
@@ -723,7 +781,7 @@ _paste_text() {
   _adb push "$dex" "$PHONE_HELPER" >/dev/null 2>&1 || { note "could not copy the typing helper to the phone"; return 1; }
   o="$(_adb shell "CLASSPATH=$PHONE_HELPER app_process / ai.fivedive.phone.Type set $b64" 2>&1 | tr -d '\r')"
   if [[ "$o" == *ok* ]]; then
-    _adb shell input keyevent 279 >/dev/null 2>&1 || rc=1   # KEYCODE_PASTE
+    _input keyevent 279 || rc=1   # KEYCODE_PASTE
     sleep 0.3
   else
     note "the phone refused the clipboard: ${o:-no answer}"; rc=1
@@ -763,7 +821,7 @@ _run_steps() {
   for (( i = 0; i < n; i++ )); do
     s="$(jq -c ".[$i]" <<<"$steps")"; op="$(jq -r .op <<<"$s")"; ref="$(jq -r '.ref // ""' <<<"$s")"
     kind="$(jq -r '.kind // ""' <<<"$s")"; [[ " $APPROVAL_KINDS " == *" $kind "* ]] || kind=""
-    rk="$kind"
+    rk="$kind"; STEP_I=$((i+1)) STEP_S="$s"
     lbl="" x="" y="" res="" named=0
     # CHECKPOINT 1, the app: the step runs on the app it was recorded on.
     if [[ "$MODE" == replay || -n "$record" ]]; then now="$(_current_app)"; fi
@@ -818,6 +876,25 @@ _run_steps() {
       nk="$(jq -r '.kind // ""' <<<"$res")"
       [[ -z "$nk" || "$nk" == "$rk" ]] || _checkpoint_stop "$((i+1))" "$s" "that button would now $(_verb_of "$nk"), which the approved routine did not"
     fi
+    # What is the owner's alone, on the screen as it is now.
+    case "$op" in
+      open) _owner_ask_rule open "$(jq -r '.url // "" | if . == "" then $a else . end' --arg a "$(jq -r '.app // ""' <<<"$s")" <<<"$s")" ;;
+      wait) ;;
+      key)
+        r="$(_keycode "$(jq -r '.key // ""' <<<"$s")" || true)"
+        if [[ ! "$r" =~ ^0*(3|4|224|)$ ]]; then
+          _dump "$HOME_DIR/ui-now.xml"
+          [[ "$r" =~ ^0*(23|62|66|96|160)$ ]] && _owner_ask_rule enter "$HOME_DIR/ui-now.xml"
+        fi ;;
+      swipe)
+        _dump "$HOME_DIR/ui-now.xml"
+        r="$(jq -r '[.x1,.y1,.x2,.y2] | map(tostring) | join(" ")' <<<"$s")"
+        [[ "$r" =~ ^[0-9]+\ [0-9]+\ [0-9]+\ [0-9]+$ ]] && _owner_ask_rule tap "$HOME_DIR/ui-now.xml" $r ;;
+      *)
+        [[ -n "$res" ]] || _dump "$HOME_DIR/ui-now.xml"     # with a point, it was read just now
+        # Typing with no box named goes to what is chosen, and a space presses a chosen button.
+        if [[ -n "$x" ]]; then _owner_ask_rule tap "$HOME_DIR/ui-now.xml" "$x" "$y"; else _owner_ask_rule enter "$HOME_DIR/ui-now.xml"; fi ;;
+    esac
     # A kind the preflight could not see (a tap by position, a control that changed).
     by="-"
     if [[ -n "$kind" ]]; then
@@ -835,45 +912,45 @@ _run_steps() {
       esac
     fi
     case "$op" in
-      tap)  _adb shell input tap "$x" "$y" >/dev/null 2>&1 || _fail 1 "step $((i+1)): tap failed" ;;
+      tap)  _input tap "$x" "$y" || _fail 1 "step $((i+1)): tap failed" ;;
       type)
-        if [[ -n "$x" ]]; then _adb shell input tap "$x" "$y" >/dev/null 2>&1; sleep 0.3; fi
+        if [[ -n "$x" ]]; then _input tap "$x" "$y"; sleep 0.3; fi
         if [[ "$(jq -r '.clear // false' <<<"$s")" == true && -n "$res" ]]; then
           r="$(jq -r '.value | length' <<<"$res")"
-          (( r > 0 )) && { _adb shell input keyevent KEYCODE_MOVE_END >/dev/null 2>&1; _adb shell input keyevent $(printf '67 %.0s' $(seq 1 $((r + 2)))) >/dev/null 2>&1; }
+          (( r > 0 )) && { _input keyevent KEYCODE_MOVE_END; _input keyevent $(printf '67 %.0s' $(seq 1 $((r + 2)))); }
         fi
         _type_text "$(jq -r '.text // ""' <<<"$s")" || _fail 1 "step $((i+1)): typing failed" ;;
       clear)
-        _adb shell input tap "$x" "$y" >/dev/null 2>&1; sleep 0.3
+        _input tap "$x" "$y"; sleep 0.3
         r="$(jq -r '.value | length' <<<"$res")"
-        _adb shell input keyevent KEYCODE_MOVE_END >/dev/null 2>&1
-        (( r > 0 )) && _adb shell input keyevent $(printf '67 %.0s' $(seq 1 $((r + 2)))) >/dev/null 2>&1 ;;
+        _input keyevent KEYCODE_MOVE_END
+        (( r > 0 )) && _input keyevent $(printf '67 %.0s' $(seq 1 $((r + 2)))) ;;
       key)
         r="$(_keycode "$(jq -r '.key // ""' <<<"$s")")" || die "$E_USAGE" "step $((i+1)): unknown key (back, home, enter, recents, delete, tab, search, up/down/left/right or a keycode)"
-        _adb shell input keyevent "$r" >/dev/null 2>&1 ;;
+        _input keyevent "$r" ;;
       scroll)
         local cx=$((W / 2)) cy=$((H / 2))
         case "$(jq -r '.dir // "down"' <<<"$s")" in
-          down)  _adb shell input swipe "$cx" $((H * 3 / 4)) "$cx" $((H / 4)) 350 ;;
-          up)    _adb shell input swipe "$cx" $((H / 4)) "$cx" $((H * 3 / 4)) 350 ;;
-          left)  _adb shell input swipe $((W / 4)) "$cy" $((W * 3 / 4)) "$cy" 300 ;;
-          right) _adb shell input swipe $((W * 3 / 4)) "$cy" $((W / 4)) "$cy" 300 ;;
+          down)  _input swipe "$cx" $((H * 3 / 4)) "$cx" $((H / 4)) 350 ;;
+          up)    _input swipe "$cx" $((H / 4)) "$cx" $((H * 3 / 4)) 350 ;;
+          left)  _input swipe $((W / 4)) "$cy" $((W * 3 / 4)) "$cy" 300 ;;
+          right) _input swipe $((W * 3 / 4)) "$cy" $((W / 4)) "$cy" 300 ;;
           *) die "$E_USAGE" "step $((i+1)): scroll dir is down, up, left or right" ;;
-        esac >/dev/null 2>&1 ;;
+        esac ;;
       swipe)
         local c; c="$(jq -r '[.x1,.y1,.x2,.y2,(.ms // 300)] | map(tostring) | join(" ")' <<<"$s")"
         [[ "$c" =~ ^[0-9]+\ [0-9]+\ [0-9]+\ [0-9]+\ [0-9]+$ ]] || die "$E_USAGE" "step $((i+1)): swipe needs x1 y1 x2 y2"
-        _adb shell input swipe $c >/dev/null 2>&1 ;;
+        _input swipe $c ;;
       open)
         local pkg url; pkg="$(jq -r '.app // ""' <<<"$s")"; url="$(jq -r '.url // ""' <<<"$s")"
         if [[ -n "$url" ]]; then
           [[ "$url" =~ ^[a-z][a-z0-9+.-]*:[^\ \'\"]+$ ]] || die "$E_USAGE" "step $((i+1)): not a link: $url"
-          _adb shell am start -a android.intent.action.VIEW -d "'$url'" >/dev/null 2>&1 || _fail 1 "step $((i+1)): nothing on the phone opens $url"
+          _adb shell am start -a android.intent.action.VIEW -d "'$url'" >"$HOME_DIR/open.err" 2>&1 || { r="$(_owner_words "$(cat "$HOME_DIR/open.err")")"; [[ -z "$r" ]] || _owner_stop "$r"; false; } || _fail 1 "step $((i+1)): nothing on the phone opens $url"
         else
           [[ "$pkg" =~ ^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$ ]] || die "$E_USAGE" "step $((i+1)): open needs \"app\" (a package name: 5dive phone apps) or \"url\""
           local comp; comp="$(_adb shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER "$pkg" 2>/dev/null | tr -d '\r' | tail -1)"
           [[ "$comp" == "$pkg"/* ]] || die 1 "step $((i+1)): $pkg is not installed or has no launcher screen (5dive phone apps)"
-          _adb shell am start -n "$comp" >/dev/null 2>&1 || _fail 1 "step $((i+1)): $pkg did not open"
+          _adb shell am start -n "$comp" >"$HOME_DIR/open.err" 2>&1 || { r="$(_owner_words "$(cat "$HOME_DIR/open.err")")"; [[ -z "$r" ]] || _owner_stop "$r"; false; } || _fail 1 "step $((i+1)): $pkg did not open"
         fi
         sleep "${FIVEDIVE_PHONE_OPEN_WAIT:-2}"; app="$(_current_app)" ;;
       wait)
@@ -895,6 +972,7 @@ _run_steps() {
     fi
     sleep "${FIVEDIVE_PHONE_STEP_GAP:-0.4}"
   done
+  STEP_I="" STEP_S=""
 }
 
 # ---------- routines (DIVE-9347) ----------
@@ -1143,6 +1221,16 @@ cmd_act() {
   n="$(jq 'length' <<<"$steps")"
   local app; app="$(_current_app)"
   local typed=""; typed="$(jq -r '[.[] | select(.op == "type") | .text // ""] | last // ""' <<<"$steps")"
+
+  # The owner's own app or page: no step runs, and no approval is asked for.
+  local st what why
+  for (( i = 0; i < n; i++ )); do
+    st="$(jq -c ".[$i] | select(.op == \"open\")" <<<"$steps")"; [[ -n "$st" ]] || continue
+    for what in "$(jq -r '.app // ""' <<<"$st")" "$(jq -r '.url // ""' <<<"$st")"; do
+      [[ -n "$what" ]] || continue
+      why="$(python3 "$OWNER" open "$what")" || { STEP_I=$((i+1)); _owner_stop "${why:-the check of what only the owner may use did not run}"; }
+    done
+  done
 
   # PREFLIGHT: a step the owner must allow stops the act BEFORE any step runs, so
   # an approved re-run does not type the same text twice.

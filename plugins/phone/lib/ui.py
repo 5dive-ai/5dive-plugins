@@ -23,6 +23,9 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 
+sys.dont_write_bytecode = True     # nothing is written into the plugin's own folder
+import owner
+
 BOUNDS = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
 
 # What a tap on a control would do, read off its words. Checked in this order,
@@ -220,11 +223,14 @@ def cmd_snapshot(dump, refs_path, only_interactive, as_json):
     with open(refs_path, "w") as f:
         json.dump({"at": int(time.time()), "app": pkg, "refs": refs}, f)
     hidden = root.get("hidden") == "true"
+    unread = owner.screen([owner.Node(e) for e in root if e.tag == "node"])[1]
     if as_json:
-        print(json.dumps({"app": pkg, **({"hidden": True} if hidden else {}), "controls": [dict(ref=r, **{k: v for k, v in n.items() if k != "password"})
+        print(json.dumps({"app": pkg, **({"hidden": True} if hidden else {}), **({"not_covered": owner.UNREAD} if unread else {}), "controls": [dict(ref=r, **{k: v for k, v in n.items() if k != "password"})
                                                    for r, n in refs.items() if n["interactive"] or not only_interactive]}))
         return
     print("app: %s" % (pkg or "?"))
+    if unread:
+        print("(%s.)" % (owner.UNREAD[0].upper() + owner.UNREAD[1:]))
     if hidden:
         print("(Android is asking your owner something on the phone, most often a permission (contacts, camera, files). "
               "Only they may answer it, so its words are kept from you. A screenshot may show what it is. Ask them to "

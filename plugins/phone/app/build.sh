@@ -15,7 +15,7 @@ if [[ "$kind" == test ]]; then
   "$BT/aapt2" compile --dir "$w/test" -o "$w/test.zip"; extra=(-R "$w/test.zip" --auto-add-overlay)
 fi
 "$BT/aapt2" link -o "$w/a.apk" -I "$JAR" --manifest AndroidManifest.xml --java "$w/gen" --min-sdk-version 30 \
-  --target-sdk-version 35 --version-code 3 --version-name 0.3.0 "$w/res.zip" "${extra[@]}"
+  --target-sdk-version 35 --version-code 4 --version-name 0.4.0 "$w/res.zip" "${extra[@]}"
 javac -Xlint:-options -nowarn -source 11 -target 11 -classpath "$JAR" -d "$w/cls" $(find src "$w/gen" -name '*.java')
 "$BT/d8" --release --min-api 30 --lib "$JAR" --output "$w" $(find "$w/cls" -name '*.class')
 ( cd "$w" && zip -q a.apk classes.dex )

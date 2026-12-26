@@ -34,6 +34,7 @@
   <string name="sign_busy">L’employé IA utilise ce téléphone</string>
   <string name="update_button">Télécharger la mise à jour</string>
   <string name="log_stop">Vous avez touché Arrêter</string>
+  <string name="log_owner">Arrêté : vous seul pouvez ouvrir cela ou y répondre</string>
   <string name="log_saw">Consulté : %1$s</string>
   <string name="log_shot">Capture d’écran : %1$s</string>
   <string name="log_opened">Ouvert : %1$s</string>

@@ -34,6 +34,7 @@
   <string name="sign_busy">ИИ-сотрудник пользуется телефоном</string>
   <string name="update_button">Скачать обновление</string>
   <string name="log_stop">Вы нажали «Стоп»</string>
+  <string name="log_owner">Остановлено: это открываете и решаете только вы</string>
   <string name="log_saw">Просмотр: %1$s</string>
   <string name="log_shot">Снимок экрана: %1$s</string>
   <string name="log_opened">Открыто: %1$s</string>

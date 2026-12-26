@@ -34,6 +34,7 @@
   <string name="sign_busy">KI-Mitarbeiter benutzt dieses Telefon</string>
   <string name="update_button">Update herunterladen</string>
   <string name="log_stop">Sie haben Stopp gedrückt</string>
+  <string name="log_owner">Gestoppt: Das öffnen und beantworten nur Sie</string>
   <string name="log_saw">Angesehen: %1$s</string>
   <string name="log_shot">Bildschirmfoto: %1$s</string>
   <string name="log_opened">Geöffnet: %1$s</string>

@@ -1,0 +1,119 @@
+# What on the phone is the owner's alone (DIVE-11757). One list, read by the app
+# (Rule.java) and by the server (lib/owner.py). One entry per line: <kind> <value>.
+app ai.fivedive.app
+name 5dive
+# Our signed-in pages. `path` is host/path: the rest of that host is public.
+host my.5dive.ai
+host my2.5dive.ai
+host accounts.5dive.ai
+path 5dive.ai/dashboard
+# A partner's own address for the same app, as the SHA-256 of its name.
+hash c3c6459e8f95a7f21ef2c85f240776a222793b19408b465e40a7e951170201ff
+hash e9ae9b7066d72833f433d1a33dcc98e24d258f15739ee87ec3d17418245e4ecb
+# Where a browser keeps its address: the end of the view's id.
+bar url_bar
+bar location_bar_edit_text
+bar mozac_browser_toolbar_url_view
+bar ADDRESSBAR_URL_BOX
+bar url_field
+bar omnibarTextInput
+browser com.android.chrome
+browser com.chrome.
+browser org.chromium.
+browser com.brave.browser
+browser com.microsoft.emmx
+browser com.sec.android.app.sbrowser
+browser org.mozilla.
+browser com.opera.
+browser com.duckduckgo.mobile.android
+browser com.vivaldi.browser
+browser com.kiwibrowser.browser
+browser com.UCMobile.intl
+browser com.mi.globalbrowser
+browser com.huawei.browser
+chat org.telegram.
+chat org.thunderdog.challegram
+chat tw.nekomimi.nekogram
+chat com.exteragram.messenger
+chat com.whatsapp
+chat com.viber.voip
+chat org.thoughtcrime.securesms
+chat com.facebook.orca
+chat com.instagram.android
+chat com.discord
+chat com.Slack
+chat com.microsoft.teams
+chat com.google.android.apps.messaging
+chat com.google.android.apps.dynamite
+chat com.samsung.android.messaging
+chat jp.naver.line.android
+chat com.tencent.mm
+chat com.kakao.talk
+chat com.zing.zalo
+chat com.vkontakte.android
+chat im.vector.app
+chatsite web.telegram.org
+chatsite web.whatsapp.com
+chatsite app.slack.com
+chatsite teams.microsoft.com
+chatsite discord.com
+shade com.android.systemui
+row expandableNotificationRow
+row status_bar_latest_event_content
+# The words on an answer only the owner gives: a button that starts with one.
+yes approve
+yes yes approve
+yes approved
+yes decline
+yes deny
+yes reject
+yes allow
+yes always allow
+yes confirm after the fact
+yes not authorised
+yes одобрить
+yes да одобрить
+yes отклонить
+yes разрешить
+yes запретить
+yes подтвердить уже сделано
+yes не разрешал
+yes схвалити
+yes відхилити
+yes дозволити
+yes ухваліць
+yes адхіліць
+yes дазволіць
+yes genehmigen
+yes freigeben
+yes erlauben
+yes zulassen
+yes ablehnen
+yes aprobar
+yes permitir
+yes autorizar
+yes rechazar
+yes denegar
+yes aprovar
+yes recusar
+yes approuver
+yes autoriser
+yes refuser
+yes onayla
+yes izin ver
+yes reddet
+yes موافقة
+yes السماح
+yes سماح
+yes رفض
+yes 承認
+yes 許可
+yes 拒否
+yes 却下
+yes 승인
+yes 허용
+yes 거부
+yes 거절
+yes 批准
+yes 允许
+yes 拒绝

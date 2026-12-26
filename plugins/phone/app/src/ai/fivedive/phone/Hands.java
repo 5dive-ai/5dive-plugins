@@ -9,6 +9,7 @@ import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.Path;
 import android.graphics.Point;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Build;
@@ -21,7 +22,10 @@ import android.view.Display;
 import android.view.KeyEvent;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.TreeSet;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -47,11 +51,13 @@ final class Hands {
             if (Store.stopped(s)) throw new No("stopped");
             boolean dark = op.equals("info") || op.equals("apps") || wakes(cmd);
             if (!dark && !lit(0)) throw new No("the screen is off");
+            if (op.equals("ui")) settle();
+            owners(cmd);
             switch (op) {
                 case "info": info(r); break;
                 case "apps": r.put("apps", new JSONArray(apps())); break;
-                case "ui": settle(); r.put("xml", ui()); s.log(s.getString(R.string.log_saw, name(pkg()))); break;
-                case "shot": r.put("png", shot()); s.log(s.getString(R.string.log_shot, name(pkg()))); break;
+                case "ui": r.put("xml", ui()); owners(cmd); s.log(s.getString(R.string.log_saw, name(pkg()))); break;
+                case "shot": { String png = shot(); owners(cmd); r.put("png", png); } s.log(s.getString(R.string.log_shot, name(pkg()))); break;
                 case "open": open(cmd); break;
                 case "tap": swipe(cmd.getInt("x"), cmd.getInt("y"), cmd.getInt("x"), cmd.getInt("y"), 60); s.log(s.getString(R.string.log_tapped, name(pkg()))); break;
                 case "swipe": swipe(cmd.getInt("x1"), cmd.getInt("y1"), cmd.getInt("x2"), cmd.getInt("y2"), Math.max(50, Math.min(5000, cmd.optInt("ms", 300)))); s.log(s.getString(R.string.log_swiped, name(pkg()))); break;
@@ -78,6 +84,54 @@ final class Hands {
         boolean leaves = op.equals("open") || (op.equals("key") && (k.equals("home") || k.equals("3") || k.equals("4") || wakes(cmd)));
         if (!leaves && s.getPackageName().equals(pkg())) throw new No("5dive Phone is on the screen, and only the owner uses it: press home first");
     }
+
+    /**
+     * The 5dive app, our signed-in pages and an Approve in a chat are the owner's (Rule.java). This is asked here,
+     * on the phone, whatever the server says, and there is nothing to send that turns it off.
+     */
+    private void owners(JSONObject cmd) throws Exception {
+        Rule rule = s.rule;
+        if (rule == null) throw new No("the app could not read its list of what is the owner's");
+        String op = cmd.getString("op"), k = cmd.optString("key"), why = "";
+        if (op.equals("info") || op.equals("apps") || wakes(cmd)) return;
+        if (op.equals("open")) why = rule.open(cmd.optString("app").isEmpty() ? cmd.optString("url") : cmd.optString("app"));
+        else if (!op.equals("key") || !(k.equals("home") || k.equals("3") || k.equals("4"))) {   // leaving is always allowed
+            List<Rule.Node> on = windows();
+            why = rule.screen(on, s.ownersApp ? rule.of("app").get(0) : "");
+            if (why.isEmpty() && op.equals("tap")) why = rule.tap(on, cmd.getInt("x"), cmd.getInt("y"));
+            if (why.isEmpty() && op.equals("swipe")) why = rule.swipe(on, cmd.getInt("x1"), cmd.getInt("y1"), cmd.getInt("x2"), cmd.getInt("y2"));
+            if (why.isEmpty() && op.equals("key") && k.equals("66")) why = rule.enter(on);
+        }
+        if (!why.isEmpty()) { s.log(s.getString(R.string.log_owner)); throw new No(why); }
+    }
+
+    /** Every window on the screen, topmost first, without this app's own sign. */
+    private List<Rule.Node> windows() {
+        List<Rule.Node> out = new ArrayList<>();
+        for (AccessibilityWindowInfo w : s.getWindows()) {
+            AccessibilityNodeInfo n = w.getType() == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY ? null : w.getRoot();
+            if (n != null) out.add(node(n, 0));
+        }
+        if (out.isEmpty()) { AccessibilityNodeInfo n = root(); if (n != null) out.add(node(n, 0)); }
+        return out;
+    }
+    private static Rule.Node node(AccessibilityNodeInfo n, int depth) {
+        Rule.Node o = new Rule.Node();
+        Rect r = new Rect();
+        n.getBoundsInScreen(r);
+        o.l = r.left; o.t = r.top; o.r = r.right; o.b = r.bottom;
+        o.pkg = str(n.getPackageName()); o.cls = str(n.getClassName()); o.text = n.isShowingHintText() ? "" : str(n.getText()); o.desc = str(n.getContentDescription());
+        String id = str(n.getViewIdResourceName());
+        o.id = id.substring(id.lastIndexOf('/') + 1);
+        o.link = str(n.getExtras().getCharSequence("AccessibilityNodeInfo.targetUrl"));   // where a link on a web page goes
+        o.click = n.isClickable(); o.focus = n.isFocused(); o.edit = n.isEditable();
+        for (int i = 0; i < n.getChildCount() && depth < 80; i++) {
+            AccessibilityNodeInfo c = n.getChild(i);
+            if (c != null && c.isVisibleToUser()) o.kids.add(node(c, depth + 1));
+        }
+        return o;
+    }
+    private static String str(CharSequence c) { return c == null ? "" : c.toString(); }
 
     private static boolean wakes(JSONObject cmd) { String k = cmd.optString("key"); return cmd.optString("op").equals("key") && (k.equals("wakeup") || k.equals("224")); }
 
@@ -152,6 +206,7 @@ final class Hands {
         for (ResolveInfo i : s.getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0))
             t.add(i.activityInfo.packageName);
         t.remove(s.getPackageName());
+        if (s.rule != null) t.removeAll(s.rule.of("app"));
         return t;
     }
 
