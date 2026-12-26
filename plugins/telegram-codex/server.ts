@@ -82,6 +82,7 @@ import {
 import { resolveProfile, liteLang, liteRoute, liteMenu, liteAccountUrl, readAllowance, writeLiteLang, readLiteLang, recordOpsDetail, startGreeting, LITE_STRINGS, type Lang, type LiteCommand } from './lite.ts'
 import { ownerOnlyRefusal, ownerOnlyTapRefusal, ownerMayAct, gateAnswerRefusal, FULL_OWNER_ONLY_COMMANDS, OWNER_ONLY_TEXT } from './ownercmd.ts'
 import { runLiteCommand, liteOutbound, liteSessionFromHealth, codexAllowanceEnv, makeLiteGreetClaims, typedRecs, BULK_RECS_RE, APPROVE_ONE_RE, LITE_ASK_OWNER, LITE_MCP_INSTRUCTIONS } from './lite-door.ts'
+import { answerStranger } from './knockask.ts'
 
 const PLUGIN_VERSION = (() => {
   try {
@@ -295,6 +296,8 @@ type PendingEntry = {
   createdAt: number
   expiresAt: number
   replies: number
+  /** DIVE-11822: the owner has the request; no code was shown (knockask.ts) */
+  asked?: boolean
 }
 
 type AccessJson = {
@@ -2736,13 +2739,36 @@ async function ingest(
         if (!isResend) await bot.api.sendMessage(chatId, LITE_ASK_OWNER[liteLang(ctx.from?.language_code)]).catch(() => {})
         return
       }
-      const lead = isResend ? 'Still pending' : 'Pairing required'
-      await bot.api.sendMessage(chatId,
-        `${lead} — give this code to the 5dive operator to approve you:\n\n` +
-        `\`${code}\`\n\n` +
-        `They run: 5dive agent pair <agent> --code=${code}`,
-        { parse_mode: 'Markdown' },
-      ).catch(() => {})
+      // DIVE-11822: the owner is asked (Team tab + card); the code is the
+      // fallback. Not awaited: the poll loop must not wait for the CLI.
+      const from = ctx.from!
+      void answerStranger({
+        code,
+        isResend,
+        senderId: String(from.id),
+        name: [from.first_name, from.last_name].filter(Boolean).join(' '),
+        lang: from.language_code,
+      }, {
+        on5dive: existsSync('/usr/local/bin/5dive'),
+        allowFrom: loadAccess().allowFrom,
+        asked: c => loadAccess().pending?.[c]?.asked === true,
+        setAsked: (c, on) => {
+          const a = loadAccess()
+          const p = a.pending?.[c]
+          if (!p) return
+          if (on) p.asked = true
+          else delete p.asked
+          saveAccess(a)
+        },
+        run: async args => (await sudo5diveTap(args.slice(1), { timeoutMs: 45_000 })).stdout,
+        say: text => bot.api.sendMessage(chatId, text),
+        sayCode: () => bot.api.sendMessage(chatId,
+          `${isResend ? 'Still pending' : 'Pairing required'} — give this code to the 5dive operator to approve you:\n\n` +
+          `\`${code}\`\n\n` +
+          `They run: 5dive agent pair <agent> --code=${code}`,
+          { parse_mode: 'Markdown' },
+        ),
+      }).catch(err => process.stderr.write(`telegram-codex: could not answer a new person: ${err}\n`))
     }
     return
   }

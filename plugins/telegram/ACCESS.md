@@ -4,6 +4,8 @@ A Telegram bot is publicly addressable. Anyone who finds its username can DM it,
 
 By default, a DM from an unknown sender triggers **pairing**: the bot replies with a 6-character code and drops the message. You run `/telegram:access pair <code>` from your assistant session to approve them. Once approved, their messages pass through.
 
+On a 5dive server, once the bot has its owner, a new person gets no code: the request goes to the owner in the 5dive app (Team tab) and as an Allow / Admin / No card on Telegram.
+
 All state lives in `~/.claude/channels/telegram/access.json`. The `/telegram:access` skill commands edit this file; the server re-reads it on every inbound message, so changes take effect without a restart. Set `TELEGRAM_ACCESS_MODE=static` to pin config to what was on disk at boot (pairing is unavailable in static mode since it requires runtime writes).
 
 ## At a glance

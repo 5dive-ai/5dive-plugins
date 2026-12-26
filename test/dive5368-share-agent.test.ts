@@ -188,7 +188,7 @@ describe('the lite front door lets the shared group and the invite through', () 
     expect(door).toContain("if (access.dmPolicy === 'pairing' && ctx.message?.text !== undefined) await handleInbound(ctx, ctx.message.text, undefined)")
   })
   test('lite pairing reply is the plain line, once, never the code', () => {
-    const pair = between('async function replyPair(', 'const lead = result.isResend')
+    const pair = between('async function replyPair(', '// DIVE-11822: the owner is asked')
     expect(pair).toContain('if (LITE) {')
     expect(pair).toContain('if (!result.isResend) await ctx.reply(ASK_OWNER[liteLang(ctx.from?.language_code)])')
     expect(pair).not.toContain('result.code')

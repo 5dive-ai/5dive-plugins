@@ -234,10 +234,15 @@ export const BROWSER_CONNECT_PROBE_ARGV = ['-n', '-l', '/usr/local/bin/5dive', '
 //     entry matches by PREFIX; root checks the tap proof for the choice given.
 export const TELEGRAM_OPEN_PROBE_ARGV = ['-n', '-l', '/usr/local/bin/5dive', 'agent', '_telegram_open']
 export const KNOCK_ANSWER_PROBE_ARGV = ['-n', '-l', '/usr/local/bin/5dive', 'people', 'knock', 'answer', '0', 'no']
+//   people knock file: DIVE-11822, a new person's request to the owner. Telegram
+//     only, so the line is matched up to the channel; root takes the agent from
+//     the caller and caps how many wait.
+export const KNOCK_FILE_PROBE_ARGV = ['-n', '-l', '/usr/local/bin/5dive', 'people', 'knock', 'file', '--channel=telegram']
 const PROBED_STANDARD_GRANTS: { argv: string[]; probe: string[]; prefix?: boolean }[] = [
   { argv: ['5dive', 'browser', '_connect'], probe: BROWSER_CONNECT_PROBE_ARGV },
   { argv: ['5dive', 'agent', '_telegram_open'], probe: TELEGRAM_OPEN_PROBE_ARGV },
   { argv: ['5dive', 'people', 'knock', 'answer'], probe: KNOCK_ANSWER_PROBE_ARGV, prefix: true },
+  { argv: ['5dive', 'people', 'knock', 'file', '--channel=telegram'], probe: KNOCK_FILE_PROBE_ARGV, prefix: true },
 ]
 const grantMatches = (g: { argv: string[]; prefix?: boolean }, argv: string[]) =>
   g.prefix ? argv.length > g.argv.length && g.argv.every((w, i) => w === argv[i]) : sameArgv(g.argv, argv)
