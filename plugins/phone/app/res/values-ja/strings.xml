@@ -34,6 +34,7 @@
   <string name="sign_busy">AI社員がこのスマホを使用中</string>
   <string name="update_button">アップデートを入手</string>
   <string name="log_stop">あなたが停止しました</string>
+  <string name="log_owner">停止しました：開いたり答えたりできるのはあなただけです</string>
   <string name="log_saw">%1$s を見ました</string>
   <string name="log_shot">%1$s の画面を撮りました</string>
   <string name="log_opened">%1$s を開きました</string>

@@ -57,4 +57,6 @@ and so does the switch: `python3 tests/phone_control_unit.py`.
 - Only the owner can connect a phone or drop it. Every AI employee on the server can use it.
 - Stop works at once and survives a restart. Only the owner can start it again: the AI employee cannot
   open or tap this app.
+- The 5dive app, our signed-in pages and an Approve in a chat are the owner's: `Rule.java` refuses them on the
+  phone, whatever the server sends. Nothing the server can send turns that off.
 - A command is handed to the phone once and never repeated.

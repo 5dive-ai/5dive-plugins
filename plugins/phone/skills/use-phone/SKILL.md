@@ -63,6 +63,10 @@ were sent, or the row's approval gate the stop prints), re-run the **same** step
 `--approved=<id>`. Any other step that sends — an Enter that sends, a swipe that pays — you label
 yourself: `{"op":"key","key":"enter","kind":"send"}`.
 
+**The owner's alone, always:** the 5dive app, our signed-in pages, 5dive notifications, and Approve / Decline /
+Allow in any chat. A step there is refused (exit 73) and no approval changes it. Do not look for another way in:
+ask your owner to do it themselves, and press `home` to go on with something else.
+
 ## Routines: "do this every morning"
 
 When the owner wants a phone task repeated, do it once with `--record=<name>`, in **one act**,

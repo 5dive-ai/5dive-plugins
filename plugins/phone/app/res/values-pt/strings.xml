@@ -34,6 +34,7 @@
   <string name="sign_busy">O funcionário de IA está usando este celular</string>
   <string name="update_button">Baixar a atualização</string>
   <string name="log_stop">Você tocou em Parar</string>
+  <string name="log_owner">Parado: só você pode abrir ou responder a isso</string>
   <string name="log_saw">Olhou: %1$s</string>
   <string name="log_shot">Tirou um print: %1$s</string>
   <string name="log_opened">Abriu: %1$s</string>

@@ -39,6 +39,7 @@
   <string name="sign_busy">AI employee is using this phone</string>
   <string name="update_button">Get the update</string>
   <string name="log_stop">You pressed Stop</string>
+  <string name="log_owner">Stopped: that is only for you to open or answer</string>
   <string name="log_saw">Looked at %1$s</string>
   <string name="log_shot">Took a picture of %1$s</string>
   <string name="log_opened">Opened %1$s</string>

@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed — phone 0.6.0: the 5dive app and an Approve on the phone are the owner's alone (DIVE-11757)
+
+- `plugins/phone` synced from 5dive-ai/5dive-phone 0.6.0 (`bash tests/phone_mirror.sh sync`). An agent using the phone is refused, by the server and by the 5dive Phone app 0.4.0, when it tries to open or read the 5dive app or our signed-in pages, tap Approve, Decline or Allow in a chat app, or tap a 5dive notification. No policy and no `--approved` turns this off. Phones on an older app are offered the update. What stays open: 5dive-phone's CHANGES.md.
+
 ### Fixed — devteam 0.4.15: a delivery does not start what the mod guard refuses (DIVE-11748)
 
 - `task deliver` asks the guard's own heavy rules (`plugins/mod/policy/guard.json`, read by the CLI) before it runs a stored or derived check. On a host those rules name, a full suite, a browser harness or an app build is not started. Other hosts are unchanged.

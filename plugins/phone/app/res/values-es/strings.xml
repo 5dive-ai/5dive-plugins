@@ -34,6 +34,7 @@
   <string name="sign_busy">Tu empleado de IA está usando este teléfono</string>
   <string name="update_button">Descargar la actualización</string>
   <string name="log_stop">Tocaste Parar</string>
+  <string name="log_owner">Detenido: solo usted puede abrir o responder eso</string>
   <string name="log_saw">Miró %1$s</string>
   <string name="log_shot">Hizo una captura de %1$s</string>
   <string name="log_opened">Abrió %1$s</string>

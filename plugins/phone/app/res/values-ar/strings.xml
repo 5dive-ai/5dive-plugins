@@ -34,6 +34,7 @@
   <string name="sign_busy">موظف الذكاء الاصطناعي يستخدم هذا الهاتف</string>
   <string name="update_button">تنزيل التحديث</string>
   <string name="log_stop">ضغطت على «إيقاف»</string>
+  <string name="log_owner">تم الإيقاف: لا يفتح هذا أو يجيب عنه أحد غيرك</string>
   <string name="log_saw">عرض: %1$s</string>
   <string name="log_shot">لقطة شاشة: %1$s</string>
   <string name="log_opened">فتح: %1$s</string>

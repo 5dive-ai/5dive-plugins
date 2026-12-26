@@ -1,6 +1,6 @@
 {
- "code": 3,
- "name": "0.3.0",
- "sha256": "fd40d6cc9e8431b5b8f93a65c5c77da7f48d7806e2d8f1f340f33cd9a0a70bdb",
+ "code": 4,
+ "name": "0.4.0",
+ "sha256": "c76b082cbc32f30b8eb08d6282d641e18f8b02f364cfa1c4386575c11a58d039",
  "signer": "46a62cfede730969af634aafed856d24acb1021189cbcce6bcfdb93f1565f632"
 }

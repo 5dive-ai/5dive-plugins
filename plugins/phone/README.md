@@ -47,6 +47,13 @@ any step the agent labels with `"kind"`:
 - standard (default): paying stops; sending, posting and deleting run and are logged;
 - careful: all four stop; yolo: none do.
 
+**Some things are the owner's alone, whatever the policy says**: the 5dive app, our signed-in pages in the
+phone's browser, a 5dive notification, and Approve / Decline / Allow in a chat or a notification. An agent
+that tapped those would be giving itself the owner's yes. Such a step is refused (exit 73), `--approved`
+does not change it, and the 5dive Phone app refuses it by itself too. The list is
+[`app/res/raw/owner.txt`](app/res/raw/owner.txt); [CHANGES](https://github.com/5dive-ai/5dive-phone/blob/main/CHANGES.md)
+says what it does not cover.
+
 A stop exits 73 before any step runs, writes the ask where browser asks live, and hands it to
 `5dive owner-ask`, so the owner gets the same Approve button in Telegram as for a browser ask.
 `sudo 5dive browser approve <id>` grants it; the grant fits only those exact steps on that

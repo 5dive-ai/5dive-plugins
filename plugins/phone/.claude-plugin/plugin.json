@@ -1,6 +1,6 @@
 {
   "name": "phone",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Your agent uses apps on a spare Android phone you set aside for it: TikTok, Instagram, your own app's test build. It reads the screen, taps and types in any language. Connect the phone with our app and one code, or over Tailscale with no app of ours on it. Sending, posting, deleting and paying follow the same rules you set for the browser: paying asks you first, and careful makes all four ask.",
   "author": {
     "name": "5dive",
