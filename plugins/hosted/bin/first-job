@@ -153,6 +153,8 @@ FIRST_JOB_TASK_POLL="${FIRST_JOB_TASK_POLL:-30}"
 # DIVE-10544: how often a solo ask checks that its seat was not restarted, and
 # how many restarts it re-sends the job after.
 FIRST_JOB_SEAT_POLL="${FIRST_JOB_SEAT_POLL:-5}"
+# DIVE-11666: how often a queued question's answer is looked for.
+FIRST_JOB_REPLY_POLL="${FIRST_JOB_REPLY_POLL:-5}"
 FIRST_JOB_RESEND_MAX="${FIRST_JOB_RESEND_MAX:-3}"
 
 # Harness seams. Nothing on a box sets these.
@@ -341,6 +343,55 @@ _first_job_seat_id() {
   systemctl show -p InvocationID --value "5dive-agent@${1}.service" 2>/dev/null || true
 }
 
+# _first_job_fenced <msg-id> — the answer between the ask's two reply markers, from
+# `agent _capture` output on stdin; rc 1 when there is none yet. The question's
+# own echo carries the markers with nothing between them, so it never matches.
+# The last one wins: _capture prints the transcript's clean copy last.
+_first_job_fenced() {
+  local op="<5dive-r:$1>" cl="</5dive-r:$1>" rest body out=""
+  rest=$(cat)
+  while [[ "$rest" == *"$op"* ]]; do
+    rest="${rest#*"$op"}"
+    [[ "$rest" == *"$cl"* ]] || break
+    body="${rest%%"$cl"*}"
+    # An opener that never closed before the next one is a half-written frame.
+    [[ "$body" != *"$op"* ]] || continue
+    [[ -z "$(tr -d '[:space:]' <<<"$body" | sed 's/[│┃|⎿]//g')" ]] || out="$body"
+  done
+  [[ -n "$out" ]] || return 1
+  # Drop blank edges and the indent the screen added to every line.
+  awk '{ l[NR] = $0; if ($0 ~ /[^ \t\r]/) { if (!a) a = NR; z = NR; match($0, /^ */); if (p == "" || RLENGTH < p) p = RLENGTH } }
+       END { for (i = a; i <= z; i++) print substr(l[i], p + 1) }' <<<"$out"
+}
+
+# _first_job_saw <name> <msg-id> — rc 0 when the agent's own session holds that
+# question: it has it, whatever its screen showed.
+_first_job_saw() {
+  local h; h=$(_first_job_home "$1")
+  [[ -n "$2" ]] && _first_job_as "$1" grep -rqsF -- "id=$2" "$h/.claude/projects" "$h/.codex/sessions" "$h/.grok/sessions" 2>/dev/null
+}
+
+# _first_job_await_reply <name> <msg-id> <seat-id> — DIVE-11666: wait for the
+# answer to a question that WAS typed. `agent ask` returns at once, ok but with
+# no reply (sent:false), when it cannot confirm the question arrived, which is
+# what a question typed into a running turn looks like: it is queued and
+# answered when the agent gets to it (measured: asked 08:15:54, given up on
+# 08:16:05, answered 08:17:25). Never asks again. The answer on stdout, rc 0;
+# rc 2 when the seat was restarted (its new session never saw the question);
+# rc 1 when nothing came within the ask's own bound.
+_first_job_await_reply() {
+  local name="$1" mid="$2" sid="$3" cur deadline
+  deadline=$(( $(_first_job_now) + FIRST_JOB_ASK_TIMEOUT ))
+  while :; do
+    # Read before the restart check: an answer already written counts.
+    cur=$(_first_job_seat_id "$name")
+    "$(_first_job_self)" agent _capture "$name" --after-id="$mid" 2>/dev/null | _first_job_fenced "$mid" && return 0
+    [[ -z "$sid" || -z "$cur" || "$cur" == "$sid" ]] || return 2
+    (( $(_first_job_now) < deadline )) || return 1
+    sleep "$FIRST_JOB_REPLY_POLL"
+  done
+}
+
 # _first_job_ask <name> <prompt-file> — the reply on stdout, rc 0; or the reason
 # on stdout, rc 1. A just-hired agent may still be booting, so a send that never
 # reached its pane (not running, or the ask's fast delivery failure) is retried;
@@ -353,7 +404,7 @@ _first_job_seat_id() {
 # ends that ask and sends the job again to the restarted seat, at most
 # FIRST_JOB_RESEND_MAX times.
 _first_job_ask() {
-  local name="$1" pf="$2" token="${3:-}" out="" rc t0 n=0 msg="" resent=0 sid cur apid of restarted
+  local name="$1" pf="$2" token="${3:-}" out="" rc t0 n=0 msg="" resent=0 sid cur apid of restarted mid wrc
   local max="${FIRST_JOB_ASK_ATTEMPTS:-4}" pause="${FIRST_JOB_ASK_RETRY_SLEEP:-30}"
   while :; do
     n=$((n + 1)); t0=$SECONDS; rc=0; restarted=0
@@ -373,6 +424,25 @@ _first_job_ask() {
     wait "$apid" 2>/dev/null || rc=$?
     out=$(cat "$of" 2>/dev/null) || out=""
     rm -f "$of"
+    # DIVE-11666: the question is with the agent but this ask has no answer to
+    # give: an ok receipt with no reply, or "it never appeared on its screen"
+    # when the agent's session does hold it. Wait for THAT question's answer;
+    # asking again would have the job done twice.
+    mid=""
+    if (( ! restarted && rc == 0 )); then
+      mid=$(jq -r '.data | select((.reply // "" | test("\\S") | not) and (.refused != true)) | .msg_id // empty' <<<"$out" 2>/dev/null) || mid=""
+    elif (( ! restarted && rc == E_TIMEOUT && SECONDS - t0 < 300 )); then
+      mid=$(jq -r '.error.message // "" | capture("msg_id=(?<i>[A-Za-z0-9]{1,32})").i' <<<"$out" 2>/dev/null) || mid=""
+      _first_job_saw "$name" "$mid" || mid=""
+    fi
+    if [[ "$mid" =~ ^[A-Za-z0-9]{1,32}$ ]]; then
+      wrc=0; msg=$(_first_job_await_reply "$name" "$mid" "$sid") || wrc=$?
+      case "$wrc" in
+        0) printf '%s' "$msg"; return 0 ;;
+        2) restarted=1 ;;
+        *) printf 'the agent did not answer in time'; return 1 ;;
+      esac
+    fi
     if (( restarted )); then
       if (( resent < FIRST_JOB_RESEND_MAX )); then
         resent=$((resent + 1)); n=0
@@ -385,7 +455,9 @@ _first_job_ask() {
     if (( rc == 0 )); then
       msg=$(jq -r '.data.reply // empty' <<<"$out" 2>/dev/null) || msg=""
       [[ -n "${msg//[[:space:]]/}" ]] && { printf '%s' "$msg"; return 0; }
-      printf 'the agent answered with an empty reply'; return 1
+      # Its AI account refused the question: the receipt's reason says how.
+      msg=$(jq -r '.data | select(.refused == true) | .reason // empty' <<<"$out" 2>/dev/null) || msg=""
+      printf '%s' "${msg:-the agent answered with an empty reply}"; return 1
     fi
     msg=$(jq -r '.error.message // empty' <<<"$out" 2>/dev/null) || msg=""
     if (( n < max )) && { (( rc == E_NOT_RUNNING )) || (( rc == E_TIMEOUT && SECONDS - t0 < 300 )); }; then
@@ -629,6 +701,11 @@ cmd_agent_first_job_run() {
       + (if $b == "" then {} else {botUsername:$b} end) + (if $k == "" then {} else {task:$k} end)')
   else
     err="${err:0:300}"
+    # DIVE-11666: the API only records a failure, so with no bot the owner would
+    # look at an empty chat for good. The answer itself, if there was one.
+    _first_job_has_bot "$name" || _first_job_app_chat "$token" "$name" \
+      "${reply:-I could not finish your first job, «${job}». Send it to me here and I will do it now.}" \
+      || printf 'first job %s: the owner was not told it failed (last HTTP %s)\n' "${token:0:12}" "$_FJ_HTTP" >&2
     body=$(jq -cn --arg t "$token" --arg e "$err" '{token:$t, ok:false, error:$e}')
   fi
 

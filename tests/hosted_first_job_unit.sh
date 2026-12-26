@@ -52,6 +52,9 @@
 #           its chat in the 5dive app, and the run posts it there once (sealed
 #           by its own plugin in an encrypted chat); one with a bot is unchanged.
 #           NC6 the negative control.
+#   Q1-Q6   DIVE-11666: the job landed while the agent was in another turn: its
+#           answer is waited for by question id, never asked twice, and a job
+#           that fails says so in the app chat. NC7 the negative control.
 # Run: bash tests/hosted_first_job_unit.sh   (no root, no network)
 set -uo pipefail
 
@@ -157,6 +160,15 @@ if [[ "$1 $2 $3" == "--json task show" ]]; then
   jq -cn --arg s "$st" --arg i "$4" --arg r "${STUB_TS_RESULT:-}" '{ok:true, data:{task:{ident:$i, status:$s, result:(if $r == "" then null else $r end)}}}'
   exit 0
 fi
+# DIVE-11666: `agent _capture` answers what core prints for a queued question:
+# the question's own echo (both markers, nothing between), and from fake-clock
+# STUB_ANSWER_AT on also the answer, as core's clean transcript copy.
+if [[ "$1 $2" == "agent _capture" ]]; then
+  echo "$*" >>"$STUB_DIR/cap.argv"
+  printf ' ... two marker lines: <5dive-r:30900c1e></5dive-r:30900c1e> — the opening marker\n  Working...\n'
+  (( $(cat "$STUB_DIR/clock") >= ${STUB_ANSWER_AT:-9999999} )) && printf '<5dive-r:30900c1e>\n%s\n</5dive-r:30900c1e>\n' "$STUB_REPLY"
+  exit 0
+fi
 # ask.n is replaced by rename, never truncated in place, so the systemctl stub
 # reads either the old count or the new one (an ask killed mid-write leaves
 # the old count, and its restart has not been seen yet).
@@ -165,6 +177,11 @@ printf '%s\n' "$@" >"$STUB_DIR/ask.argv"
 for a in "$@"; do [[ "$a" == --message-file=* ]] && cp "${a#--message-file=}" "$STUB_DIR/ask.prompt"; done
 case "${STUB_ASK:-ok}" in
   down1) if (( n == 1 )); then printf '{"ok":false,"error":{"code":8,"class":"not_running","message":"tmux session not found"}}\n'; exit 8; fi ;;
+  # DIVE-11666: core's receipt for a question typed into a running turn.
+  queued) printf '{"ok":true,"data":{"name":"bob","sent":false,"from":"first-job","msg_id":"30900c1e","reason":"unconfirmed"}}\n'; exit 0 ;;
+  queued1) (( n == 1 )) && { printf '{"ok":true,"data":{"name":"bob","sent":false,"msg_id":"30900c1e"}}\n'; exit 0; } ;;
+  refused) printf '{"ok":true,"data":{"name":"bob","sent":false,"refused":true,"msg_id":"30900c1e","reason":"your AI plan ended"}}\n'; exit 0 ;;
+  unseen) (( n == 1 )) && { printf '{"ok":false,"error":{"code":11,"class":"timeout","message":"delivery failure: never appeared (msg_id=30900c1e)"}}\n'; exit 11; } ;;
   auth)  printf '{"ok":false,"error":{"code":6,"class":"auth_required","message":"agent is not signed in"}}\n'; exit 6 ;;
   # DIVE-10544: the pane never answers (its session was replaced): the ask waits
   # until it is killed, bounded at ~3 s with a timeout so a missed kill ends.
@@ -204,7 +221,7 @@ chmod +x "$TMP/bin/sleep"
 
 b64() { printf '%s' "$1" | base64 -w0; }
 reset() { rm -rf "$STATE_DIR/first-jobs" "$TMP"/rd.* "$TMP"/sdrun.argv "$TMP"/curl.* "$TMP"/ask.* "$TMP/http.seq" "$TMP/ticks" \
-          "$TMP"/ta.* "$TMP"/ts.* "$TMP"/seat.* \
+          "$TMP"/ta.* "$TMP"/ts.* "$TMP"/seat.* "$TMP"/cap.* \
           "$AGENT_HOME_ROOT"/agent-*/.claude; echo 1000000 >"$TMP/clock"; }
 # run <fn> <args...> in a subshell (fail() exits). Sets OUT, ERR, RC.
 run() { local fn="$1"; shift; ( JSON_MODE=0; "$fn" "$@" ) >"$TMP/out" 2>"$TMP/err"; RC=$?; OUT=$(cat "$TMP/out"); ERR=$(cat "$TMP/err"); }
@@ -521,8 +538,8 @@ start_job ada 'Plan my week'; STUB_SEAT=churn STUB_ASK=hang run cmd_agent_first_
 
 # ── W: wiring ────────────────────────────────────────────────────────────────
 PJ=plugins/hosted/.claude-plugin/plugin.json
-[[ "$(jq -c '[.fivedive.verbs[].name] | sort' "$PJ")" == '["calls","first-job","handover","partner","premium-team","reports"]' && "$(jq -r .version "$PJ")" == 0.7.2 ]] \
-  && ok_t "W1 plugin.json 0.7.2 declares exactly the calls (DIVE-10481), first-job, handover (DIVE-9329), partner, premium-team (DIVE-9330) and reports (DIVE-11337) verbs" || bad_t "W1 manifest" "$(jq -c '.version, [.fivedive.verbs[].name]' "$PJ")"
+[[ "$(jq -c '[.fivedive.verbs[].name] | sort' "$PJ")" == '["calls","first-job","handover","partner","premium-team","reports"]' && "$(jq -r .version "$PJ")" == 0.7.3 ]] \
+  && ok_t "W1 plugin.json 0.7.3 declares exactly the calls (DIVE-10481), first-job, handover (DIVE-9329), partner, premium-team (DIVE-9330) and reports (DIVE-11337) verbs" || bad_t "W1 manifest" "$(jq -c '.version, [.fivedive.verbs[].name]' "$PJ")"
 reset; "$BIN" ada --token="$TOKEN" --job-b64="$(b64 'Plan my week')" >"$TMP/out" 2>&1; rc_start=$?
 "$BIN" _run ada >"$TMP/out2" 2>&1; rc_run=$?
 "$BIN" --help >"$TMP/out3" 2>&1; rc_help=$?
@@ -536,9 +553,9 @@ reset; "$BIN" ada --token="$TOKEN" --job-b64="$(b64 'Plan my week')" >"$TMP/out"
   && ok_t "W3 both entry points require root, and the carried body never sudos" || bad_t "W3 root" ""
 strip_task() { awk '/^# _first_job_task <token> <name> <job> <reply>/{skip=1} /^cmd_agent_first_job_run\(\) \{/{skip=0} !skip'; }
 CARRIED=$(sed -n '/^# ==================== carried: core src\/cmd_agent_first_job.sh/,/^# ==================== end of carried body/{//!p}' "$BIN" | strip_task | sha256sum | cut -d' ' -f1)
-{ [[ "$CARRIED" == a6b690a6c7efa04569b173f7232815b1f5ea30478347d7b85fa7fc1864f4910e ]] \
+{ [[ "$CARRIED" == 8f5cebcac6efa2af83d68e08fade96683c2ebf412977983caad1f4e260b33f11 ]] \
   && ! sed -n '/^# ==================== carried/,/^# ==================== end of carried body/p' "$BIN" | grep -qE 'INSERT INTO|sqlq|tasks_db_init|\bdb "'; } \
-  && ok_t "W4 the carried body is core's src/cmd_agent_first_job.sh @ 2edbe6f9 plus DIVE-10544 (restart re-send, a lead's open task) and DIVE-11666 (the app chat) byte for byte outside _first_job_task, and holds no SQL" \
+  && ok_t "W4 the carried body is core's src/cmd_agent_first_job.sh @ 2edbe6f9 plus DIVE-10544 (restart re-send, a lead's open task) and DIVE-11666 (the app chat, a queued question) byte for byte outside _first_job_task, and holds no SQL" \
   || bad_t "W4 carried body" "sha=$CARRIED"
 [[ "$(jq -r '.plugins[] | select(.name=="hosted") | .source' .claude-plugin/marketplace.json)" == ./plugins/hosted ]] \
   && ok_t "W5 the marketplace lists hosted at ./plugins/hosted" || bad_t "W5 marketplace entry" ""
@@ -610,6 +627,43 @@ STUB_PROJECTS="${PROJ//ada/bob}" STUB_TS_SEQ=done STUB_TS_RESULT="$TM_RES" run c
   && ok_t "A7 a team lead with no bot: the same, with the team's result" || bad_t "A7 team" "rc=$RC err=$ERR bodies=$(cat "$TMP/curl.bodies") body=$(cat "$TMP/ta.body" 2>&1)"
 sed 's/^    _first_job_has_bot "\$name" || _first_job_app_chat/    : || _first_job_app_chat/' "$BIN" >"$TMP/mutant6.sh"
 nc_run NC6 "$TMP/mutant6.sh" a1_arm "a copy that never posts to the app chat is CAUGHT by A1"
+
+# ── Q: DIVE-11666, the job reached an agent that was already in a turn ───────
+q_n() { cat "$TMP/ask.n" 2>/dev/null || echo 0; }
+q1_arm() {  # the live failure: an ask with no reply, the answer 90 s later
+  start_job bob 'Check my site'
+  STUB_ASK=queued STUB_ANSWER_AT=1000090 STUB_REPLY="$REPLY_TXT" run cmd_agent_first_job_run bob "$TOKEN"
+  [[ $RC -eq 0 && "$(q_n)" == 1 && "$(ev_n)" == 1 && "$(head -1 "$TMP/curl.bodies" | jq -r .body)" == "$REPLY_TXT" ]] \
+    && [[ "$(jq -r '[.status, .appChat, (.error // "none")] | join("|")' "$(STATE_F)")" == "done|app|none" && "$(rd_count)" == 1 ]] \
+    && [[ "$(sort -u "$TMP/cap.argv")" == "agent _capture bob --after-id=30900c1e" ]]
+}
+q1_arm && ok_t "Q1 an ask that returns empty, its answer 90 s later: that answer is in the app chat once, the agent was asked once, the record is not failed" \
+       || bad_t "Q1 queued" "rc=$RC err=$ERR asks=$(q_n) posts=$(ev_n) st=$(cat "$(STATE_F)") $(cat "$TMP/curl.bodies")"
+q2_arm() {  # <ask mode> <reason on the record>
+  start_job bob 'Check my site'; STUB_ASK="$1" run cmd_agent_first_job_run bob "$TOKEN"
+  [[ $RC -ne 0 && "$(q_n)" == 1 && "$(ev_n)" == 1 && "$(jq -r '[.status, .error] | join("|")' "$(STATE_F)")" == "failed|$2" ]] \
+    && [[ "$(head -1 "$TMP/curl.bodies" | jq -r .body)" == "I could not finish your first job, «Check my site». Send it to me here and I will do it now." ]] \
+    && [[ "$(tail -1 "$TMP/curl.bodies" | jq -r .ok)" == false && "$(rd_count)" == 0 ]]
+}
+q2_arm queued 'the agent did not answer in time' && (( $(cat "$TMP/clock") - 1000000 >= 1200 && $(cat "$TMP/clock") - 1000000 < 1300 )) \
+  && ok_t "Q2 no answer ever comes: after 20 minutes the job is failed, asked once, and the owner is told in the app chat" \
+  || bad_t "Q2 no answer" "rc=$RC asks=$(q_n) clock=$(cat "$TMP/clock") st=$(cat "$(STATE_F)") $(cat "$TMP/curl.bodies")"
+q2_arm refused 'your AI plan ended' && [[ ! -e "$TMP/cap.argv" ]] && ok_t "Q3 its AI account refused the question: no wait, the reason on the record, the owner told" \
+  || bad_t "Q3 refused" "rc=$RC st=$(cat "$(STATE_F)")"
+start_job bob 'Check my site'; STUB_SEAT=flip STUB_RESTART_AFTER=4 STUB_ASK=queued1 STUB_REPLY="$REPLY_TXT" run cmd_agent_first_job_run bob "$TOKEN"
+[[ $RC -eq 0 && "$(q_n)" == 2 && "$(ev_n)" == 1 && "$(jq -r .resent "$(STATE_F)")" == 1 ]] \
+  && ok_t "Q4 the agent restarts while the question is queued: its new session never saw it, so it is asked again, one post" \
+  || bad_t "Q4 restart" "rc=$RC asks=$(q_n) posts=$(ev_n) st=$(cat "$(STATE_F)")"
+start_job bob 'Check my site'; S="$AGENT_HOME_ROOT/agent-bob/.claude/projects/p"; mkdir -p "$S"; echo '{"content":"[5dive-msg from=first-job id=30900c1e tier=x] job"}' >"$S/a.jsonl"
+STUB_ASK=unseen STUB_ANSWER_AT=1000030 STUB_REPLY="$REPLY_TXT" run cmd_agent_first_job_run bob "$TOKEN"; q5="$RC $(q_n) $(ev_n)"
+start_job bob 'Check my site'; STUB_ASK=unseen run cmd_agent_first_job_run bob "$TOKEN"
+[[ "$q5 / $RC $(q_n) $(ev_n)" == "0 1 1 / 0 2 1" ]] \
+  && ok_t "Q5 'never appeared on its screen': waited for when the agent's session holds the question, asked again only when it does not" || bad_t "Q5 unseen" "$q5 / $RC $(q_n) $(ev_n)"
+q6=$(printf '  > x <5dive-r:a1>\n</5dive-r:a1> — the\n ● <5dive-r:a1>\n    one\n      two\n\n    </5dive-r:a1>\n' | _first_job_fenced a1)
+printf '<5dive-r:a1>\nhalf an ans' | _first_job_fenced a1 >/dev/null; q6b=$?
+[[ "$q6" == $'one\n  two' && $q6b == 1 ]] && ok_t "Q6 the answer is read without the question's echo or the screen's indent; a half-written one is not an answer" || bad_t "Q6 markers" "[$q6] $q6b"
+sed 's/^    if \[\[ "\$mid" =~ .*$/    if false; then/' "$BIN" >"$TMP/mutant7.sh"
+nc_run NC7 "$TMP/mutant7.sh" q1_arm "a copy that does not wait for a queued question's answer is CAUGHT by Q1"
 
 echo "-----"
 echo "TESTS pass=$pass fail=$fail"
