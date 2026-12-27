@@ -30,6 +30,25 @@ export function parseVetoTap(data: string): { receipt: string; nonce: string } |
   return m ? { receipt: m[1]!, nonce: m[2]! } : null
 }
 
+// DIVE-11877: what the owner reads after tapping Stop, in plain words. `out` is the CLI's stdout when it
+// exited 0, `err` its stderr when it did not; neither is ever shown. A late tap is not always "too late":
+// for 48 hours the CLI still takes the change back, so each line says what really happened.
+export const STOP_WORKING = 'Stopping…'
+export const STOP_DM_ONLY = 'Open your private chat with me to stop this.'
+export function stopTapText(r: { ok: true; out: string } | { ok: false; err: string }): string {
+  if (!r.ok) {
+    return /veto window expired/.test(r.err)
+      ? 'Too late, it already went ahead.'
+      : "I couldn't confirm the stop. Ask me to check it now."
+  }
+  if (/Left to undo by hand/.test(r.out)) return "It had already gone ahead, and part of it can't be undone automatically. Your AI employees were told what is left to do."
+  if (/not undone yet/.test(r.out)) return 'It had already gone ahead. It is being undone now.'
+  if (/^undone:/m.test(r.out)) return 'It had already gone ahead. It is undone now.'
+  if (/already recorded for this vote/.test(r.out)) return 'It was already stopped.'
+  if (/EXERCISED \(posthoc\)/.test(r.out)) return 'It had already gone ahead. Your AI employees were told to stop.'
+  return "Stopped. It won't happen."
+}
+
 // DIVE-1566 (sub-task 4/4 of DIVE-1548): the AUTHENTICATED human-as-seat BALLOT TAP. A council
 // seat held by a human votes by tapping Approve/Reject/Abstain on the ballot message the CLI
 // dispatch (DIVE-1564) emitted; that button's callback_data carries the one-time DIVE-916 nonce —

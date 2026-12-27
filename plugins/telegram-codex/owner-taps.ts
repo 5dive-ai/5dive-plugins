@@ -38,7 +38,7 @@ import {
   planTap, pruneStore, readStore, resolveTarget, writeStore,
   type AccessLike, type AccessRequest, type Person,
 } from './accessreq.ts'
-import { parseVetoTap, parseCvoteTap } from './council.ts'
+import { parseVetoTap, parseCvoteTap, stopTapText, STOP_DM_ONLY, STOP_WORKING } from './council.ts'
 import { GANS_RE, GRESEND_RE, TWAKE_RE, cardGateAction, resolveCardTap } from './taskcard.ts'
 import { parseGateReply, resolveGateReply, gateAlertIdent } from './gatereply.ts'
 import { tapEvidenceArgs } from './tna'
@@ -240,18 +240,18 @@ export async function routeOwnerTap(t: TapCtx, d: OwnerTapDeps): Promise<boolean
   const cvote = veto ? null : parseCvoteTap(data)
   if (veto || cvote) {
     if (t.chatType !== 'private') {
-      await t.answer(veto ? 'Veto can only be exercised from your DM.' : 'Your ballot can only be cast from your DM.')
+      await t.answer(veto ? STOP_DM_ONLY : 'Your ballot can only be cast from your DM.')
       return true
     }
     const label = cvote ? (cvote.code === 'a' ? 'Approve' : cvote.code === 'r' ? 'Reject' : 'Abstain') : ''
-    await t.answer(veto ? 'Recording veto…' : `Recording your vote: ${label}…`)
+    await t.answer(veto ? STOP_WORKING : `Recording your vote: ${label}…`)
     const args = veto
       ? ['council', 'veto', 'exercise', `--receipt=${veto.receipt}`, `--nonce=${veto.nonce}`]
       : ['council', 'ballot-tap', `--ref=${cvote!.ref}`, `--vote=${cvote!.code}`, `--nonce=${cvote!.nonce}`]
     const r = await d.sudo(args, { timeoutMs: 10_000 })
     if (r.code === 0) {
       await t.edit(veto
-        ? '🛑 Veto recorded — the sealed pass is blocked, execution halted.'
+        ? stopTapText({ ok: true, out: r.stdout })
         : `🗳️ Vote recorded: ${label}. Your council ballot is in.`)
       return true
     }
@@ -259,9 +259,12 @@ export async function routeOwnerTap(t: TapCtx, d: OwnerTapDeps): Promise<boolean
       await t.edit(NOT_ON_THIS_SEAT)
       return true
     }
-    await t.answer(veto
-      ? 'Veto not applied — the window may have closed or it was already resolved.'
-      : 'Vote not recorded — the ballot may have closed or already been cast.')
+    if (veto) {
+      // Telegram shows only the first answer to a tap, so the outcome goes in the message itself.
+      if (!await t.edit(stopTapText({ ok: false, err: r.stderr }))) await t.dropButtons()
+      return true
+    }
+    await t.answer('Vote not recorded — the ballot may have closed or already been cast.')
     await t.dropButtons()
     return true
   }
