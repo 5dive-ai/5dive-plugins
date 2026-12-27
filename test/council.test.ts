@@ -3,7 +3,7 @@
 // read-only cl:* verbs are never taken for a veto or a ballot.
 // DIVE-5164 removed /council and its renderers (lodar); their arms went with them.
 import { describe, test, expect } from 'bun:test'
-import { COUNCIL_BUTTONS, parseVetoTap, parseCvoteTap } from '../plugins/telegram/council'
+import { COUNCIL_BUTTONS, parseVetoTap, parseCvoteTap, stopTapText, STOP_DM_ONLY, STOP_WORKING } from '../plugins/telegram/council'
 
 describe('read-only safety (no nonce / no mutating tap)', () => {
   test('the /council buttons are static read-only verbs — no nonce, under 64 bytes', () => {
@@ -73,5 +73,27 @@ describe('parseCvoteTap (DIVE-1566 authenticated human-as-seat ballot tap)', () 
     const data = `cvote:${REF}:a:${NONCE}`
     expect(Buffer.byteLength(data, 'utf8')).toBeLessThanOrEqual(64)
     expect(parseCvoteTap(data)).not.toBeNull()
+  })
+})
+
+// DIVE-11877: the CLI lines are the ones 5dive-council 1.1 prints (`council veto exercise`).
+describe('what the owner reads after tapping Stop', () => {
+  const ok = (out: string) => stopTapText({ ok: true, out })
+  const no = (err: string) => stopTapText({ ok: false, err })
+  const late = 'veto:         EXERCISED (posthoc) by human:main\ndisposition:  blocked\n'
+  const cases: Array<[string, string]> = [
+    [ok('veto:         EXERCISED (hold) by human:main\ndisposition:  blocked  (pass overruled)'), "Stopped. It won't happen."],
+    [ok(late + 'undone:       olivia has the seat back.'), 'It had already gone ahead. It is undone now.'],
+    [ok(late + 'undone:       It is not undone yet; the server keeps trying.'), 'It had already gone ahead. It is being undone now.'],
+    [ok(late + 'undone:       Left to undo by hand: the answer was already given on DIVE-7.'), "It had already gone ahead, and part of it can't be undone automatically. Your AI employees were told what is left to do."],
+    [ok(late + 'unwind:       REQUIRED'), 'It had already gone ahead. Your AI employees were told to stop.'],
+    [ok('veto:         already recorded for this vote.'), 'It was already stopped.'],
+    [no('error: veto window expired (past veto_posthoc=172800s from seal) — the pass is final'), 'Too late, it already went ahead.'],
+    [no('error: another council command is holding the record — tap again'), "I couldn't confirm the stop. Ask me to check it now."],
+    [no(''), "I couldn't confirm the stop. Ask me to check it now."],
+  ]
+  test('each outcome says what is true', () => { for (const [got, want] of cases) expect(got).toBe(want) })
+  test('none of it uses our own words', () => {
+    for (const s of [...cases.map(c => c[0]), STOP_DM_ONLY, STOP_WORKING]) expect(s).not.toMatch(/veto|\bpass|seal|nonce|exercis|DIVE-|window/i)
   })
 })

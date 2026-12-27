@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Changed — telegram 0.5.175, telegram-codex 0.5.86: the answer to a council Stop tap in plain words (DIVE-11877)
+
+- After the owner taps Stop the message says "Stopped. It won't happen." A tap that comes later says what really happened: undone, being undone, told to stop, or "Too late, it already went ahead."
+- A tap that did not work used to leave the message as it was, without its button. It now says so. The button's data and the command it runs are unchanged.
+
 ### Fixed — telegram 0.5.174, telegram-codex 0.5.85: the owner sees a new person who writes to an agent's bot (DIVE-11822)
 
 - Someone new who writes to an agent's own Telegram bot now shows in the app's Team tab, and the owner gets the Allow / Admin / No card. Before, that person got a pairing code and a terminal command, and the owner saw nothing.

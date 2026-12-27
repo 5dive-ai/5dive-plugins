@@ -64,7 +64,7 @@ const tapFailureCopy = liveTna('tapFailureCopy')
 // (or collision with) whatever each plugin already imports from 'fs'.
 import { appendFileSync as tapAppendFileSync, mkdirSync as tapMkdirSync, statSync as tapStatSync, renameSync as tapRenameSync } from 'fs'
 import { parseGateReply, resolveGateReply, gateAlertIdent } from './gatereply'
-import { COUNCIL_BUTTONS, parseVetoTap, parseCvoteTap } from './council'
+import { COUNCIL_BUTTONS, parseVetoTap, parseCvoteTap, stopTapText, STOP_DM_ONLY, STOP_WORKING } from './council'
 import { createFiveRunner, createFailureBreaker, isSudoDenial, type FiveRunner } from './cliexec.ts'
 import { createVersionReader } from './fivediveversion.ts'
 import { createSwrRead, type SwrRead } from './readcache.ts'
@@ -6496,17 +6496,17 @@ bot.on('callback_query:data', async ctx => {
   const vetoTap = parseVetoTap(data)
   if (vetoTap) {
     if (ctx.chat?.type !== 'private') {
-      await ctx.answerCallbackQuery({ text: 'Veto can only be exercised from your DM.' }).catch(() => {})
+      await ctx.answerCallbackQuery({ text: STOP_DM_ONLY }).catch(() => {})
       return
     }
-    await ctx.answerCallbackQuery({ text: 'Recording veto…' }).catch(() => {})
+    await ctx.answerCallbackQuery({ text: STOP_WORKING }).catch(() => {})
     try {
-      await sudo5dive(
+      const { stdout } = await sudo5dive(
         ['5dive', 'council', 'veto', 'exercise', `--receipt=${vetoTap.receipt}`, `--nonce=${vetoTap.nonce}`],
         { timeout: 10000 },
       )
       // Exit 0 = the authenticated exercise sealed a veto record (the pass flips to blocked).
-      await ctx.editMessageText('🛑 Veto recorded — the sealed pass is blocked, execution halted.').catch(() => {})
+      await ctx.editMessageText(stopTapText({ ok: true, out: String(stdout) })).catch(() => {})
     } catch (e) {
       // DIVE-5331: a standard seat cannot run the council bridge; say that, not "window closed".
       if (isAdminTierRequired(e)) {
@@ -6514,9 +6514,10 @@ bot.on('callback_query:data', async ctx => {
         return
       }
       // Refused (bad/expired nonce, window closed, already resolved) or a CLI/sudo error. Never
-      // reveal the nonce; just drop the keyboard so it can't be re-tapped and ack softly.
-      await ctx.answerCallbackQuery({ text: 'Veto not applied — the window may have closed or it was already resolved.' }).catch(() => {})
-      await ctx.editMessageReplyMarkup().catch(() => {})
+      // reveal the nonce. The tap was already answered above and Telegram shows only the first answer,
+      // so the outcome goes in the message itself; that edit drops the keyboard too.
+      const err = String((e as { stderr?: unknown } | null)?.stderr ?? '')
+      await ctx.editMessageText(stopTapText({ ok: false, err })).catch(() => {})
     }
     return
   }

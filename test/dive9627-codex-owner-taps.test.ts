@@ -226,12 +226,20 @@ describe('DIVE-9627: council veto and ballot', () => {
     const { t, seen } = tap(`veto:receipt01:${nonce}`)
     expect(await routeOwnerTap(t, r.deps)).toBe(true)
     expect(r.sudoCalls[0]!.args).toEqual(['council', 'veto', 'exercise', '--receipt=receipt01', `--nonce=${nonce}`])
-    expect(seen.edits[0]!.text).toContain('Veto recorded')
+    expect(seen.edits[0]!.text).toBe("Stopped. It won't happen.")
     expect(JSON.stringify(seen)).not.toContain(nonce)
     const group = tap(`veto:receipt01:${nonce}`, { chatType: 'group' })
     const r2 = rig()
     await routeOwnerTap(group.t, r2.deps)
     expect(r2.sudoCalls.length).toBe(0)
+  })
+
+  test('veto: a tap that comes too late says so in the message, not in a second answer', async () => {
+    const r = rig({ sudo: () => ({ code: 1, stdout: '', stderr: 'error: veto window expired (past veto_posthoc=172800s from seal)' }) })
+    const { t, seen } = tap('veto:receipt01:0123456789abcdef01')
+    expect(await routeOwnerTap(t, r.deps)).toBe(true)
+    expect(seen.edits.map(e => e.text)).toEqual(['Too late, it already went ahead.'])
+    expect(seen.answers).toEqual(['Stopping…'])
   })
 
   test('cvote: casts the ballot; a refused one drops the buttons', async () => {
