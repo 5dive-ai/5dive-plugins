@@ -70,6 +70,7 @@ These don't translate to Codex's runtime, mentioned for completeness:
 - v0.5.83 — DIVE-11455: `yesNoChoice()` (tna.ts byte copy) gives no buttons for a condition with an instruction after it. Residual: word lists are en + ru only; an unlisted action verb before an instruction gets no buttons.
 - v0.5.84 — DIVE-11509: `parseOptions()` (tna.ts byte copy) answers a plan message with Yes / Change something. Residual: word lists are en + ru only.
 - v0.5.85 — DIVE-11822: `knockask.ts` (byte copy of telegram's) files `people knock file` on a first pairing verdict. Residual: grok, agy, pi and opencode still show the code; the person is not told when the owner says yes.
+- v0.5.87 — DIVE-11974: a bot the owner listed by name is heard in a group that answers only its owner or a few people, and its username matches in any case.
 - v0.5.86 — DIVE-11877: after a tap on a council vote's Stop button the message says what happened in plain words, a late or failed tap included (`stopTapText()`, council.ts byte copy).
 - v0.5.54 — DIVE-8896: a getUpdates 409 (second poller on the token) is logged and recorded in `bot.conflict`, and `bot.lastpoll` no longer moves on it (shared `pollguard.ts`).
 - v0.5.53 — DIVE-8464: channel plugins as adapters (`CODEX_DISPATCHER_PLUGIN_ADAPTERS`); Teams runs on Codex seats. Residual: no `edit_message`/`ask_admin` for an adapter channel. Hooks 5dive wired are trusted at boot (`CODEX_DISPATCHER_TRUST_HOOKS`, hook-trust.ts): app-server has no hook-trust bypass and skipped them.

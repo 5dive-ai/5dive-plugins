@@ -10,6 +10,7 @@ import { describe, test, expect, beforeEach } from 'bun:test'
 import {
   botGuardShouldDrop,
   _resetBotGuard,
+  botListed,
   BOT_RATE_DEFAULT_PER_MIN,
 } from '../plugins/telegram/botguard'
 
@@ -37,6 +38,23 @@ describe('allowFrom whitelist', () => {
   })
   test('drops a non-whitelisted sender', () => {
     expect(botGuardShouldDrop(cfg, CHAT, 'stranger_bot', 'x', 1000)).toBe(true)
+  })
+})
+
+describe('DIVE-11974: a listed bot', () => {
+  const cfg = { enabled: true, allowFrom: ['Sibling_Bot', '@other_bot'] }
+  test('matches in any case, with or without the @', () => {
+    expect(botGuardShouldDrop(cfg, CHAT, 'sibling_BOT', 'x', 1000)).toBe(false)
+    expect(botGuardShouldDrop(cfg, CHAT, 'Other_Bot', 'x', 1000)).toBe(false)
+    expect(botGuardShouldDrop(cfg, CHAT, 'sibling_bot2', 'x', 1000)).toBe(true)
+  })
+  test('is listed only by name: an empty list, a switched-off list and a stranger are not', () => {
+    expect(botListed(cfg, 'SIBLING_bot')).toBe(true)
+    expect(botListed(cfg, 'stranger_bot')).toBe(false)
+    expect(botListed({ enabled: true }, 'sibling_bot')).toBe(false)
+    expect(botListed({ enabled: true, allowFrom: [] }, 'sibling_bot')).toBe(false)
+    expect(botListed({ ...cfg, enabled: false }, 'sibling_bot')).toBe(false)
+    expect(botListed(undefined, 'sibling_bot')).toBe(false)
   })
 })
 
