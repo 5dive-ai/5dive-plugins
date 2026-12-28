@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Fixed — telegram 0.5.176, dashboard 0.5.61: when Anthropic asks to verify an account, the owner gets the link (DIVE-11957)
+
+- The chat used to get only "The agent stopped with an error: verification_required". It now says that Anthropic needs to verify the Claude account, with the link Claude Code gave, and does not say to sign in again: that does not help.
+- The web chat in the 5dive app says the same; before, it said nothing.
+- Only a link on Anthropic's own sites is passed on. A sign-in that expired still says to sign in again.
+
 ### Changed — telegram 0.5.175, telegram-codex 0.5.86: the answer to a council Stop tap in plain words (DIVE-11877)
 
 - After the owner taps Stop the message says "Stopped. It won't happen." A tap that comes later says what really happened: undone, being undone, told to stop, or "Too late, it already went ahead."

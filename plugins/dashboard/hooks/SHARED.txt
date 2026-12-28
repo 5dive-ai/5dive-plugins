@@ -28,5 +28,6 @@ lib/time.ts
 lib/tmux.ts
 lib/transcript.ts
 lib/types.ts
+lib/verify.ts
 resume-after-error.ts
 resume-after-reset.ts

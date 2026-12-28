@@ -15,6 +15,7 @@
 //      from the notice outbox.
 //      DIVE-6979: an empty AI balance gets its own notice the same way, and no
 //      recovery: retrying cannot clear it, only a top-up does.
+//      DIVE-11957: so does Anthropic asking to verify the account, with its link.
 //      DIVE-8610: so does an AI server that does not have the agent's model.
 //   2. Recovery: when the seat ALSO runs the telegram plugin, its hook owns the
 //      resume (one helper per pane, one lock). Otherwise this hook takes the same
@@ -37,6 +38,7 @@ import { answeredAfter, dashboardStateDir, lastDashboardInbound, limitOfferExpir
 import { cliRead, readSwitchAccount, switchLabel, waitLabel } from './lib/limit-switch'
 import { textLang } from './lib/terms'
 import { isLite, liteLimitText, readAllowance, readLiteLang, recordOpsDetail } from './lib/lite'
+import { verifyNotice, verifyRequest } from './lib/verify'
 import type { HookPayload } from './lib/types'
 
 // DIVE-7434: this hook's own deadline, under hooks.json's 10s. Claude Code's
@@ -53,11 +55,17 @@ const raw = JSON.stringify(payload)
 const msg = failureMessage(payload)
 const pane = capturePane()
 const kind = classifyFailure(payload, raw, pane)
-if (!kind.isRateLimit && !kind.isTransientApiError && !kind.isOutOfCredit && !kind.isModelRefused) {
-  log('not a usage limit, a transient error, an empty balance or a refused model — nothing to do here')
+const classified = kind.isRateLimit || kind.isTransientApiError || kind.isOutOfCredit || kind.isModelRefused
+const transcriptPath = payload.transcript_path
+// inboundWindow: the notice goes to the newest web-chat message, which may
+// predate the current turn (DIVE-7434).
+const first = transcriptPath ? readEntries(transcriptPath, inboundWindow) : []
+const verify = classified || kind.isTermsNotAccepted ? null : verifyRequest(first, payload)
+if (!classified && !verify) {
+  log('not a usage limit, a transient error, an empty balance, a refused model or an account to verify — nothing to do here')
   process.exit(0)
 }
-const noticeKind = kind.isOutOfCredit ? 'credit' : kind.isModelRefused ? 'model' : kind.isRateLimit ? 'ratelimit' : 'transient'
+const noticeKind = verify ? 'verify' : kind.isOutOfCredit ? 'credit' : kind.isModelRefused ? 'model' : kind.isRateLimit ? 'ratelimit' : 'transient'
 // DIVE-6979: on a partner box a 402 can be the client's own used-up allowance
 // (the box key's cap, DIVE-5111); that one keeps the limit line, as Telegram's does.
 const lite = isLite()
@@ -66,10 +74,6 @@ const ownCapUsedUp = allowance?.kind === 'capped' && allowance.pctLeft === 0
 if (lite && kind.isOutOfCredit) recordOpsDetail('stopfailure', `out of AI credit: ${msg}`)
 if (lite && kind.isModelRefused) recordOpsDetail('stopfailure', `AI server refused the model: ${msg}`)
 
-const transcriptPath = payload.transcript_path
-// inboundWindow: the notice goes to the newest web-chat message, which may
-// predate the current turn (DIVE-7434).
-const first = transcriptPath ? readEntries(transcriptPath, inboundWindow) : []
 const { resetEpoch, entries, monthly } = await resolveResetEpoch(payload, msg, pane, kind.isRateLimit, first, inboundWindow)
 
 const inbound = lastDashboardInbound(entries)
@@ -95,7 +99,9 @@ if (claim.send) {
   if (inbound) {
     // The language they wrote in; else, on a partner box, the client's.
     const lang = lite ? (textLang(inbound.text) ?? readLiteLang()) : noticeLang(inbound)
-    const text = ownCapUsedUp && allowance
+    const text = noticeKind === 'verify'
+      ? verifyNotice(verify?.link ?? null, lang)
+      : ownCapUsedUp && allowance
       ? liteLimitText(lang, allowance)
       : noticeText(noticeKind, resetEpoch, Math.floor(Date.now() / 1000), lang, lite)
     // DIVE-9477: a usage limit on an owner's box, when another account of this AI has room: the same words,
@@ -129,6 +135,10 @@ if (kind.isOutOfCredit) {
 }
 if (kind.isModelRefused) {
   log('the AI server refused the model — nothing to resume until the model is fixed')
+  process.exit(0)
+}
+if (verify) {
+  log('Anthropic wants the account verified — nothing to resume until it is')
   process.exit(0)
 }
 if (!tmuxCtx) {
