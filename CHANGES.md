@@ -22,6 +22,10 @@
 - A CI job's name on the CHECKED line ("npm test + tsc", "the npm test job") is no longer read as the command `npm test`.
 - Needs the CLI that ships `_heavy_local_refusal`; with an older one deliveries behave as before.
 
+### Added — hosted 0.8.0: `5dive calls` knows the free monthly minutes (DIVE-11960)
+
+A customer who pays for 5dive has 30 free call minutes a month to the US and Canada. `5dive calls allowance` now says whether the minutes are a week's or a month's, which countries they ring, and how many more the AI top-up could pay for; `5dive calls place` says why a call was refused, and passes on the owner's yes to use the top-up.
+
 ### Fixed — hosted 0.7.3: a first job given to a busy agent still reaches the owner (DIVE-11666)
 
 - A new hire who was already in the middle of something got the first job queued and answered it a minute later, but the server had stopped listening after 11 seconds and marked the job failed. It now waits for the answer to that same question, up to 20 minutes, and never asks a second time.

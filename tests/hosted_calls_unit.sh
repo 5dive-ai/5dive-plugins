@@ -155,6 +155,24 @@ chk "2m busy lines are not a failure" lines_busy "$(jq -r .data.status <<<"$out"
 chk "2n says when to try again" 60 "$(jq -r .data.retry_after_seconds <<<"$out")"
 chk "2o says what to tell the owner" 1 "$(jq -r '.data.next' <<<"$out" | grep -c 'Tell the owner')"
 
+# ── 9 the monthly minutes (DIVE-11960) ───────────────────────────────────────
+answer 200 '{"included":true,"period":"month","countries":["US","CA"],"ready":true,"limit_minutes":30,"used_minutes":7,"left_minutes":23,"left_seconds":1380,"resets_at":"2027-01-01T00:00:00.000Z","top_up_minutes":4}'
+out=$(run allowance --json)
+chk "9a period, countries and the top-up reach the agent" 'ready month ["US","CA"] 4' "$(jq -r '.data | [.status, .period, (.countries|tojson), .top_up_minutes] | join(" ")' <<<"$out")"
+chk "9b said as a month, with where they ring" 1 "$(run allowance | grep -c '23 of 30 call minutes left this month .*US and Canada')"
+answer 200 '{"included":true,"ready":true,"limit_minutes":30,"used_minutes":18,"left_minutes":12,"left_seconds":720,"resets_at":"r"}'
+chk "9c an older API reads as a week with no country rule" "week null 0" "$(run allowance --json | jq -r '.data | [.period, (.countries|tojson), .top_up_minutes] | join(" ")')"
+answer 402 '{"error":"week_used_up","period":"month","why":"this month\u0027s call minutes are used up","resets_at":"2027-01-01T00:00:00.000Z","top_up_minutes":4}'
+out=$(run place --json <<<"$CALL")
+chk "9d a spent month: the period, the day and what the top-up could pay" "week_used_up month 2027-01-01T00:00:00.000Z 4" "$(jq -r '.data | [.status, .period, .resets_at, .top_up_minutes] | join(" ")' <<<"$out")"
+chk "9e in words too" 1 "$(run place <<<"$CALL" | grep -c "this month's call minutes are used up; they reset 2027-01-01")"
+answer 400 '{"error":"bad_call","reason":"country","why":"to: US and Canada only"}'
+chk "9f the reason for a no" "bad_call country" "$(run place --json <<<"$CALL" | jq -r '.data | [.status, .reason] | join(" ")')"
+answer 200 '{"id":8,"max_seconds":240,"left_seconds":0,"resets_at":"r","top_up_minutes":4}'
+out=$(run place --json <<<"$(jq -c '. + {use_top_up:"yes"}' <<<"$CALL")")
+chk "9g the owner's yes to the top-up reaches the API" yes "$(lastreq .body | jq -r .use_top_up)"
+chk "9h and the minutes it took come back" 4 "$(jq -r .data.top_up_minutes <<<"$out")"
+
 # ── 3 bad stdin ──────────────────────────────────────────────────────────────
 answer 200 '{}'
 ( JSON_MODE=1; cmd_calls place <<<"not json" ) >/dev/null 2>&1; rc=$?
