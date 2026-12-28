@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Fixed — telegram 0.5.177, telegram-codex 0.5.87: a bot the owner allowed is heard in the group (DIVE-11974)
+
+- An owner can list the bots an agent may hear (`botToBot.allowFrom`). A listed bot was still dropped in a group that answers only its owner, or only a few people. It now gets through there.
+- Bot usernames match in any case, as they do on Telegram.
+- Unchanged: bots are not heard until the owner turns it on, a bot not on the list is dropped, and the repeat and per-minute limits still apply to every bot.
+
 ### Fixed — voice 1.13.3: no agent can change the Python that speaks (DIVE-11955)
 
 - `plugins/voice` synced from 5dive-ai/5dive-voice 1.13.3. Setting up voice, and the repair that updates edge-tts, no longer leave files the other agents on the server can write, whatever the umask of the shell that ran them. A server that already has such files is closed by the nightly update.

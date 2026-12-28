@@ -9,7 +9,7 @@
 // building blocks are byte copies of the Claude plugin's (grouplog.ts,
 // groupjoin.ts, botguard.ts, untrusted.ts, replyctx.ts), pinned by that test.
 
-import { botGuardShouldDrop, type BotToBotConfig } from './botguard.ts'
+import { botGuardShouldDrop, botListed, type BotToBotConfig } from './botguard.ts'
 import { callNames, nameMentioned } from './grouplog.ts'
 import { groupOwnerIds, nextOwners, ownerOnlyDrops, senderRole, type SenderRole } from './groupjoin.ts'
 import { sanitizeMetaValue } from './replyctx.ts'
@@ -143,6 +143,8 @@ export function groupVerdict(
   if (!policy) return drop(DROP_REASONS.unknownGroup)
   if (typeof policy.message_thread_id === 'number' && threadId !== policy.message_thread_id) return drop(DROP_REASONS.otherTopic)
   if (sender.isBot && botGuardShouldDrop(access.botToBot, chatId, sender.key, text)) return drop(DROP_REASONS.botLoopGuard)
+  // DIVE-11974: a bot the owner listed by name is let past the group's own locks.
+  if (sender.isBot && botListed(access.botToBot, sender.key)) return 'deliver'
   const groupAllow = policy.allowFrom ?? []
   const senderOk = groupAllow.length === 0
     ? (sender.isBot || access.allowFrom.includes(sender.id))

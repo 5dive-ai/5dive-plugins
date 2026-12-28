@@ -31,7 +31,7 @@ import {
   SWITCH_POLL_MS, SWITCH_POLL_STEP_MS, SWITCH_MENU_RE,
   type SwitchKind,
 } from './liveswitch'
-import { botGuardShouldDrop, type BotToBotConfig } from './botguard'
+import { botGuardShouldDrop, botListed, type BotToBotConfig } from './botguard'
 import * as tnaBoot from './tna'
 import type { TapLanding } from './tna'
 import { createHotModule } from './hotreload.ts'
@@ -1260,6 +1260,8 @@ function gate(ctx: Context): GateResult {
     if (chatType === 'group' || chatType === 'supergroup') {
       const policy = access.groups[String(ctx.chat!.id)]
       if (!policy) return drop(DROP_REASONS.unknownGroup)
+      // DIVE-11974: a bot the owner listed by name is let past the group's own locks.
+      if (botListed(access.botToBot, senderKey)) return { action: 'deliver', access }
       const groupAllowFrom = policy.allowFrom ?? []
       if (groupAllowFrom.length > 0 && !groupAllowFrom.includes(senderId)) return drop(DROP_REASONS.groupSenderNotAllowed)
       if (ownerOnlyDrops(access, senderId)) return drop(DROP_REASONS.ownerOnly)
