@@ -732,13 +732,16 @@ async function main() {
     // DIVE-6844: the site a saved login is for (bin/browser sets it, never a page).
     if ((s.op === 'fill' || s.op === 'type') && typeof s.host === 'string' && s.host) out.host = s.host;
     // DIVE-7237: an act's upload carries the file's bytes, read by the calling seat.
-    if (s.op === 'upload' && s.file && typeof s.file === 'object' && typeof s.file.b64 === 'string') out.file = s.file;
+    // DIVE-11998: a big one is opened here instead; this executor runs as that seat.
+    if (s.op === 'upload' && s.file && typeof s.file === 'object' && (typeof s.file.b64 === 'string' || typeof s.file.local === 'string')) out.file = s.file;
     // DIVE-10699: the marks bin/browser puts on an upload of the owner's saved
     // signature (sign) or document (document) ride on, so the owner's check
     // (lib/aria.cjs stepRisk) sees them: dropped here, neither upload ever asked.
     if (s.op === 'upload' && s.sign === true) out.sign = true;
     if (s.op === 'upload' && typeof s.document === 'string' && s.document) out.document = s.document;
     for (const field of spec) {
+      // DIVE-11742: a file from the owner's Vault comes as its bytes and has no path.
+      if (field === 'path' && out.file) continue;
       if (typeof s[field] !== 'string' || !s[field]) {
         die(E_NOTHING_RAN, `step ${i + 1} (${s.op}) is missing '${field}'`);
       }
@@ -909,7 +912,7 @@ async function main() {
       // (who may hold files this browser's seat cannot open); an adapter's names a path.
       if (s.op === 'upload' && s.file && typeof s.file.b64 === 'string') {
         s.path = { name: String(s.file.name || 'upload'), mimeType: String(s.file.mimeType || 'application/octet-stream'), buffer: Buffer.from(s.file.b64, 'base64') };
-      }
+      } else if (s.op === 'upload' && s.file && typeof s.file.local === 'string') s.path = s.file.local;
       // DIVE-11480: read again on the element in hand, right before it is clicked or pressed.
       const gate = aria.ownerGate(page, s, i + 1, plan, { allowed, onAllowed: (risk) => {
         process.stderr.write(aria.OWNER_ALLOWED_PREFIX + JSON.stringify({ ...risk, step: i + 1, op: s.op }) + '\n');

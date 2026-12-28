@@ -496,7 +496,8 @@ usage() {
                                       # status | leave | ls. See: 5dive browser meeting --help
 
   5dive browser config                      # the box's default drive mode for logged-in sites
-  sudo 5dive browser config drive=input|cdp|auto
+  sudo 5dive browser config drive=input|cdp|auto [--site=<site>]
+                                      # --site: that one site only, over its adapter;
                                       # input: every logged-in site is plain Chrome driven
                                       # through the screen unless its adapter says otherwise;
                                       # cdp: the automated browser; auto: back to the shipped
@@ -1664,6 +1665,16 @@ _serve_busy() {  # <profile-dir>
   return 1
 }
 
+# HOW <site> SHOULD BE SERVED, for a seat that uses the box's login: input or cdp.
+# The marker's drive= is how it WAS served last; `config drive=` adds want= when
+# that is no longer the owner's choice (DIVE-11998), and the next serve, which
+# writes the marker again, drops it.
+_rv_need_drive() {  # <owner> <site>
+  local f w; f="$(_rv_offer "$1" "$2")"
+  [[ "$(_site_drive_adapter "$2")" == input ]] && { echo input; return 0; }
+  w="$(_kv "$f" want)"; [[ -n "$w" ]] || w="$(_kv "$f" drive)"
+  if [[ "$w" == input ]]; then echo input; else echo cdp; fi
+}
 # How the box browser behind <site>'s socket is served right now, input or cdp,
 # from the rendezvous alone (no daemon call, so no queue and no audit row):
 # <site>.sock is the served site's own socket or a link to it (_rv_alias), and
@@ -1685,11 +1696,11 @@ _rv_served_drive() {  # <owner> <site>
 # and the overview both say so from this one read, and neither moves the browser:
 # a page verb on <site> does (_drive_fit).
 _rv_group_other() {  # <owner> <site>
-  local as have need=cdp
+  local as have need
   as=$(_rv_served_as "$1" "$2") || return 1
   [[ "$as" != "$2" ]] || return 1
   have=$(_rv_served_drive "$1" "$2") || return 1
-  if [[ "$(_kv "$(_rv_offer "$1" "$2")" drive)" == input || "$(_site_drive_adapter "$2")" == input ]]; then need=input; fi
+  need=$(_rv_need_drive "$1" "$2")
   [[ "$need" != "$have" ]] || return 1
   printf '%s %s\n' "$have" "$as"
 }
@@ -1702,15 +1713,15 @@ _drive_fit() {  # <site>  (after _open_site resolved it)
   local site="$1" need have why
   _is_public "$site" && return 0
   if (( _SITE_BROKERED )); then
-    need=$(_kv "$(_rv_offer "$_SITE_OWNER" "$site")" drive); [[ "$need" == input ]] || need=cdp
+    need=$(_rv_need_drive "$_SITE_OWNER" "$site")
     have=$(_rv_served_drive "$_SITE_OWNER" "$site") || return 0
     [[ "$need" == "$have" ]] && return 0
     if why=$(_broker_wake "$site" switch) && _daemon_live "$_SITE_DIR"; then
-      printf '%s: the box browser %s shares with its group was serving another site %s; re-served it for %s.\n' \
+      printf '%s: the box browser for %s was served %s; re-served it the way %s is set to.\n' \
         "$PROG" "$site" "$([[ $have == input ]] && echo 'in input mode' || echo 'as the automated browser')" "$site" >&2
       return 0
     fi
-    die "$E_UNAVAILABLE" "$site shares the box browser with another site of its group, which has it $([[ $have == input ]] && echo 'in input mode' || echo 'as the automated browser') right now, and it could not be switched for $site: ${why:-no browser answered after the switch}"
+    die "$E_UNAVAILABLE" "the box browser for $site (one browser for its whole group) is served $([[ $have == input ]] && echo 'in input mode' || echo 'as the automated browser') right now, and it could not be switched for $site: ${why:-no browser answered after the switch}"
   fi
   [[ -d "$_SITE_DIR" ]] && _daemon_live "$_SITE_DIR" || return 0
   need=$(_site_drive "$site")
@@ -9475,10 +9486,13 @@ _inline_page() { # _inline_page <artifact dir> [<refs cap>]: a cap given prints 
 # side-effect-free mode (lib/point.cjs). Both are ACT steps only: an adapter's
 # recipe (ADAPTER_STEPS) keeps its closed vocabulary, and a routine never records them.
 ACT_VOCAB='goto fill type click wait_for select press upload click_at hover_at type_at eval'
-# DIVE-7237 (GAP-11): the most a DOM upload step carries. The file travels
-# inside the request to the browser (it reads as the caller, not as the browser's
-# seat), so it is capped; a Meta ad image is a few hundred KB.
-ACT_UPLOAD_MAX_BYTES="${FIVEDIVE_BROWSER_UPLOAD_MAX_BYTES:-16777216}"
+# DIVE-7237 (GAP-11): the most a DOM upload step carries. The file is read as the
+# caller, never as the browser's seat. Up to ACT_UPLOAD_INLINE_BYTES it travels
+# inside the request to the browser. A bigger one (DIVE-11998: a phone video is
+# rarely under 16 MB) is sent to the served browser as plain bytes first
+# (_act_upload_put), which keeps its own copy on disk, never in memory.
+ACT_UPLOAD_MAX_BYTES="${FIVEDIVE_BROWSER_UPLOAD_MAX_BYTES:-1073741824}"
+ACT_UPLOAD_INLINE_BYTES="${FIVEDIVE_BROWSER_UPLOAD_INLINE_BYTES:-16777216}"
 # THE STEPS `act --help` LISTS (DIVE-8287). Box agents read `act --help`, saw
 # no step ops, and filed "act has no upload step" twice (witty-palm on 11-09,
 # wry-rune on 11-12, both while upload existed). The list is walked from
@@ -9621,6 +9635,13 @@ _act_hash() {  # _act_hash <site> <steps-json> — what an approval is bound to
   printf '%s\n%s\n' "$1" "$(jq -cS . <<<"$2")" | sha256sum | cut -d' ' -f1
 }
 
+# THE STEPS AS THEY WERE ASKED (DIVE-11742): the act's URL is its first step, whatever
+# page the browser is on by now. The ask, the approved re-run and root's half all hash
+# this one form, so a page left open between the ask and the yes changes nothing.
+_act_asked() {  # <url|""> <steps-json>
+  if [[ -n "$1" ]]; then jq -c --arg u "$1" '[{op:"goto", url:$u}] + .' <<<"$2"; else printf '%s\n' "$2"; fi
+}
+
 _act_grant_ok() {  # _act_grant_ok <id> <hash> -> 0 if a live grant for exactly these steps exists
   local id="$1" want="$2" d g
   d="$(_approval_dir)" || return 1
@@ -9641,6 +9662,13 @@ _act_grant_bind() {  # <id>
   local d b; d="$(_approval_dir)" || { echo null; return 0; }
   b=$(jq -c 'if (.bind | type) == "object" and (.bind.step | type) == "number" then .bind else null end' "$d/$1.granted" 2>/dev/null)
   printf '%s\n' "${b:-null}"
+}
+
+# How the page of the approved act was opened when it was asked (DIVE-11742): "loaded"
+# (the act opened its URL fresh), "kept" (it carried on on a page already open), or "".
+_act_grant_opened() {  # <id>
+  local d; d="$(_approval_dir)" || return 0
+  jq -r '.opened // "" | select(. == "loaded" or . == "kept")' "$d/$1.granted" 2>/dev/null || true
 }
 
 # THE ASK — written down where `approve` finds it, and said to the agent. Shared
@@ -9692,10 +9720,12 @@ _owner_ask() {  # <site> <hash> <steps-json> <stderr-file> <page> <screenshot> <
            --arg cls "$_ASK_CLS" --arg label "$_ASK_LABEL" --arg step "$_ASK_STEP" --arg page "$page" --arg shot "$shot" \
            --argjson at "$(date +%s)" --argjson args "$args" --argjson pl "$_ASK_PAYLOAD" --argjson ty "$_ASK_TYPED" \
            --argjson bc "$(_ask_because "$_ASK_CLS")" \
+           --arg op "${_ASK_OPENED:-}" \
            '{id:$id, seat:$seat, site:$site, hash:$h, steps:$s, class:$cls, label:$label, step:$step, page:$page, screenshot:$shot, asked_at:$at, payload:$pl}
             + (if $args == null then {} else {args:$args} end)
             + (if $ty == null then {} else {typed:$ty} end)
-            + (if $bc == null then {} else {because:$bc} end)' \
+            + (if $bc == null then {} else {because:$bc} end)
+            + (if $op == "" then {} else {opened:$op} end)' \
            > "$ad/$_ASK_ID.json" || _ASK_ID=""
     fi
   fi
@@ -10196,7 +10226,7 @@ _act_saved_escalate() {  # <act argv...>
     # to, checked HERE (a seat can pass any --approved to its own sudo).
     local docs_ok=0
     if [[ -n "${approved:-}" ]] && jq -e 'any(.[]; (.saved // "") | endswith(".doc"))' <<<"$steps" >/dev/null 2>&1 \
-       && _act_grant_ok "$approved" "$(_act_hash "$site" "$steps")"; then
+       && _act_grant_ok "$approved" "$(_act_hash "$site" "$(_act_asked "$url" "$steps")")"; then
       docs_ok=1
     fi
     json="$(_act_saved_values "$steps" "$start" "$seat" "$docs_ok")" || exit $?
@@ -10243,23 +10273,124 @@ for (const f of ["page.html", "after.json", "tree.json", "exec.err", "page.md", 
 }' "$1"
 }
 
+# WHAT KIND OF FILE AN UPLOAD IS (DIVE-11998, box report 5057). It was `file`'s answer
+# alone, and a box without the `file` package sent every photo and video as
+# application/octet-stream, which sites refuse. So: the file's first bytes, then
+# `file` where the box has it, then the name's extension.
+_ext_mime() {  # <file name> -> the type its extension says; 1 when it says none
+  local e="${1##*.}"; [[ "$1" == *.* ]] || return 1
+  case "${e,,}" in
+    jpg|jpeg) echo image/jpeg ;; png) echo image/png ;; gif) echo image/gif ;; webp) echo image/webp ;;
+    heic) echo image/heic ;; avif) echo image/avif ;; svg) echo image/svg+xml ;;
+    mp4|m4v) echo video/mp4 ;; mov|qt) echo video/quicktime ;; webm) echo video/webm ;; mkv) echo video/x-matroska ;;
+    mp3) echo audio/mpeg ;; m4a) echo audio/mp4 ;; wav) echo audio/wav ;;
+    pdf) echo application/pdf ;; csv) echo text/csv ;; txt) echo text/plain ;; json) echo application/json ;; zip) echo application/zip ;;
+    docx) echo application/vnd.openxmlformats-officedocument.wordprocessingml.document ;;
+    xlsx) echo application/vnd.openxmlformats-officedocument.spreadsheetml.sheet ;;
+    *) return 1 ;;
+  esac
+}
+_magic_mime() {  # <file> -> the type its first bytes say; 1 when they say none
+  local h; h="$(od -An -v -tx1 -N64 -- "$1" 2>/dev/null | tr -d ' \n')"
+  case "$h" in
+    ffd8ff*) echo image/jpeg ;;
+    89504e470d0a1a0a*) echo image/png ;;
+    474946383[79]61*) echo image/gif ;;
+    52494646????????57454250*) echo image/webp ;;
+    255044462d*) echo application/pdf ;;
+    1a45dfa3*7765626d*) echo video/webm ;;
+    1a45dfa3*6d6174726f736b61*) echo video/x-matroska ;;
+    ????????66747970*)
+      case "${h:16:8}" in
+        71742020) echo video/quicktime ;;
+        68656963|68656978) echo image/heic ;;
+        61766966|61766973) echo image/avif ;;
+        4d344120) echo audio/mp4 ;;
+        6d696631|6d736631|336770*) return 1 ;;
+        *) echo video/mp4 ;;
+      esac ;;
+    *) return 1 ;;
+  esac
+}
+_MIME_RE='^[a-z]+/[A-Za-z0-9.+-]+$'
+_upload_mime() {  # <file>
+  local m
+  m="$(_magic_mime "$1")" && { printf '%s\n' "$m"; return 0; }
+  m="$(file -b --mime-type -- "$1" 2>/dev/null || true)"
+  if [[ "$m" =~ $_MIME_RE && "$m" != application/octet-stream ]]; then printf '%s\n' "$m"; return 0; fi
+  _ext_mime "$(basename -- "$1")" || echo application/octet-stream
+}
+# A file handed over by path gets its type from Chrome, which reads only the name.
+# So a name that says no type, or not the type the step asked for, gets the ending
+# that does; every other name is left as it is.
+_upload_name() {  # <name> <type> <asked: 1 when the step named the type>
+  local n="$1" have e; have="$(_ext_mime "$1")" || have=""
+  if [[ "$have" == "$2" || ( -n "$have" && "$3" != 1 ) ]]; then printf '%s\n' "$n"; return 0; fi
+  for e in jpg png gif webp heic avif svg mp4 mov webm mkv mp3 m4a wav pdf csv txt json zip docx xlsx; do
+    [[ "$(_ext_mime "x.$e")" == "$2" ]] && { printf '%s.%s\n' "$n" "$e"; return 0; }
+  done
+  printf '%s\n' "$n"
+}
+
 # DIVE-7237: each upload step's file, read HERE as the caller, rides in the
 # staged steps as {name, mimeType, b64}; the executor hands Playwright the bytes.
 # The path stays beside it for the log line, and the audit row names it.
+# DIVE-11998: a file over ACT_UPLOAD_INLINE_BYTES rides as {name, mimeType, local}
+# instead. The one-shot executor runs as this seat and opens it; for a served
+# browser _act_upload_put sends it over. A `file` the caller wrote into the step
+# itself is replaced: only a path this seat can read names a file.
 _act_upload_stage() {  # <steps-file> <stage>
-  local f="$1" st="$2" i up mime
+  local f="$1" st="$2" i up mime asked name sz lp
   jq -e 'any(.[]; .op=="upload")' "$f" >/dev/null 2>&1 || return 0
-  # DIVE-10570: a saved signature's upload already carries its file (from root).
-  for i in $(jq -r 'to_entries[] | select(.value.op=="upload" and (.value | has("file") | not)) | .key' "$f"); do
+  # DIVE-10570: a saved signature's upload already carries its file (from root) and has no path.
+  for i in $(jq -r 'to_entries[] | select(.value.op=="upload" and (.value.path | type == "string")) | .key' "$f"); do
     up=$(jq -r --argjson i "$i" '.[$i].path' "$f")
-    mime=$(file -b --mime-type -- "$up" 2>/dev/null || true); [[ "$mime" =~ ^[a-z]+/[A-Za-z0-9.+-]+$ ]] || mime=application/octet-stream
+    asked=1; mime=$(jq -r --argjson i "$i" '.[$i].mimeType // ""' "$f")
+    [[ -n "$mime" ]] || { asked=0; mime="$(_upload_mime "$up")"; }
+    sz=$(stat -L -c %s -- "$up" 2>/dev/null) || return 1
+    name="$(basename -- "$up")"
+    if (( sz > ACT_UPLOAD_INLINE_BYTES )); then
+      lp="$up"; name="$(_upload_name "$name" "$mime" "$asked")"
+      if [[ "$name" != "$(basename -- "$up")" ]]; then
+        ( umask 077; mkdir -p -- "$st/up/$i" && ln -s -- "$up" "$st/up/$i/$name" ) || return 1
+        lp="$st/up/$i/$name"
+      fi
+      ( umask 077; jq -c --argjson i "$i" --arg n "$name" --arg m "$mime" --arg p "$lp" \
+          '.[$i].file = {name:$n, mimeType:$m, local:$p}' "$f" > "$f.new" && mv -f "$f.new" "$f" ) || return 1
+      continue
+    fi
     ( umask 077; base64 -w0 -- "$up" > "$st/up.b64" ) || return 1
-    ( umask 077; jq -c --argjson i "$i" --rawfile b "$st/up.b64" --arg n "$(basename -- "$up")" --arg m "$mime" \
+    ( umask 077; jq -c --argjson i "$i" --rawfile b "$st/up.b64" --arg n "$name" --arg m "$mime" \
         '.[$i].file = {name:$n, mimeType:$m, b64:$b}' "$f" > "$f.new" && mv -f "$f.new" "$f" ) || return 1
     rm -f -- "$st/up.b64"
   done
   _audit_row "$_SITE_DIR" "act-upload" "$(jq -c '[.[] | select(.op=="upload") | (.path // (if .document then "the owner'"'"'s saved document " + .document elif .sign then "the owner'"'"'s saved signature" else null end))]' "$f" | cut -c1-300)" 2>/dev/null || true
   return 0
+}
+
+# A BIG FILE GOES TO THE SERVED BROWSER FIRST (DIVE-11998). `session-daemon put` runs
+# as this seat, so this seat's own rights open the file; the browser's seat gets
+# bytes and answers with an id, and the plan names the id, never a path. Prints the
+# steps file to send: the one given, or a copy with the ids in it.
+_act_upload_put() {  # <site> <steps-file> <stage> <errf>
+  local site="$1" f="$2" st="$3" errf="$4" i id bin g="$3/steps.put.json"
+  jq -e 'any(.[]; .op=="upload" and (.file.local? | type == "string"))' "$f" >/dev/null 2>&1 || { printf '%s\n' "$f"; return 0; }
+  bin="$(_daemon_bin)"
+  ( umask 077; cat -- "$f" > "$g" ) || return 1
+  for i in $(jq -r 'to_entries[] | select(.value.op=="upload" and (.value.file.local? | type == "string")) | .key' "$g"); do
+    id=$(jq -c --argjson i "$i" --argjson l "$(_daemon_lease_json)" '{op:"put", name:.[$i].file.name} + $l' "$g" \
+      | "$bin" put "$(_daemon_sock "$_PG_DIR")" "$(jq -r --argjson i "$i" '.[$i].file.local' "$g")" 2>"$st/put.err") || id=""
+    if [[ ! "$id" =~ ^[0-9a-f]{32}$ ]]; then
+      cat -- "$st/put.err" >> "$errf" 2>/dev/null
+      if grep -q "unknown op 'put'" "$st/put.err" 2>/dev/null; then
+        printf '%s: the served %s browser was started before this version and takes files up to %s MB. Restart it, then run the act again:  5dive browser serve %s --restart\n' \
+          "$PROG" "$site" "$(( ACT_UPLOAD_INLINE_BYTES / 1048576 ))" "$site" >> "$errf"
+      fi
+      rm -f -- "$g"; return 1
+    fi
+    ( umask 077; jq -c --argjson i "$i" --arg id "$id" '.[$i].file |= ({name, mimeType} + {staged:$id})' "$g" > "$g.new" && mv -f "$g.new" "$g" ) || return 1
+  done
+  printf '%s\n' "$g"
 }
 
 cmd_act() {
@@ -10338,7 +10469,13 @@ cmd_act() {
   local n; n=$(jq 'length' <<<"$steps")
   (( n <= ACT_MAX_STEPS )) || die "$E_USAGE" "$n steps is more than one act ($ACT_MAX_STEPS). Split it: a long script run blind is the shape that ends up somewhere nobody looked."
   local bad; bad=$(jq -r --arg v " $ACT_VOCAB " '[.[] | (.op // "") as $o | select(($v|contains(" "+$o+" "))|not) | $o] | first // empty' <<<"$steps")
-  [[ -z "$bad" ]] || die "$E_USAGE" "'$bad' is not an act step. The vocabulary is: $ACT_VOCAB"
+  if [[ -n "$bad" ]]; then
+    local inhint=""
+    case "$bad" in
+      move|wait|scroll|drop|paste) [[ -n "$site" ]] && ! _is_public "$site" && inhint=" '$bad' is a step of input mode (the site driven through the screen), and $site is in the automated browser. To switch this site alone:  sudo 5dive browser config drive=input --site=$site" ;;
+    esac
+    die "$E_USAGE" "'$bad' is not an act step. The vocabulary is: $ACT_VOCAB$inhint"
+  fi
   # DIVE-11411: "kind" on a step is the agent saying what it does, in this mode as in
   # input mode; lib/aria.cjs stepRisk holds the step to it.
   jq -e 'all(.[]; (has("kind") | not) or (.kind == "pay" or .kind == "publish" or .kind == "send" or .kind == "delete"))' <<<"$steps" >/dev/null 2>&1 \
@@ -10347,9 +10484,11 @@ cmd_act() {
   while IFS= read -r up; do
     [[ "$up" == /* ]] || die "$E_USAGE" "an upload step is {\"op\":\"upload\",\"selector\":\"ref=…\",\"path\":\"/absolute/path\"}; got the path: ${up:-none}. Nothing ran."
     [[ -f "$up" && -r "$up" ]] || die "$E_USAGE" "an upload step's file must be a regular file this seat can read; $up is not. Nothing ran."
-    upsz=$(stat -c %s -- "$up" 2>/dev/null || echo 0)
-    (( upsz <= ACT_UPLOAD_MAX_BYTES )) || die "$E_USAGE" "$up is $upsz bytes, over the $ACT_UPLOAD_MAX_BYTES an upload step carries. Nothing ran."
+    upsz=$(stat -L -c %s -- "$up" 2>/dev/null || echo 0)
+    (( upsz <= ACT_UPLOAD_MAX_BYTES )) || die "$E_USAGE" "$up is $upsz bytes, over the $ACT_UPLOAD_MAX_BYTES an upload step carries ($(( ACT_UPLOAD_MAX_BYTES / 1048576 )) MB). Nothing ran."
   done < <(jq -r '.[] | select(.op=="upload" and (has("saved") | not)) | .path // ""' <<<"$steps")
+  jq -e --arg re "$_MIME_RE" 'all(.[]; .op != "upload" or (has("mimeType") | not) or (.mimeType | type == "string" and test($re)))' <<<"$steps" >/dev/null 2>&1 \
+    || die "$E_USAGE" "an upload step's \"mimeType\" is a type like image/jpeg or video/mp4; leave it out and the file's own is used. Nothing ran."
   if jq -e 'any(.[]; .op=="upload" and ((.selector // "") == ""))' <<<"$steps" >/dev/null 2>&1; then
     die "$E_USAGE" "an upload step names the file input it sets: {\"op\":\"upload\",\"selector\":\"ref=…\",\"path\":\"/absolute/path\"} (the page map lists file inputs as button refs; the Upload button's ref works). Nothing ran."
   fi
@@ -10404,7 +10543,7 @@ cmd_act() {
   fi
   local orig_steps="$steps"
   if [[ -n "$url" ]]; then
-    steps=$(jq -c --arg u "$url" '[{op:"goto", url:$u}] + .' <<<"$steps")
+    steps="$(_act_asked "$url" "$steps")"
     _ACT_STAY=1
   fi
   # Every page a goto opens must be one this profile may render — the same scoping
@@ -10418,15 +10557,32 @@ cmd_act() {
   done < <(jq -r '.[] | select(.op=="goto") | .url // ""' <<<"$steps")
 
   local hash; hash="$(_act_hash "$site" "$steps")"
-  local is_approved=false
+  local is_approved=false asked_open=""
   if [[ -n "$approved" ]]; then
     local grc=0; _act_grant_ok "$approved" "$hash" || grc=$?
     case "$grc" in
-      0) is_approved=true; _ACT_BIND="$(_act_grant_bind "$approved")" ;;
+      0) is_approved=true; _ACT_BIND="$(_act_grant_bind "$approved")"; asked_open="$(_act_grant_opened "$approved")" ;;
       2) die "$E_NEEDS_OWNER" "approval $approved was given for different steps. An owner's yes covers exactly what they were shown; ask again for these." ;;
       3) die "$E_NEEDS_OWNER" "approval $approved has expired (a yes lasts $((APPROVAL_TTL/60)) minutes). Ask again." ;;
       *) die "$E_NEEDS_OWNER" "approval $approved has not been given. The owner approves it with: sudo 5dive browser approve $approved" ;;
     esac
+  fi
+
+  # AN APPROVED RUN STARTS WHERE THE ASKED ONE STARTED (DIVE-11742). The stopped act left
+  # its page open with its first steps already done. If that act opened the page fresh,
+  # the approved run opens it fresh too: carried on instead, a `type` step would type its
+  # text a second time and send what the owner never saw. If the act carried on on a page
+  # already open, a reload would lose what that page held, so it is not reloaded.
+  local run_steps="$steps"
+  if [[ "$asked_open" == loaded ]]; then
+    _ACT_STAY=0
+  elif [[ -n "$url" && -z "$record" ]]; then
+    # A sign-in page named with its long query cut is the page it is on (DIVE-6247): the
+    # executor is given the page's own address, so it stays. The hash above keeps the asked one.
+    local here; here="$(_crumb_url "$site")" || here=""
+    if [[ -n "$here" && "$here" != "$url" && "${here%%[?#]*}" == "${url%%[?#]*}" && "$(_flow_site "$url")" == "$site" ]]; then
+      run_steps=$(jq -c --arg u "$here" '.[0].url = $u' <<<"$steps")
+    fi
   fi
 
   # OPEN THE PAGE THROUGH THE ONE GUARDED ROAD. With a URL that is _page_open —
@@ -10436,9 +10592,11 @@ cmd_act() {
   # DIVE-10660: an act that types the Vault's login may run on its logged-out site.
   [[ -n "$saved_json" ]] && _SIGNIN_ASK="act $orig_steps"
   _open_site "$site"
+  local was_live=0
   if [[ -n "$url" ]]; then
     _lease_take "$site" "$_SITE_DIR" "act" "$wait"
     trap '_lease_and_serve_release' EXIT
+    _daemon_live "$_SITE_DIR" && was_live=1
     _act_keep_page "$site" "$url"
     _page_open "$site" "$url"
   else
@@ -10475,8 +10633,8 @@ cmd_act() {
                | (.document = (.saved | rtrimstr(".doc"))) | del(.sign) | del(.saved)
              elif has("saved") and .op == "upload" then
                (.file = {name: "signature.png", mimeType: "image/png", b64: $v[0][.saved].value}) | (.sign = true) | del(.saved)
-             elif has("saved") then (.value = $v[0][.saved].value) | (.host = ($v[0][.saved].host // "")) | del(.saved) else . end)' <<<"$steps"
-    else printf '%s' "$steps"; fi > "$steps_file" ) || die "$E_UNAVAILABLE" "cannot stage the act's steps"
+             elif has("saved") then (.value = $v[0][.saved].value) | (.host = ($v[0][.saved].host // "")) | del(.saved) else . end)' <<<"$run_steps"
+    else printf '%s' "$run_steps"; fi > "$steps_file" ) || die "$E_UNAVAILABLE" "cannot stage the act's steps"
   _act_upload_stage "$steps_file" "$stage" || die "$E_UNAVAILABLE" "cannot stage the act's upload"
   # The kinds the owner lets through without asking, read once, before a step.
   allow_kinds="$(_policy_allowed)"
@@ -10589,6 +10747,8 @@ cmd_act() {
   title=$(jq -r '.title // ""' "$stage/after.json" 2>/dev/null)
 
   if (( drc == E_NEEDS_OWNER )); then
+    _ASK_OPENED=kept   # DIVE-11742: with no URL the page was always one already open
+    if [[ -n "$url" ]] && ! { (( was_live )) && grep -q 'not reloaded, so the page keeps what it holds' "$errf"; }; then _ASK_OPENED=loaded; fi
     _owner_ask "$site" "$hash" "$steps" "$errf" "$final" "$out/page.png" null "act" "--approved" "$title"
     if (( json )); then
       jq -nc --arg id "$_ASK_ID" --arg cls "$_ASK_CLS" --arg label "$_ASK_LABEL" --arg step "$_ASK_STEP" --arg page "$final" --arg o "$out" \
@@ -10785,6 +10945,7 @@ _act_session() {  # <site> <steps-file> <approved> <shot> <settle> <report> <all
   fi
   # The page text is derived only for --full (DIVE-6795); otherwise the look says what changed.
   if (( _ACT_FULL )); then xs="$(_extract_sha)"; fi
+  steps_file="$(_act_upload_put "$site" "$steps_file" "$stage" "$errf")" || return 70   # nothing ran
   plan=$(jq -nc --slurpfile sf "$steps_file" --argjson a "$is_approved" --argjson sh "$shot" --argjson ro "${_ACT_RO:-0}" \
       --argjson l "$(_daemon_lease_json)" --argjson st "$(_settle_json "$settle")" --argjson r "$report" \
       --argjson ak "$allow_kinds" --argjson gt "$(_gates_json "$site")" --argjson lj "$(_landing_json "$site" 0)" --argjson stay "$_ACT_STAY" \
@@ -10793,6 +10954,7 @@ _act_session() {  # <site> <steps-file> <approved> <shot> <settle> <report> <all
         look:($ro != 1), split:true,
         report:(if $ro == 1 then {bare:true} else ({shot:($sh==1), tree:true, downloads:true} + $r) end)}
        + (if $xs == "" then {} else {extract:$xs} end) + $st + $l + $lj + $gt + $sgl')
+  rm -f -- "$stage/steps.put.json"
   # To a FILE, not a variable: a download comes back in this payload (DIVE-5751).
   _daemon_call "$_PG_DIR" "$plan" >"$payload" 2>>"$errf" || rc=$?
   _act_downloads_unpack "$payload" "$stage/downloads"
@@ -12328,6 +12490,7 @@ cmd_approve() {
   if jq --arg id "$id" --argjson exp "$(( $(date +%s) + APPROVAL_TTL ))" \
        --arg by "${SUDO_USER:-$(id -un)}" \
        '{id:$id, hash:.hash, expires_at:$exp, approved_by:$by}
+        + (if (.opened // "") != "" then {opened:.opened} else {} end)
         + ((.payload // {}) as $p | if ($p | type) == "object" and (($p.amount // "") != "" or ($p.payee // "") != "")
             then {bind:({step:(.step | tonumber? // null), cls:.class, label:.label}
                         + (if ($p.amount // "") != "" then {amount:$p.amount} else {} end)
@@ -15393,8 +15556,9 @@ _connect_tap() {  # <caller> <code> <sender>
 # root, rather than by asking it: the box seat's adapter, then the shipped one,
 # then the running serve's record.
 _connect_site_is_input() {  # <site>
-  local b a; b="$(_site_base "$1")"
-  for a in "$PROFILE_ROOT/$BOX_SEAT/$ADAPTER_SEAT_SUBDIR/$b.json" "${FIVEDIVE_BROWSER_ADAPTER_DIR:-$ADAPTER_PKG_DIR}/$b.json"; do
+  local b a w; b="$(_site_base "$1")"; w="$(_site_drive_set "$1")"
+  [[ "$w" == input ]] && return 0
+  [[ "$w" == cdp ]] || for a in "$PROFILE_ROOT/$BOX_SEAT/$ADAPTER_SEAT_SUBDIR/$b.json" "${FIVEDIVE_BROWSER_ADAPTER_DIR:-$ADAPTER_PKG_DIR}/$b.json"; do
     [[ -f "$a" ]] || continue
     [[ "$(jq -r '.drive // empty' "$a" 2>/dev/null)" == input ]] && return 0
     break
@@ -16232,7 +16396,24 @@ builtin trap '_tmp_release' EXIT
 # `snapshot` return a screenshot and the page title; `act` takes coordinates.
 # A security challenge still STOPS the agent. In this mode the stop is a
 # handoff: `5dive browser handoff <site>` calls the owner onto the same window.
-_site_drive_adapter() {  # the adapter's word for it: input, cdp, or empty
+# ONE SITE'S OWN SETTING (DIVE-11998): `config drive=… --site=<site>`, a root-owned
+# word in a file per site, readable by every seat like the box default beside it. It
+# is the owner's explicit word, so it stands above the site's adapter. A label
+# (github.com_work) has its own, or else its site's.
+_site_drive_set() {  # <site> -> input, cdp, or empty
+  local s w
+  for s in "$1" "$(_site_base "$1")"; do
+    [[ -f "$_DRIVE_SITES_DIR/$s" ]] || continue
+    w="$(_drive_word "$_DRIVE_SITES_DIR/$s")"
+    [[ -n "$w" ]] && { printf '%s\n' "$w"; return 0; }
+  done
+}
+_drive_word() {  # <file> -> its input or cdp
+  local w; w="$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$1" 2>/dev/null | grep -v '^$' | head -1)"
+  case "$w" in input|cdp) printf '%s\n' "$w" ;; esac
+}
+_site_drive_adapter() {  # the site's own word for it: its setting, else its adapter's: input, cdp, or empty
+  local w; w="$(_site_drive_set "$1")"; [[ -n "$w" ]] && { printf '%s\n' "$w"; return 0; }
   local a; a="$(_adapter_path "$1")"
   [[ -f "$a" ]] && jq -r 'if .drive == "input" or .drive == "cdp" then .drive else empty end' "$a" 2>/dev/null
 }
@@ -16254,10 +16435,10 @@ _site_drive_adapter() {  # the adapter's word for it: input, cdp, or empty
 # box default is a preference: the seat keeps its proxy and the automated
 # browser, and `serve` says so in one line.
 _DRIVE_DEFAULT_FILE="${FIVEDIVE_BROWSER_DRIVE_DEFAULT_FILE:-$STATE_DIR/browser/drive-default}"
+_DRIVE_SITES_DIR="${_DRIVE_DEFAULT_FILE%/*}/drive-sites"
 _box_drive() {  # input, cdp, or empty (nothing set: the shipped default)
   [[ -f "$_DRIVE_DEFAULT_FILE" ]] || return 0
-  local w; w="$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$_DRIVE_DEFAULT_FILE" 2>/dev/null | grep -v '^$' | head -1)"
-  case "$w" in input|cdp) printf '%s\n' "$w" ;; esac
+  _drive_word "$_DRIVE_DEFAULT_FILE"
 }
 # How THIS seat would serve <site>: input or cdp. The owner's decision; a
 # brokered seat routes by what the owner actually served (the .offered marker).
@@ -16270,8 +16451,37 @@ _site_drive() {  # _site_drive <site>
   printf 'cdp\n'
 }
 
+# Write one mode word to a root-owned, world-readable file; auto removes it.
+_drive_write() {  # <file> <input|cdp|auto> <comment>
+  local tmp="$1.tmp"
+  if [[ "$2" == auto ]]; then rm -f -- "$1" || die "$E_UNAVAILABLE" "cannot remove $1"; return 0; fi
+  ( umask 022; mkdir -p -- "$(dirname "$1")" ) || die "$E_UNAVAILABLE" "cannot create $(dirname "$1")"
+  { printf '# %s\n%s\n' "$3" "$2" > "$tmp" && chmod 644 "$tmp" && mv -f -- "$tmp" "$1"; } \
+    || { rm -f -- "$tmp"; die "$E_UNAVAILABLE" "cannot write $1"; }
+}
+
+# A CHANGED SETTING REACHES THE SEATS THAT USE THE BOX'S LOGINS (DIVE-11998, box report
+# 5057). Such a seat cannot read the owner's adapters or proxy, so it goes by the
+# .offered marker, and that was written only when the owner's browser was served:
+# after `config drive=input` an agent on a shared login stayed in the automated
+# browser and its `wait` and `move` steps were refused. So `config` has the owner
+# write its new choice into each marker. `_drive-publish` is this, run as the owner.
+cmd_drive_publish() {
+  local f site want have tmp
+  [[ "$(_seat)" == "$BOX_SEAT" ]] || die "$E_PERM" "_drive-publish is the box seat's"
+  for f in "$(_rv_dir "$BOX_SEAT")"/*.offered; do
+    [[ -f "$f" ]] || continue
+    site="$(basename "$f" .offered)"; _valid_site "$site" || continue
+    want="$(_site_drive "$site")"; have="$(_kv "$f" drive)"; [[ "$have" == input ]] || have=cdp
+    tmp="${f%/*}/.$site.want.$$"
+    if ( umask 037; { grep -v '^want=' "$f"; [[ "$want" == "$have" ]] || printf 'want=%s\n' "$want"; } > "$tmp" ) 2>/dev/null; then
+      mv -f -- "$tmp" "$f" || rm -f -- "$tmp"
+    else rm -f -- "$tmp"; return 1; fi
+  done
+}
+
 cmd_config() {
-  local a k v
+  local a k v="" site="" f
   if (( $# == 0 )); then
     local d; d="$(_box_drive)"
     printf 'drive=%s\n' "${d:-auto}"
@@ -16281,27 +16491,35 @@ cmd_config() {
       *)     printf '  the shipped default: a site adapter'"'"'s "drive" decides, otherwise the automated browser\n' ;;
     esac
     printf '  set by: %s\n' "$_DRIVE_DEFAULT_FILE"
+    for f in "$_DRIVE_SITES_DIR"/*; do
+      [[ -f "$f" ]] && _valid_site "${f##*/}" && v="$(_drive_word "$f")" && [[ -n "$v" ]] && printf '  %s: drive=%s (set for this site)\n' "${f##*/}" "$v"
+    done
     return 0
   fi
   for a in "$@"; do
     [[ "$a" == *=* ]] || die "$E_USAGE" "expected key=value, e.g. \`sudo 5dive browser config drive=input\`"
-    k="${a%%=*}"; v="${a#*=}"
-    [[ "$k" == drive ]] || die "$E_USAGE" "unknown setting '$k' — the one setting is drive=input|cdp|auto"
-    case "$v" in input|cdp|auto) ;; *) die "$E_USAGE" "drive=$v: expected input, cdp or auto" ;; esac
+    k="${a%%=*}"
+    case "$k" in
+      --site) site="${a#*=}"; { _valid_site "$site" && ! _is_public "$site"; } || die "$E_USAGE" "--site takes a logged-in site's name, e.g. --site=instagram.com; got: ${site:-nothing}" ;;
+      drive)  v="${a#*=}"; case "$v" in input|cdp|auto) ;; *) die "$E_USAGE" "drive=$v: expected input, cdp or auto" ;; esac ;;
+      *) die "$E_USAGE" "unknown setting '$k' — the one setting is drive=input|cdp|auto, for the box or with --site=<site> for one site" ;;
+    esac
   done
+  [[ -n "$v" ]] || die "$E_USAGE" "--site goes with drive=input|cdp|auto, e.g. \`sudo 5dive browser config drive=input --site=$site\`"
   as_root "the drive default is the whole box's, so setting it"
-  if [[ "$v" == auto ]]; then
-    rm -f "$_DRIVE_DEFAULT_FILE" || die "$E_UNAVAILABLE" "cannot remove $_DRIVE_DEFAULT_FILE"
+  if [[ -n "$site" ]]; then
+    _drive_write "$_DRIVE_SITES_DIR/$site" "$v" "5dive browser — how $site is driven on this box (DIVE-11998). Wins over its adapter and the box default."
+    printf '%s: drive=%s for %s.' "$PROG" "$v" "$site"
   else
-    mkdir -p "$(dirname "$_DRIVE_DEFAULT_FILE")" || die "$E_UNAVAILABLE" "cannot create $(dirname "$_DRIVE_DEFAULT_FILE")"
-    local tmp="$_DRIVE_DEFAULT_FILE.tmp"
-    { printf '# 5dive browser — the box default drive mode (DIVE-5338). A site adapter'"'"'s "drive" wins.\n'
-      printf '%s\n' "$v"; } > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$_DRIVE_DEFAULT_FILE" \
-      || { rm -f "$tmp"; die "$E_UNAVAILABLE" "cannot write $_DRIVE_DEFAULT_FILE"; }
+    _drive_write "$_DRIVE_DEFAULT_FILE" "$v" "5dive browser — the box default drive mode (DIVE-5338). A site's own setting or adapter \"drive\" wins."
+    printf '%s: drive=%s for this box.' "$PROG" "$v"
   fi
-  printf '%s: drive=%s for this box.' "$PROG" "$v"
-  [[ "$v" == input ]] && printf ' A site already served the other way switches on its next command, or now with: 5dive browser serve <site> --stop && sudo 5dive browser serve <site>'
-  printf '\n'
+  # In the owner's own process: its adapters and proxy decide, and it owns the markers.
+  if [[ -d "$(_rv_dir "$BOX_SEAT")" ]] && ! _as_seat "$BOX_SEAT" env FIVEDIVE_BROWSER_SEAT="$BOX_SEAT" "$0" _drive-publish >/dev/null 2>&1; then
+    printf '\n%s: NOTE — agents that use the box'"'"'s logins could not be told. They switch when the site'"'"'s browser is started again: 5dive browser serve %s --restart\n' "$PROG" "${site:-<site>}"
+    return 0
+  fi
+  printf ' A site already served the other way switches on its next command.\n'
 }
 
 # Is <site> served (or to be served) in input mode? The adapter says so for the
@@ -16316,7 +16534,7 @@ _site_is_input() {  # _site_is_input <site>
   [[ -d "$PROFILE_ROOT" ]] || return 1
   _resolve_site "$site" >/dev/null 2>&1 || return 1
   if (( _SITE_BROKERED )); then
-    [[ "$(_kv "$(_rv_offer "$_SITE_OWNER" "$site")" drive)" == input ]]
+    [[ "$(_rv_need_drive "$_SITE_OWNER" "$site")" == input ]]
     return $?
   fi
   # The box default (DIVE-5338), for a site this seat owns: `_input_open` serves
@@ -17091,9 +17309,19 @@ case "${1:-}" in
   act)
     # Not under --record: a routine replays from its start URL, so it keeps one.
     if [[ "${2:-}" =~ ^https?:// && " ${*:3} " != *" --record="* ]] && _r="$(_flow_site "$2")"; then
-      printf '%s: %s is the page the %s browser is already on, so the steps carry on there, not reloaded. Re-opening a sign-in link in another browser loses the sign-up; next time give act just %s and no URL.\n' \
-        "$PROG" "${2:0:120}$( (( ${#2} > 120 )) && printf '…')" "$_r" "$_r" >&2
-      _v="$1"; shift 2
+      if _shot_host_ok "$_r" "$(_url_host "$2")"; then
+        # DIVE-11742: a page of that profile's own site keeps its URL. The act still carries
+        # on there with no reload (_ACT_STAY), and an ask and its approved re-run read the
+        # same steps whether or not the page is open. Only another host's page drops the URL.
+        # No "give no URL" advice here: an approved re-run has to be the act as it was asked.
+        printf '%s: %s is the page the %s browser is already on, so this act runs in that browser.\n' \
+          "$PROG" "${2:0:120}$( (( ${#2} > 120 )) && printf '…')" "$_r" >&2
+        _v="$1"; shift
+      else
+        printf '%s: %s is the page the %s browser is already on, so the steps carry on there, not reloaded. Re-opening a sign-in link in another browser loses the sign-up; next time give act just %s and no URL.\n' \
+          "$PROG" "${2:0:120}$( (( ${#2} > 120 )) && printf '…')" "$_r" "$_r" >&2
+        _v="$1"; shift 2
+      fi
       set -- "$_v" "$_r" "$@"
     fi ;;
 esac
@@ -17196,6 +17424,8 @@ case "${1:-}" in
   adblock) shift; cmd_adblock "$@" ;;
   claude) shift; cmd_claude "$@" ;;
   config) shift; cmd_config "$@" ;;
+  # Not in usage: `config` re-enters here as the box seat (DIVE-11998).
+  _drive-publish) shift; cmd_drive_publish "$@" ;;
   proxy) shift; cmd_proxy "$@" ;;
   totp)  shift; cmd_totp  "$@" ;;
   run)   shift; cmd_run   "$@" ;;
