@@ -230,9 +230,13 @@ require_root() {
 # first on the hardened boxes. `runuser` is root-only by construction and
 # consults no policy. We are already root here (require_root), so it cannot be
 # refused.
+# DIVE-11955: umask 022, set INSIDE the drop: the caller's shell or pam_umask can
+# make it 002 there. Every agent is in group claude, so a venv born group-writable
+# is code any agent can change and claude (full sudo) then runs.
 as_claude() {
-  if command -v runuser >/dev/null 2>&1; then runuser -u claude -- "$@"
-  else sudo -u claude -- "$@"; fi
+  local -a drop=(sudo -u claude --)
+  ! command -v runuser >/dev/null 2>&1 || drop=(runuser -u claude --)
+  "${drop[@]}" sh -c 'umask 022; exec "$@"' _ "$@"
 }
 
 step_apt() {

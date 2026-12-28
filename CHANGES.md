@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed — voice 1.13.3: no agent can change the Python that speaks (DIVE-11955)
+
+- `plugins/voice` synced from 5dive-ai/5dive-voice 1.13.3. Setting up voice, and the repair that updates edge-tts, no longer leave files the other agents on the server can write, whatever the umask of the shell that ran them. A server that already has such files is closed by the nightly update.
+
 ### Fixed — telegram 0.5.176, dashboard 0.5.61: when Anthropic asks to verify an account, the owner gets the link (DIVE-11957)
 
 - The chat used to get only "The agent stopped with an error: verification_required". It now says that Anthropic needs to verify the Claude account, with the link Claude Code gave, and does not say to sign in again: that does not help.
