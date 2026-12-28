@@ -43,6 +43,7 @@ import { readPayload } from './lib/payload'
 import { readEntries, readEntriesFrom, transcriptSize, analyzeTurn, hadTelegramToolCallAfter } from './lib/transcript'
 import { sendMessage, getToken } from './lib/telegram'
 import { isLite, readLiteLang, readAllowance, liteLimitText, recordOpsDetail, LITE_STRINGS, liteAccountUrl, readChannelEnv } from './lib/lite'
+import { verifyNotice, verifyRequest } from './lib/verify'
 import { endedOnSigninRefusal, endedOnKeyLimit, KEY_LIMIT_NOTICE, SIGNIN_NOTICE } from './lib/signin'
 import { onDemoAccount, readDemoKey, claimDemoNotice, demoNoticeText, demoNoticeButtons, demoNoticeMarkup, demoAccountUrl } from './lib/demo-key'
 import { inboundLang } from './lib/terms'
@@ -302,6 +303,15 @@ if (endedOnKeyLimit(entries)) {
     text = KEY_LIMIT_NOTICE[lang]
   }
   if (text) await sendMessage(chatId, text, threadId, markup)
+  process.exit(0)
+}
+
+// DIVE-11957: the turn ended on Anthropic asking to verify the account. Not the
+// agent's answer, and not a sign-in: the plain line with Anthropic's own link.
+const verify = verifyRequest(entries)
+if (verify) {
+  if (LITE) recordOpsDetail('stop-reply-check', 'account verification required')
+  await sendMessage(chatId, verifyNotice(verify.link, inboundLang(entries) ?? readLiteLang()), threadId)
   process.exit(0)
 }
 

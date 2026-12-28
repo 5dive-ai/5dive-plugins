@@ -30,6 +30,7 @@ import { isLite, readLiteLang, readAllowance, liteLimitText, liteAccountUrl, rea
 import { inboundLang, TERMS_NOTICE } from './lib/terms'
 import { classifyFailure, failureMessage, resolveResetEpoch, CREDIT_NOTICE } from './lib/failure'
 import { endedOnSigninRefusal, endedOnKeyLimit, endedOnOrgRefusal, isOrgRefusalPayload, isSigninPayload, KEY_LIMIT_NOTICE, ORG_REFUSAL_NOTICE, SIGNIN_NOTICE } from './lib/signin'
+import { verifyNotice, verifyRequest } from './lib/verify'
 import { RESUME_LOCK_TTL_MS, resumeLogDir as makeResumeLogDir, tryAcquireResumeLock } from './lib/resume-lock'
 import { onDemoAccount, readDemoKey, isKeyLimitText, claimDemoNotice, releaseDemoNotice, demoNoticeText, demoNoticeButtons, demoNoticeMarkup, demoAccountUrl } from './lib/demo-key'
 
@@ -87,13 +88,19 @@ let isTransientApiError = kind.isTransientApiError
 const isKeyLimit =
   !isTermsNotAccepted && !isOutOfCredit && !isRateLimit &&
   (isKeyLimitText(raw) || endedOnKeyLimit(entries))
+// DIVE-11957: Anthropic wants the account verified (verification_required). The
+// sign-in works, so neither /login nor the bare code helps: the owner gets the link.
+const verify =
+  !isTermsNotAccepted && !isOutOfCredit && !isRateLimit && !isTransientApiError && !isKeyLimit
+    ? verifyRequest(entries, payload)
+    : null
 // DIVE-10106: the company switched the sign-in off (oauth_org_not_allowed). Same
 // path as a sign-in refusal (one stamp, one DM), its own words: /login cannot fix it.
 const isOrgRefused =
-  !isTermsNotAccepted && !isOutOfCredit && !isRateLimit && !isTransientApiError && !isKeyLimit &&
+  !verify && !isTermsNotAccepted && !isOutOfCredit && !isRateLimit && !isTransientApiError && !isKeyLimit &&
   (isOrgRefusalPayload(payload) || endedOnOrgRefusal(entries))
 const isSigninRefused = isOrgRefused || (
-  !isTermsNotAccepted && !isOutOfCredit && !isRateLimit && !isTransientApiError && !isKeyLimit &&
+  !verify && !isTermsNotAccepted && !isOutOfCredit && !isRateLimit && !isTransientApiError && !isKeyLimit &&
   (isSigninPayload(payload) || endedOnSigninRefusal(entries)))
 const SIGNIN_LINES = isOrgRefused ? ORG_REFUSAL_NOTICE : SIGNIN_NOTICE
 
@@ -179,6 +186,8 @@ if (isTermsNotAccepted) {
 } else if (isKeyLimit) {
   // DIVE-8800: the owner's key hit its own cap. A lite client's line is set below.
   text = KEY_LIMIT_NOTICE[inboundLang(entries) ?? readLiteLang()]
+} else if (verify) {
+  text = verifyNotice(verify.link, inboundLang(entries) ?? readLiteLang())
 } else if (isSigninRefused) {
   // DIVE-7835: never the raw "Please run /login"; /login here signs in this agent's own account.
   text = SIGNIN_LINES.owner[inboundLang(entries) ?? readLiteLang()]
@@ -223,6 +232,9 @@ if (LITE && isTermsNotAccepted) {
   // the raw 402 stays in the ops log.
   recordOpsDetail('stopfailure', `out of AI credit: ${msg}`)
   text = CREDIT_NOTICE.client[readLiteLang()]
+} else if (LITE && verify) {
+  // DIVE-11957: the client connected the login, so the link is theirs (text set above).
+  recordOpsDetail('stopfailure', `account verification required: ${msg}`)
 } else if (LITE && isSigninRefused) {
   // DIVE-7835: the client signs in again from their account page (no /login there).
   recordOpsDetail('stopfailure', `sign-in refused: ${msg}`)
@@ -374,7 +386,7 @@ if (needsRecovery && isRateLimit && tmuxCtx && lockPath) {
 // respawn storm collapses to one DM per cooldown window. Kept message-independent
 // (like the usage-limit key already was): distinct errors of the same kind within
 // the window collapse — an acceptable tradeoff against a 550-message storm.
-const notifyKind = isTermsNotAccepted ? 'terms' : isOutOfCredit ? 'credit' : isRateLimit ? 'ratelimit' : isKeyLimit ? 'keylimit' : isTransientApiError ? 'transient' : isSigninRefused ? 'signin' : 'stop'
+const notifyKind = isTermsNotAccepted ? 'terms' : isOutOfCredit ? 'credit' : isRateLimit ? 'ratelimit' : isKeyLimit ? 'keylimit' : isTransientApiError ? 'transient' : verify ? 'verify' : isSigninRefused ? 'signin' : 'stop'
 let shouldSend = true
 {
   const dir = resumeLogDir || makeResumeLogDir()
