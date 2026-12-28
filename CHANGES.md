@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Fixed — browser 1.121.0: photos and videos upload with their real type, big videos upload, and input mode reaches shared logins (DIVE-11998)
+
+- `plugins/browser` synced from 5dive-ai/5dive-browser 1.121.0 (`bash tests/browser_mirror.sh sync`). A photo or video keeps its real type on a server without the `file` package, and a file up to 1 GB uploads (it was 16 MB). `config drive=input` now reaches agents that share a login, and `--site=<site>` switches one site alone. A server that already has `drive=input` set writes the setting once more, or restarts that site's browser.
+- Also carries 1.120.1 (DIVE-11742): the re-run the owner approved is accepted when the page is still open; and 1.120.2 (DIVE-11976): five lessons from real browser jobs, words only.
+
 ### Fixed — telegram 0.5.177, telegram-codex 0.5.87: a bot the owner allowed is heard in the group (DIVE-11974)
 
 - An owner can list the bots an agent may hear (`botToBot.allowFrom`). A listed bot was still dropped in a group that answers only its owner, or only a few people. It now gets through there.

@@ -1144,7 +1144,10 @@ channel, not the IP, and a proxy does not fix it.
 
 An adapter opts a site in with `"drive": "input"`. Any site can; `tiktok.com.json` and
 `amazon.co.jp.json` (DIVE-7476: every automated read returned Amazon's error page) ship with it.
-Then:
+The owner sets one site without an adapter, or over it, with `sudo 5dive browser config drive=input
+--site=<site>` (`cdp`; `auto` removes it), and the whole box with the same command and no `--site`. A seat
+on the box's login reads the choice from the site's `.offered` marker (`want=`, written by `config`), so it
+switches on its next command (DIVE-11998). Then:
 
 - `serve` starts `session-daemon --input`. That daemon launches Chrome with exactly the DIVE-5203
   login view's flags: no `--remote-debugging-*`, no `--enable-automation`, not headless. It holds

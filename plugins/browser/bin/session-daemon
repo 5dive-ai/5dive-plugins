@@ -61,6 +61,7 @@ function savedHostCheck(page, s) {
   }
 }
 const downloads = require(path.join(__dirname, '..', 'lib', 'downloads.cjs'));
+const uploads = require(path.join(__dirname, '..', 'lib', 'uploads.cjs'));   // DIVE-11998
 const gsignin = require(path.join(__dirname, '..', 'lib', 'google-signin.cjs'));
 const popup = require(path.join(__dirname, '..', 'lib', 'popup.cjs'));
 const frontTab = require(path.join(__dirname, '..', 'lib', 'front-tab.cjs'));
@@ -548,16 +549,19 @@ async function serveMode(profile, sock, broker, input) {
   // for a CDP-served browser, so `handoff <site>` hands over the window the
   // agent was filling, with no re-serve, and the agent's next page op waits.
   let cdpHand = null;
+  if (!input) uploads.open(profile);
   const cleanup = () => { try { fs.unlinkSync(sock); } catch (e) { /* already gone */ } };
 
   const server = net.createServer((conn) => {
     // The request's bytes, searched only where they are new (DIVE-7303, as callMode):
     // an upload step carries its file, up to 16 MB, inside this one line.
-    let parts = [];
+    // DIVE-11998: after a `put` was answered `ready`, every byte is the file's.
+    let parts = [], sink = null;
     const send = (o) => { try { conn.write(JSON.stringify(o) + '\n'); } catch (e) { /* caller left */ } };
     const end = (rc) => { send({ t: 'end', rc }); try { conn.end(); } catch (e) { /* caller left */ } };
     conn.on('error', () => { /* a caller that walks away is not an error here */ });
     conn.on('data', async (d) => {
+      if (sink) return sink(d);
       const nl = d.indexOf(10);
       if (nl < 0) { parts.push(d); return; }
       parts.push(d.subarray(0, nl));
@@ -686,6 +690,18 @@ async function serveMode(profile, sock, broker, input) {
         return end(E_NOTHING_RAN);
       }
 
+      // A BIG FILE FOR THE NEXT PLAN (DIVE-11998, lib/uploads.cjs). It touches no page, so
+      // it does not queue; the lease still has to be the caller's.
+      if (req.op === 'put') {
+        if (input) { send({ t: 'err', msg: `${site} is served in INPUT mode: its upload step types the file's path, nothing is sent ahead` }); return end(E_NOTHING_RAN); }
+        if (behalf && installGone()) return stepAside(send, end);
+        if (!req.lease || !req.token || leaseLost(req)) { send({ t: 'err', msg: 'the file was not taken: the lease on this browser is not yours' }); return end(E_NOTHING_RAN); }
+        try { sink = uploads.receive(conn, req, who.uid, send, end); }
+        catch (e) { send({ t: 'err', msg: e.message }); return end(E_NOTHING_RAN); }
+        send({ t: 'ready' });
+        return;
+      }
+
       // THE SITE'S TAB IN FRONT, AT ONCE (DIVE-7257). A person is being shown
       // this window for one site; the viewer must not queue behind a run, and
       // bringing a tab forward reads and loads nothing the lease protects.
@@ -737,7 +753,7 @@ async function serveMode(profile, sock, broker, input) {
         else if (req.op === 'snapshot') await snapshotRequest(ctx, req, send, end, profile, cdpHand);
         else if (req.op === 'render') await renderRequest(ctx, req, send, end, profile, cdpHand);
         else if (req.op === 'read') await readRequest(ctx, req, send, end, profile, cdpHand);
-        else if (req.op === 'plan') await planRequest(ctx, req, send, end, profile, cdpHand);
+        else if (req.op === 'plan') { req.caller_uid = who.uid; await planRequest(ctx, req, send, end, profile, cdpHand); }
         else if (req.op === 'totp') await totpRequest(ctx, profile, req, send, end);
         else if (req.op === 'download') await downloadRequest(ctx, req, send, end);
         else { send({ t: 'err', msg: `unknown op '${req.op}'` }); end(E_NOTHING_RAN); }
@@ -1659,12 +1675,20 @@ async function planRequest(ctx, req, send, end, profile, cdpHand) {
       if ((s.op === 'fill' || s.op === 'type') && typeof s.host === 'string' && s.host) out.host = s.host;
       // DIVE-7237: an act's upload carries the file's bytes, read by the calling seat.
       if (s.op === 'upload' && s.file && typeof s.file === 'object' && typeof s.file.b64 === 'string') out.file = s.file;
+      // DIVE-11998: or the id of a big one the same seat sent just before (`put`). An id
+      // is looked up, never opened as a path: this seat reads no file a caller names.
+      else if (s.op === 'upload' && s.file && typeof s.file.staged === 'string') {
+        try { out.file = { held: uploads.get(s.file.staged, req.caller_uid) }; }
+        catch (e) { e.message = `step ${i + 1} (upload): ${e.message}`; e.nothingRan = true; throw e; }
+      }
       // DIVE-10699: the marks bin/browser puts on an upload of the owner's saved
       // signature (sign) or document (document) ride on, so the owner's check
       // (lib/aria.cjs stepRisk) sees them: dropped here, neither upload ever asked.
       if (s.op === 'upload' && s.sign === true) out.sign = true;
       if (s.op === 'upload' && typeof s.document === 'string' && s.document) out.document = s.document;
       for (const field of spec) {
+        // DIVE-11742: a file from the owner's Vault comes as its bytes and has no path.
+        if (field === 'path' && out.file) continue;
         if (typeof s[field] !== 'string' || !s[field]) {
           const e = new Error(`step ${i + 1} (${s.op}) is missing '${field}'`); e.nothingRan = true; throw e;
         }
@@ -1819,7 +1843,7 @@ async function planRequest(ctx, req, send, end, profile, cdpHand) {
       // (who may hold files this browser's seat cannot open); an adapter's names a path.
       if (s.op === 'upload' && s.file && typeof s.file.b64 === 'string') {
         s.path = { name: String(s.file.name || 'upload'), mimeType: String(s.file.mimeType || 'application/octet-stream'), buffer: Buffer.from(s.file.b64, 'base64') };
-      }
+      } else if (s.op === 'upload' && s.file && s.file.held) s.path = s.file.held;
       // DIVE-11480: read again on the element in hand, right before it is clicked or pressed.
       const gate = aria.ownerGate(page, s, i + 1, req, { allowed, onAllowed: (risk) => {
         send({ t: 'err', msg: aria.OWNER_ALLOWED_PREFIX.trim() + ' ' + JSON.stringify({ ...risk, step: i + 1, op: s.op }) });
@@ -1842,6 +1866,9 @@ async function planRequest(ctx, req, send, end, profile, cdpHand) {
               if (ms > 0) await aria.settleQuiet(page, ms, watch);
               break;
             }
+            // The start load is not awaited (startNav): the tab can show this url with its page still arriving, and the
+            // next step then read a page with nothing on it (DIVE-11998, routine-bench). At once on a loaded page.
+            try { await page.waitForLoadState('domcontentloaded', { timeout: ABORT_LAND_MS }); } catch (e) { /* the steps say what is missing */ }
             send({ t: 'log', line: `  ${where}: already on ${s.url}; not reloaded, so the page keeps what it holds` });
             break;
           }
@@ -2701,10 +2728,20 @@ async function inputRequest(be, profile, req, send, end, behalf) {
   return end(E_NOTHING_RAN);
 }
 
-function callMode(sock) {
+// `put` (DIVE-11998) is a call that also sends <file>, opened here, as the caller.
+function callMode(sock, file) {
   const raw = fs.readFileSync(0, 'utf8');
   let req;
   try { req = JSON.parse(raw); } catch (e) { die(E_NOTHING_RAN, `the request on stdin is not JSON: ${e.message}`); }
+  let fd = -1, rs = null;
+  if (file) {
+    try {
+      fd = fs.openSync(file, 'r');
+      const st = fs.fstatSync(fd);
+      if (!st.isFile()) throw new Error('not a regular file');
+      req.size = st.size;
+    } catch (e) { die(E_NOTHING_RAN, `cannot read ${file}: ${e.message}`); }
+  }
   const conn = net.createConnection(sock);
   // ONLY THE NEW BYTES ARE SEARCHED FOR THE LINE'S END (DIVE-7303). The reply was
   // one string that every chunk was appended to and searched from its start, so a
@@ -2722,7 +2759,15 @@ function callMode(sock) {
       const line = Buffer.concat(parts).toString('utf8'); parts = [];
       if (!line) continue;
       let f; try { f = JSON.parse(line); } catch (e) { continue; }
-      if (f.t === 'log') process.stderr.write(f.line + '\n');
+      if (f.t === 'ready' && fd >= 0) {
+        let sent = 0;
+        rs = fs.createReadStream(null, { fd, start: 0, end: Math.max(0, req.size - 1), highWaterMark: 1 << 20 });
+        fd = -1;
+        rs.on('data', (b) => { sent += b.length; });
+        rs.on('error', (e) => die(E_NOTHING_RAN, `reading ${file}: ${e.message}`));
+        rs.on('end', () => { if (sent !== req.size) die(E_NOTHING_RAN, `${file} changed while it was read`); });
+        rs.pipe(conn, { end: false });
+      } else if (f.t === 'log') process.stderr.write(f.line + '\n');
       else if (f.t === 'err') process.stderr.write(`${PROG}: ${f.msg}\n`);
       else if (f.t === 'out') process.stdout.write(f.data);
       // NEVER `process.exit` HERE (DIVE-4794). stdout is a PIPE for every caller
@@ -2734,7 +2779,7 @@ function callMode(sock) {
       // Measured on a box 2026-09-21; invisible to any test whose payload fits
       // in the buffer. Setting the code and ending the socket lets node flush
       // and exit on its own, which is the only exit that cannot truncate.
-      else if (f.t === 'end') { ended = true; process.exitCode = f.rc; conn.end(); }
+      else if (f.t === 'end') { ended = true; if (rs) { rs.unpipe(conn); rs.destroy(); } process.exitCode = f.rc; conn.end(); }
     }
     if (from < d.length) parts.push(d.subarray(from));
   });
@@ -2762,7 +2807,11 @@ function main() {
     if (!arg) die(E_USAGE_MISSING, 'call needs a socket path');
     return callMode(arg);
   }
-  die(64, 'usage: session-daemon serve <profile> [<socket>] [--broker] [--input] | session-daemon call <socket>');
+  if (mode === 'put') {
+    if (!arg || !process.argv[4]) die(E_USAGE_MISSING, 'put needs a socket path and a file');
+    return callMode(arg, process.argv[4]);
+  }
+  die(64, 'usage: session-daemon serve <profile> [<socket>] [--broker] [--input] | session-daemon call <socket> | session-daemon put <socket> <file>');
 }
 const E_USAGE_MISSING = 64;
 main();
