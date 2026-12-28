@@ -26,15 +26,18 @@
 #
 #   5dive calls allowance [--json]
 #   5dive calls place [--json]       the call as one JSON object on stdin:
-#                                    {to, owner_name, goal, opening_line, facts?, language?}
+#                                    {to, owner_name, goal, opening_line, facts?, language?, use_top_up?}
+#                                    use_top_up "yes": the owner agreed that this call may spend their
+#                                    AI top-up past the free monthly minutes (DIVE-11960)
 #                                    opening_line: who is calling, that it is an AI, and the first
 #                                    question, in one breath (DIVE-11355)
 #   5dive calls status <id> [--json]
 #
 # Every definitive answer is ok:true with data.status:
-#   allowance  ready | not_included | not_ready, with limit/used/left minutes and resets_at
-#   place      placed (data.id, max_seconds) | bad_call (data.why) | not_included |
-#              week_used_up (data.resets_at) | not_ready | failed |
+#   allowance  ready | not_included | not_ready, with limit/used/left minutes, resets_at, period
+#              ("week" or "month"), countries (null: no rule) and top_up_minutes (DIVE-11960)
+#   place      placed (data.id, max_seconds) | bad_call (data.why, reason) | not_included |
+#              week_used_up (data.resets_at, period, why; a month's minutes answer the same status) | not_ready | failed |
 #              lines_busy (data.retry_after_seconds: nothing dialled, place it again)
 #   status     data.call_status, ended_reason, summary, transcript, recording_url, seconds; or not_found
 #   any        unavailable (no box identity) | lead_only (a seat that cannot read it) |
@@ -148,7 +151,7 @@ _box_token() {
 }
 # ==================== end of prelude ====================
 
-_CALLS_FIELDS='["to","owner_name","goal","opening_line","facts","language"]'
+_CALLS_FIELDS='["to","owner_name","goal","opening_line","facts","language","use_top_up"]'
 
 _calls_answer() { # <status> <prose> [extra jq object, merged into data]
   local extra="${3:-}"
@@ -181,8 +184,8 @@ _calls_usage() {
     "       5dive calls status <id> [--json]" \
     "" \
     "  Phone calls a plan includes, placed on 5dive's phone account (no phone key on" \
-    "  this box). allowance says whether this account has them and the minutes left" \
-    "  this week; place makes one call (opening_line says who is calling, that it is an AI," \
+    "  this box). allowance says whether this account has them, the minutes left this" \
+    "  week or month and the countries they ring; place makes one call (opening_line says who is calling, that it is an AI," \
     "  and asks the first question); status reads it until it has ended." \
     "  The team lead runs them; a team member hands the call request to its lead."
 }
@@ -251,21 +254,24 @@ _calls_allowance() {
       "$(jq -nc --arg c "$CALLS_CODE" '{http:$c}')"
     return 0
   fi
-  local inc rdy left lim rst st prose
+  local inc rdy left lim rst per st prose
   inc=$(jq -r '.included == true' <<<"$CALLS_BODY")
   rdy=$(jq -r '.ready == true' <<<"$CALLS_BODY")
   left=$(jq -r '.left_minutes // 0' <<<"$CALLS_BODY")
   lim=$(jq -r '.limit_minutes // 0' <<<"$CALLS_BODY")
   rst=$(jq -r '.resets_at // ""' <<<"$CALLS_BODY")
+  per=$(jq -r 'if .period == "month" then "month" else "week" end' <<<"$CALLS_BODY")
   if [[ "$inc" != true ]]; then
     st=not_included; prose="this account's plan does not include call minutes"
   elif [[ "$rdy" != true ]]; then
     st=not_ready; prose="calls are included in the plan but not available yet"
   else
-    st=ready; prose="${left} of ${lim} call minutes left this week (resets ${rst})"
+    st=ready; prose="${left} of ${lim} call minutes left this ${per} (resets ${rst})"
+    [[ "$per" != month ]] || prose+=", for calls to the US and Canada"
   fi
   _calls_answer "$st" "$prose" "$(jq -c '{included:(.included == true), ready:(.ready == true),
-      limit_minutes, used_minutes, left_minutes, left_seconds, resets_at}' <<<"$CALLS_BODY")"
+      limit_minutes, used_minutes, left_minutes, left_seconds, resets_at,
+      period:(.period // "week"), countries, top_up_minutes:(.top_up_minutes // 0)}' <<<"$CALLS_BODY")"
 }
 
 _calls_place() {
@@ -274,11 +280,11 @@ _calls_place() {
   case "$CALLS_CODE" in
     200)
       _calls_answer placed "call $(jq -r '.id' <<<"$CALLS_BODY") placed; read it with 5dive calls status $(jq -r '.id' <<<"$CALLS_BODY")" \
-        "$(jq -c '{id, max_seconds, left_seconds, resets_at}' <<<"$CALLS_BODY")" ;;
+        "$(jq -c '{id, max_seconds, left_seconds, resets_at, top_up_minutes:(.top_up_minutes // 0)}' <<<"$CALLS_BODY")" ;;
     400) _calls_answer bad_call "the call was refused: $(jq -r '.why // "bad request"' <<<"$CALLS_BODY")" \
-           "$(jq -c '{why}' <<<"$CALLS_BODY")" ;;
-    402) _calls_answer week_used_up "this week's call minutes are used up; they reset $(jq -r '.resets_at // "on Monday"' <<<"$CALLS_BODY")" \
-           "$(jq -c '{resets_at}' <<<"$CALLS_BODY")" ;;
+           "$(jq -c '{why} + (if .reason then {reason} else {} end)' <<<"$CALLS_BODY")" ;;
+    402) _calls_answer week_used_up "$(jq -r '(.why // "this week\u0027s call minutes are used up") + "; they reset " + (.resets_at // "on Monday")' <<<"$CALLS_BODY")" \
+           "$(jq -c '{resets_at, period:(.period // "week"), top_up_minutes:(.top_up_minutes // 0)} + (if .why then {why} else {} end)' <<<"$CALLS_BODY")" ;;
     403) _calls_answer not_included "this account's plan does not include call minutes" ;;
     503) _calls_answer not_ready "calls are included in the plan but not available yet" ;;
     502)
