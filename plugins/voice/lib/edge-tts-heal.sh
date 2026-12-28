@@ -54,10 +54,11 @@ printf '%s 0\n' "$now" > "$STATE"
 ver() { "$VENV/bin/pip" show edge-tts 2>/dev/null | sed -n 's/^Version: *//p'; }
 
 # Run pip as the venv's owner, never as root: a root pip would leave root-owned
-# files that the owner's next pip cannot replace.
+# files that the owner's next pip cannot replace. umask 022 inside the switch
+# (it can be 002 there): no agent may write what this pip installs (DIVE-11955).
 owner=$(stat -c %U "$VENV")
 pip=("$VENV/bin/pip")
-[[ $EUID -eq 0 && "$owner" != root ]] && pip=(runuser -u "$owner" -- "$VENV/bin/pip")
+[[ $EUID -eq 0 && "$owner" != root ]] && pip=(runuser -u "$owner" -- sh -c 'umask 022; exec "$@"' _ "$VENV/bin/pip")
 
 before=$(ver)
 if ! timeout 120 "${pip[@]}" install --quiet --disable-pip-version-check --require-hashes -r "$LOCK" >&2; then

@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed — voice 1.13.3: no agent can change the Python that speaks (DIVE-11955)
+
+- `plugins/voice` synced from 5dive-ai/5dive-voice 1.13.3. Setting up voice, and the repair that updates edge-tts, no longer leave files the other agents on the server can write, whatever the umask of the shell that ran them. A server that already has such files is closed by the nightly update.
+
 ### Changed — telegram 0.5.175, telegram-codex 0.5.86: the answer to a council Stop tap in plain words (DIVE-11877)
 
 - After the owner taps Stop the message says "Stopped. It won't happen." A tap that comes later says what really happened: undone, being undone, told to stop, or "Too late, it already went ahead."
