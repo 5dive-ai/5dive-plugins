@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Added — mod 0.6.10: the rule about printing a saved key can run on its own (DIVE-12045)
+
+- `plugins/mod/key-guard`: a plain tool hook for Claude and Codex agents that refuses a command printing a saved key or a queued job's environment, and names the safe forms. None of the other rules come with it, and a failure in it never stops an agent.
+- The refusal is in plain words. The rule itself is unchanged.
+
 ### Fixed — browser 1.121.0: photos and videos upload with their real type, big videos upload, and input mode reaches shared logins (DIVE-11998)
 
 - `plugins/browser` synced from 5dive-ai/5dive-browser 1.121.0 (`bash tests/browser_mirror.sh sync`). A photo or video keeps its real type on a server without the `file` package, and a file up to 1 GB uploads (it was 16 MB). `config drive=input` now reaches agents that share a login, and `--site=<site>` switches one site alone. A server that already has `drive=input` set writes the setting once more, or restarts that site's browser.

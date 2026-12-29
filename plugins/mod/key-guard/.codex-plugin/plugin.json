@@ -1,0 +1,10 @@
+{
+  "name": "key-guard",
+  "description": "Refuses a command that would print a saved key into the conversation. The one rule of the mod guard a customer's server gets.",
+  "version": "0.1.0",
+  "fivedive": {
+    "codex_hooks": [
+      { "event": "PreToolUse", "command": "hooks/key-guard.sh", "timeout": 10 }
+    ]
+  }
+}

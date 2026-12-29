@@ -87,7 +87,15 @@ reason, not a report.
 The test is whether the act damages the box whoever asked. `secret-file-print` passes it, with
 `runtime-store` and `rm-rf-absolute`. `force-push-main`, `schema-approval-label` and
 `shared-checkout-discard` are how WE work: the first is scoped to poke-two by `hosts`, the other two
-name a label and folders that exist only here. The guard is not installed on customer boxes today.
+name a label and folders that exist only here.
+
+**A customer's server gets `secret-file-print` and nothing else** (DIVE-12045), through
+`plugins/mod/key-guard/`: a plain PreToolUse command hook, the same file for Claude and Codex. It
+judges with this document and this evaluator, limited to that one policy, so a change to the policy
+here reaches customers with their next nightly update. It does not install the mod, needs no
+function-hooks flag, and any failure lets the call run. The CLI wires it (`agent _wire_key_guard`);
+a box that seats the whole guard (`mod-seat=on`) does not get it twice. The rule matches how a
+command is written: `cd` into the folder first and a bare file name is not seen.
 
 ## Turning it on
 

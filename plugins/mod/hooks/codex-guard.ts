@@ -152,16 +152,20 @@ export function verdictFor(
   return null
 }
 
-/** Runs one hook call. Returns the exit code and what to write to stderr. */
-export function run(raw: string, env: Record<string, string | undefined>, opts: { policy?: string; host?: string; log?: string } = {}): { code: 0 | 2; err: string } {
+/**
+ * Runs one hook call. Returns the exit code and what to write to stderr.
+ * `only` (DIVE-12045, ../key-guard) judges by that one policy of the document this plugin
+ * ships; FIVEDIVE_MOD_GUARD_POLICY names a document for the whole guard and is not read then.
+ */
+export function run(raw: string, env: Record<string, string | undefined>, opts: { policy?: string; host?: string; log?: string; only?: string } = {}): { code: 0 | 2; err: string } {
   const log = opts.log ?? join(env.HOME || homedir(), '.5dive', 'mod-guard-codex.log')
   try {
     const flag = String(env.FIVEDIVE_MOD_GUARD ?? '').trim().toLowerCase()
     if (flag === '0' || flag === 'off' || flag === 'false' || flag === 'no') return { code: 0, err: '' }
-    const path = env.FIVEDIVE_MOD_GUARD_POLICY || opts.policy || join(import.meta.dir, '..', 'policy', 'guard.json')
+    const path = (opts.only === undefined ? env.FIVEDIVE_MOD_GUARD_POLICY : '') || opts.policy || join(import.meta.dir, '..', 'policy', 'guard.json')
     let compiled: Compiled
     try {
-      compiled = compile(JSON.parse(readFileSync(path, 'utf8')))
+      compiled = compile(JSON.parse(readFileSync(path, 'utf8')), opts.only)
     } catch (err) {
       logOnce(log, `5dive mod guard off: could not load ${path}: ${String(err)}. Tool calls run unguarded on this seat.`)
       return { code: 0, err: '' }
