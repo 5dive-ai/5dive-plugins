@@ -13,7 +13,7 @@ CUID="${SUDO_UID:-65534}"; [[ "$CUID" != 0 ]] || CUID=65534; export SUDO_UID="$C
 CUSER=$(getent passwd "$CUID" | cut -d: -f1)
 TMP="$(mktemp -d /tmp/repo-owner.XXXXXX)"; chmod 755 "$TMP"
 trap 'rc=$?; rm -rf "$TMP"; echo "HARNESS-RC=$rc"' EXIT
-for f in lib/error_codes.sh lib/output.sh cmd_push.sh; do . "$SRC/$f"; done; set +e
+for f in header.sh lib/error_codes.sh lib/output.sh lib/broker.sh cmd_push.sh; do . "$SRC/$f"; done; set +e
 eval "$(sed -n '/^_task_repo_git() {/,/^}/p' "$SRC/task/delivery.sh")"
 declare -F _task_repo_git _push_as_caller >/dev/null || { echo "FAIL - the function moved; nothing was graded"; exit 1; }
 PASS=0; FAIL=0
