@@ -361,7 +361,7 @@
     },
     {
       "id": "secret-file-print",
-      "rule": "Never print a line of a secrets file or a queued job's environment into a transcript (main's seat hook since 2026-12-10, ported for every seat; DIVE-11618)",
+      "rule": "Never print a saved key: what a command prints stays in the conversation",
       "tools": [
         "Bash",
         "Read"
@@ -400,7 +400,7 @@
           "say": "opening a secrets file with the Read tool"
         }
       ],
-      "deny": "{found}. The value lands in the transcript and stays there. Forms that cannot print a value: names only `grep -oE '^PREFIX[A-Z_]*=' <file>`; a test or count `grep -q` / `grep -c`; a value you need, captured and never echoed `V=$(grep -E '^NAME=' <file> | cut -d= -f2-)`; a bare-value file `wc -c <file>`; a queued job's payload line `at -c N | grep -E '^(cat <<|5dive agent send)'`. [{rule}]"
+      "deny": "Not run: {found}. The key would stay in this conversation. Safe forms: names only `grep -oE '^PREFIX[A-Z_]*=' <file>`; a test or count `grep -q` / `grep -c`; a value you need, captured and never echoed `V=$(grep -E '^NAME=' <file> | cut -d= -f2-)`; a file that is only the value `wc -c <file>`; a queued job's own command `at -c N | grep -E '^(cat <<|5dive agent send)'`. [{rule}]"
     },
     {
       "id": "force-push-main",

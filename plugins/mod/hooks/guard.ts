@@ -156,8 +156,12 @@ function re(source: string, flags: string): RegExp {
  * that is missing a field the evaluator needs, is DROPPED with a reason; the rest of
  * the file still applies. One bad edit by ops must not switch the whole guard off
  * silently — that is the failure mode this shape exists to avoid.
+ *
+ * `only` (DIVE-12045) keeps ONE policy, by id, and leaves the rest of the document out:
+ * a customer's server gets the rule about saved keys and none of our house rules. An id
+ * the document does not hold is a drop, so a renamed policy is said out loud.
  */
-export function compile(doc: unknown): Compiled {
+export function compile(doc: unknown, only?: string): Compiled {
   const drops: Drop[] = []
   const out: CompiledPolicy[] = []
   const file = doc as PolicyFile | null
@@ -175,7 +179,9 @@ export function compile(doc: unknown): Compiled {
       ],
     }
   }
-  for (const p of file.policies) {
+  const wanted = only === undefined ? file.policies : file.policies.filter((p) => p?.id === only)
+  if (only !== undefined && wanted.length === 0) drops.push({ policy: only, why: 'not in this document' })
+  for (const p of wanted) {
     const id = typeof p?.id === 'string' && p.id !== '' ? p.id : '(unnamed)'
     try {
       if (typeof p.rule !== 'string' || p.rule === '') {
