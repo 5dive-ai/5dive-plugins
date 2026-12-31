@@ -208,16 +208,21 @@ describe('chatonly.ts helpers (DIVE-6816)', () => {
 describe('dashboard adapter on a chat-only box, direct path (DIVE-6816)', () => {
   test('marker ON: long poll, upload fetched before the message, reply files posted before the reply, 401 stops the loop', async () => {
     const { dir, envFile, photo } = setup(true)
-    const s = startApi({ [photo]: 'PNG-bytes' })
+    // DIVE-12146: a message can name more files than its first; each is here before the session reads of it.
+    const second = photo.replace(/(\.\w+)$/, '-2$1')
+    const third = photo.replace(/(\.\w+)$/, '-3$1')
+    const s = startApi({ [photo]: 'PNG-bytes', [second]: 'second', [third]: 'third' })
     const a = startAdapter(dir, { DASHBOARD_API_BASE: `http://127.0.0.1:${s.api.port}`, CONNECTORD_ENV_FILE: envFile })
     try {
       expect(await waitFor(() => s.log.some(l => l.route === 'pending' && l.query.includes('wait=25')), BOOT_MS + 5_000)).toBe(true)
-      s.enqueue({ id: 5, text: 'look at this', chat_id: 'dashboard', image_path: photo })
+      s.enqueue({ id: 5, text: 'look at this', chat_id: 'dashboard', image_path: photo, audio_path: second, files: [second, third] })
       expect(await waitFor(() => a.seen.delivered.length > 0, 8_000)).toBe(true)
       expect(a.seen.delivered[0].meta.image_path).toBe(photo)
       expect(a.seen.delivered[0].fileThere).toBe(true)
       expect(readFileSync(photo, 'utf8')).toBe('PNG-bytes')
-      expect(s.log.filter(l => l.route === 'files GET').map(l => l.query)).toEqual([photo])
+      expect(s.log.filter(l => l.route === 'files GET').map(l => l.query)).toEqual([photo, second, third])
+      expect(readFileSync(third, 'utf8')).toBe('third')
+      expect(a.seen.delivered[0].meta.audio_path).toBeUndefined()
       // The hold: a quiet box is not hammered (<= ~1 poll per 2 s hold here).
       const before = s.log.filter(l => l.route === 'pending').length
       await Bun.sleep(3_000)

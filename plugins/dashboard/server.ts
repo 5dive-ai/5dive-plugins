@@ -1074,7 +1074,7 @@ async function drainSerial(wait: number): Promise<PollOutcome> {
 // asked the plain poll, and the loop's fast-empty backoff paces it.
 let relayNoWait = false
 async function drainPendingOnce(wait = 0): Promise<PollOutcome> {
-  let items: Array<{ id: number; text: string; from?: string; chat_id?: string; ts?: string; image_path?: string; audio_path?: string }>
+  let items: Array<{ id: number; text: string; from?: string; chat_id?: string; ts?: string; image_path?: string; audio_path?: string; files?: unknown }>
   let hear: HearJob[] = []
   const started = Date.now()
   try {
@@ -1178,6 +1178,8 @@ async function drainPendingOnce(wait = 0): Promise<PollOutcome> {
       // DIVE-6816: on a chat-only box nothing put the upload on disk yet.
       await ensureInboundFile(m.image_path)
       await ensureInboundFile(m.audio_path)
+      // DIVE-12146: a message's other files. Its text names each one ("[file: <path>]"), so they must be here too.
+      if (Array.isArray(m.files)) for (const f of m.files.slice(0, 10)) await ensureInboundFile(f)
     }
     try {
       await deliverInbound(`dashboard:pending:${m.id}`, body, {

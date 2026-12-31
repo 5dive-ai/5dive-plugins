@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Added — dashboard 0.5.62: several files in one app message reach an agent on the owner's own server (DIVE-12146)
+
+- The 5dive app can send up to ten files with one message. On a server 5dive cannot reach, the agent's side fetches each file itself; it fetched one per message, and now fetches all of them. Hosted servers and encrypted chats need no update.
+
 ### Added — mod 0.6.10: the rule about printing a saved key can run on its own (DIVE-12045)
 
 - `plugins/mod/key-guard`: a plain tool hook for Claude and Codex agents that refuses a command printing a saved key or a queued job's environment, and names the safe forms. None of the other rules come with it, and a failure in it never stops an agent.
