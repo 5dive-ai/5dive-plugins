@@ -1036,6 +1036,12 @@ async function contentSettled(page, ms) {
   }
 }
 
+// The same page whatever its #fragment: a goto between two such addresses loads nothing.
+function samePage(a, b) {
+  try { const x = new URL(a), y = new URL(b); return x.origin === y.origin && x.pathname === y.pathname && x.search === y.search; }
+  catch (e) { return false; }
+}
+
 async function probeRequest(ctx, req, send, end, profile, cdpHand) {
   if (typeof req.url !== 'string' || !/^https?:\/\//.test(req.url)) {
     send({ t: 'err', msg: 'probe needs an http(s) url to load' }); return end(E_NOTHING_RAN);
@@ -1065,9 +1071,31 @@ async function probeRequest(ctx, req, send, end, profile, cdpHand) {
   const singleTab = !!req.single_tab;
   const host = frontTab.hostOf(req.url);
   const conflictRe = reOf(req.conflict);
-  let page, reused = false, over = false;
+  const outRe = reOf(until.logged_out), challengeRe = reOf(until.challenge);
+  let page, reused = false, over = false, movedFrom = '';
   const urlNow = () => { try { return page.url(); } catch (e) { return ''; } };
   const said = (html) => (html !== null && marks.some(r => r.test(html))) || (!!landed && landed.test(urlNow()));
+  // A SIGN-IN FORM ON ANOTHER ADDRESS IS NOT THE PROFILE'S ANSWER (DIVE-12205). The
+  // reused tab is read where it stands, and Telegram Web's `?account=2` of an empty
+  // second slot is a QR page in a profile that is signed in: it read "logged out",
+  // and every later verb was refused. So that same tab goes to the probe's own
+  // address and is judged there. Never while a person is in the viewer or holds a
+  // handoff (as healConflict), and never away from a check the page is showing.
+  const atOwnAddress = async (html) => {
+    if (!outRe || !outRe.test(html) || (challengeRe && challengeRe.test(html))) return html;
+    const from = urlNow();
+    if (over || samePage(from, req.url) || cdpHand || (profile && viewerLive(profile))) return html;
+    await goTo(page, req.url);
+    movedFrom = from;
+    await page.waitForTimeout(settle);
+    let now = await contentOrNull(page, Math.min(NAV_SETTLE_MS, left()));
+    const until2 = Math.min(deadline, left() - 1000);
+    for (let waited = settle; !over && waited < until2 && (now === null || !said(now)); waited += step) {
+      if (now !== null) await page.waitForTimeout(step);
+      now = await contentOrNull(page, Math.min(NAV_SETTLE_MS, left()));
+    }
+    return now === null ? contentSettled(page, Math.min(NAV_SETTLE_MS, left())) : now;
+  };
   const work = (async () => {
     const existing = singleTab ? siteTab(ctx, host) : null;
     if (existing) {
@@ -1091,7 +1119,7 @@ async function probeRequest(ctx, req, send, end, profile, cdpHand) {
           html = await contentOrNull(page, Math.min(NAV_SETTLE_MS, left()));
         }
       }
-      if (html !== null && said(html)) return html;
+      if (html !== null && said(html)) return atOwnAddress(html);
       let waited = healed ? settle : 0;
       if (waited === 0) {
         await page.waitForTimeout(settle);
@@ -1113,7 +1141,7 @@ async function probeRequest(ctx, req, send, end, profile, cdpHand) {
         html = await contentOrNull(page, Math.min(NAV_SETTLE_MS, left()));
       }
       if (html === null) html = await contentSettled(page, Math.min(NAV_SETTLE_MS, left()));
-      return html;
+      return atOwnAddress(html);
     }
     page = scratch(popup.mine(await ctx.newPage()));
     if (over) return null;
@@ -1154,6 +1182,7 @@ async function probeRequest(ctx, req, send, end, profile, cdpHand) {
     // sign-in path is a signed-out login whatever the page says. A log line, so
     // it reaches the caller's stderr and never the document it greps.
     if (req.report_url) send({ t: 'log', line: `5dive-probe-final-url: ${finalUrl}` });
+    if (req.report_url && movedFrom) send({ t: 'log', line: `5dive-probe-moved-from: ${movedFrom}` });
     send({ t: 'out', data: html.endsWith('\n') ? html : html + '\n' });
     end(0);
   } catch (e) {

@@ -880,6 +880,8 @@ when.
 
 The `web.telegram.org` positive marker ships verbatim as `class="([^"]* )?(chatlist|chat-list)[ "]` (escaped only inside the Markdown table cell above) so both Web A (`chat-list`, the default login and probe path `/a/`) and Web K (`chatlist`) classify as signed in while signed-out shells never do.
 
+One Telegram profile can hold several accounts, and `?account=N` in the address picks one (`slot_param` in the adapter). An empty slot shows a sign-in page in a profile that is signed in, so on a `single_tab` site a sign-in page read anywhere but on the probe's own address is judged again there before it counts, unless a person is using the window.
+
 An adapter whose site has two separate logins names them in `logins` (`main` is its own, each other key is
 the site to ask for). `connect-request booking.com` then sends nothing and lists both; the agent asks again
 with `admin.booking.com`, or with `--main-login` for the traveller account.
