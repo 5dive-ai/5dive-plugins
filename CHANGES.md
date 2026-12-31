@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Fixed — browser 1.121.1: an empty second Telegram account no longer makes a live login read as logged out (DIVE-12205)
+
+- `plugins/browser` synced from 5dive-ai/5dive-browser 1.121.1 (`bash tests/browser_mirror.sh sync`). Opening Telegram Web with `?account=2`, where no second account is signed in, shows a sign-in page. The login check took that page as its answer, refused every later step and asked the owner to sign in again. It now checks the login's own address first, and never moves the tab while a person is using it.
+- A page read on an empty account slot now says so, and that nobody needs to sign in.
+
 ### Added — dashboard 0.5.62: several files in one app message reach an agent on the owner's own server (DIVE-12146)
 
 - The 5dive app can send up to ten files with one message. On a server 5dive cannot reach, the agent's side fetches each file itself; it fetched one per message, and now fetches all of them. Hosted servers and encrypted chats need no update.

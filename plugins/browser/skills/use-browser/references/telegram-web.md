@@ -13,6 +13,9 @@ that saves the whole page, and on the chat list that is every chat's last messag
 session.** If an answer below comes back `null` or refused, say so to the owner and stop;
 do not fall back to reading the page.
 
+Open the address without `?account=N`: that is the profile's own account. N picks one more account
+in the same profile, and an empty one shows a QR sign-in page although the login is fine.
+
 ## 1. Whose account is this (before anything else)
 
 ```bash
