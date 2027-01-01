@@ -83,6 +83,7 @@ import { resolveProfile, liteLang, liteRoute, liteMenu, liteAccountUrl, readAllo
 import { ownerOnlyRefusal, ownerOnlyTapRefusal, ownerMayAct, gateAnswerRefusal, FULL_OWNER_ONLY_COMMANDS, OWNER_ONLY_TEXT } from './ownercmd.ts'
 import { runLiteCommand, liteOutbound, liteSessionFromHealth, codexAllowanceEnv, makeLiteGreetClaims, typedRecs, BULK_RECS_RE, APPROVE_ONE_RE, LITE_ASK_OWNER, LITE_MCP_INSTRUCTIONS } from './lite-door.ts'
 import { answerStranger } from './knockask.ts'
+import { ANSWER_NOW, BusyLines, busyLineText, saveLines, takeLeftLines } from './busyline.ts'
 
 const PLUGIN_VERSION = (() => {
   try {
@@ -648,7 +649,7 @@ let dispatcherInboxSeq = 0
 // dispatcher runs them at once, even mid-turn, and answers through the outbox.
 const CONTROL_TEXT: Record<ControlOp, string> = {
   'compact': '/context compact', 'new-session': '/clear', 'set-effort': '/effort', 'set-model': '/model', 'usage': '/usage', 'account': '/account',
-  'interrupt': '/stop', 'pick-model': '/model', 'goal': '/goal', 'resume-session': '/resume',
+  'interrupt': '/stop', 'pick-model': '/model', 'goal': '/goal', 'resume-session': '/resume', 'answer-now': '/answer-now',
 }
 // DIVE-10452: what /goal and /resume carry to the dispatcher.
 type ControlExtra = { goal?: { op: GoalOp; objective?: string }; resumeThread?: string }
@@ -1012,6 +1013,40 @@ async function sendAnswerText(chat: string, md: string, options: Record<string, 
   lastAnswer.set(chat, sent.message_id)
 }
 
+// DIVE-12251: the dispatcher says when an owner's message has waited 20 s behind
+// a running turn; this shows one silent line (busyline.ts) and takes it off when
+// the answer starts. Owner's private chat only. «Answer me now» comes with it
+// when the dispatcher can pause the turn; a partner's client gets the line alone.
+const busyInfo = new Map<string, { label: string; pausable: boolean; threadId?: string }>()
+const chatLangs = new Map<string, 'en' | 'ru'>()
+const busyLang = (chat: string): 'en' | 'ru' => LITE ? readLiteLang(LITE_ENV) : chatLangs.get(chat) ?? 'en'
+const busyLines = new BusyLines({
+  send: async chat => {
+    const info = busyInfo.get(chat)
+    const lang = busyLang(chat)
+    return (await bot.api.sendMessage(chat, busyLineText(lang, info && !LITE ? { label: info.label } : null), {
+      disable_notification: true,
+      ...(info?.threadId ? { message_thread_id: Number(info.threadId) } : {}),
+      ...(info?.pausable && !LITE ? { reply_markup: new InlineKeyboard().text(ANSWER_NOW[lang].button, 'busy:now') } : {}),
+    })).message_id
+  },
+  remove: (chat, id) => bot.api.deleteMessage(chat, id),
+  later: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return () => clearTimeout(t) },
+  save: lines => saveLines(STATE_DIR, lines),
+})
+function onBusyEvent(obj: any): void {
+  const chat = String(obj.chat_id)
+  if (obj.kind === 'busy-done') { busyLines.answered(chat); return }
+  if (!/^[1-9]\d*$/.test(chat) || !ownerMayAct(loadAccess(), chat)) return
+  if (obj.refused === true) {
+    const id = busyLines.shownIn(chat)
+    if (id != null) void bot.api.editMessageText(chat, id, ANSWER_NOW[busyLang(chat)].refused).catch(() => {})
+    return
+  }
+  busyInfo.set(chat, { label: String(obj.text), pausable: obj.pausable === true, ...(obj.message_thread_id ? { threadId: String(obj.message_thread_id) } : {}) })
+  void busyLines.showNow(chat)
+}
+
 function ingestDispatcherOutbox(name: string): void {
   if (!name.endsWith('.json') || dispatcherOutboxBusy.has(name)) return
   const full = join(DISPATCHER_OUTBOX_DIR, name)
@@ -1022,6 +1057,11 @@ function ingestDispatcherOutbox(name: string): void {
   if (obj?.source !== 'telegram' || !obj?.chat_id || (!String(obj?.text ?? '').trim() && !reactOnly)) {
     process.stderr.write(`telegram-codex: invalid dispatcher outbox file ${name}\n`)
     try { unlinkSync(full) } catch {}
+    return
+  }
+  if (obj.kind === 'busy' || obj.kind === 'busy-done') {
+    try { unlinkSync(full) } catch {}
+    onBusyEvent(obj)
     return
   }
   if (LITE) {
@@ -1171,6 +1211,7 @@ async function sendSpokenReply(chat_id: string, text: string, options: Parameter
 }
 
 function startDispatcherOutbox(): void {
+  for (const l of takeLeftLines(STATE_DIR)) void bot.api.deleteMessage(l.chatId, l.messageId).catch(() => {})
   const drain = () => {
     try { for (const name of readdirSync(DISPATCHER_OUTBOX_DIR)) ingestDispatcherOutbox(name) } catch {}
   }
@@ -2849,6 +2890,7 @@ async function ingest(
     ...(threadId != null ? { thread_id: String(threadId) } : {}),
   })
   noteInbound(String(chat.id), msgId)
+  if (ctx.from?.language_code) chatLangs.set(String(chat.id), liteLang(ctx.from.language_code))
 
   // DIVE-9628: who is speaking and what they point at, as the Claude plugin
   // tells its model (sender_role, DIVE-7972; replyctx.ts, DIVE-7429). In a
@@ -3650,7 +3692,7 @@ function tapFailText(prefix: string, e: unknown): string {
 //   acc: kn: gu: gk: gon: bap: bdn:  owner-taps.ts checks the owner itself
 //             (accessreq.ts isOwner, or the CLI on the tap uid)
 //   veto: cvote: bconn: bdone:  carry a nonce only their addressee received
-const CODEX_OWNER_ONLY_TAP_RE = /^(?:ctx|mdl|acct|eff|tgcodex):/
+const CODEX_OWNER_ONLY_TAP_RE = /^(?:ctx|mdl|acct|eff|tgcodex|busy):/
 
 bot.on('callback_query:data', async ctx => {
   const data = ctx.callbackQuery.data ?? ''
@@ -3704,6 +3746,18 @@ bot.on('callback_query:data', async ctx => {
     await ctx.answerCallbackQuery({
       text: (ctxM[1] === 'compact' ? '🗜 Compacting' : '🆕 Starting a fresh session') + (busy ? ' after the current turn' : '…'),
     }).catch(() => {})
+    return
+  }
+
+  // DIVE-12251: «Answer me now» on the busy line. Owner only (above).
+  if (data === 'busy:now') {
+    const msg = ctx.callbackQuery.message
+    const chat = String(msg?.chat.id ?? ctx.from.id)
+    const thread = msg && 'is_topic_message' in msg && msg.is_topic_message && msg.message_thread_id != null
+      ? String(msg.message_thread_id) : undefined
+    postDispatcherControl('answer-now', chat, thread)
+    await ctx.editMessageText(ANSWER_NOW[busyLang(chat)].pausing).catch(() => {})
+    await ctx.answerCallbackQuery().catch(() => {})
     return
   }
 

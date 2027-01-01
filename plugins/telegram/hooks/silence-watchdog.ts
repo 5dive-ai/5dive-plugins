@@ -29,7 +29,8 @@ import { loadSilence, saveSilence } from './lib/state'
 import { decideNag } from './lib/silence-decision'
 import { emitPostToolContext } from './lib/output'
 import { readEntries, analyzeTurn } from './lib/transcript'
-import { TG_TOOL_PREFIX } from './lib/paths'
+import { TG_TOOL_PREFIX, stateDir } from './lib/paths'
+import { answerNowText, busyReplyOn, claimReminder, readMidTask } from './lib/busyline'
 
 // DIVE-7434: this hook's own deadline, under hooks.json's 5s. Claude Code's
 // timeout did not reap a hook the kernel was throttling (one lived 2:56 h),
@@ -38,7 +39,7 @@ setTimeout(() => process.exit(0), 4_500).unref()
 
 // Drain stdin. We only need transcript_path (for the DIVE-1323 a2a-turn
 // check below); the rest is unused.
-const payload = await readPayload<{ transcript_path?: string }>()
+const payload = await readPayload<{ transcript_path?: string; agent_id?: string }>()
 
 // DIVE-5194: lite runs this hook exactly as the default profile does. Its
 // output is a reminder to the AGENT, never a message to the client, so a
@@ -56,6 +57,36 @@ const FIRST_FIRE_SECONDS = 60
 
 const access = loadAccess()
 if (!access.allowFrom || access.allowFrom.length === 0) process.exit(0)
+
+// DIVE-12251: the owner wrote while this turn was already running. Claude Code
+// hands that message over as "after completing your current task, decide
+// whether to respond", so without a word from us it waits for the whole task
+// (51 of 136 waited over a minute). Say it at the first tool result after the
+// message, once per message, whoever started the turn. Not from a helper's own
+// tool call: a helper cannot answer, and it would use up the one reminder.
+const midTask = busyReplyOn() && !payload.agent_id ? readMidTask(stateDir()) : null
+if (midTask && arrivedMidTurn(midTask.at) && claimReminder(stateDir(), midTask)) {
+  emitPostToolContext(answerNowText(midTask))
+  // The 60 s nudge below would say the same again for the same message.
+  const s = loadSilence()
+  saveSilence({ ...s, lastReminderAt: Math.floor(Date.now() / 1000), toolCallsSinceReply: (s.toolCallsSinceReply ?? 0) + 1 })
+  process.exit(0)
+}
+
+/** Did a message of this time (ms) land after the running turn began? A
+ *  transcript that cannot be read counts as yes: the server already saw the
+ *  agent busy, and a second reason to stay quiet must not be a read error. */
+function arrivedMidTurn(at: number): boolean {
+  if (!payload.transcript_path) return true
+  try {
+    const entries = readEntries(payload.transcript_path)
+    const opener = entries[analyzeTurn(entries, TG_TOOL_PREFIX).turnStart] as { timestamp?: string } | undefined
+    const began = Date.parse(opener?.timestamp ?? '')
+    return !Number.isFinite(began) || at > began
+  } catch {
+    return true
+  }
+}
 
 const now = Math.floor(Date.now() / 1000)
 const state = loadSilence()

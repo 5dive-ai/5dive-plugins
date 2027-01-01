@@ -41,7 +41,8 @@ import { join } from 'path'
 import { setTimeout as sleep } from 'timers/promises'
 import { readPayload } from './lib/payload'
 import { readEntries, readEntriesFrom, transcriptSize, analyzeTurn, hadTelegramToolCallAfter } from './lib/transcript'
-import { sendMessage, getToken } from './lib/telegram'
+import { sendMessage as deliver, getToken } from './lib/telegram'
+import { noteHookSent } from './lib/busyline'
 import { isLite, readLiteLang, readAllowance, liteLimitText, recordOpsDetail, LITE_STRINGS, liteAccountUrl, readChannelEnv } from './lib/lite'
 import { verifyNotice, verifyRequest } from './lib/verify'
 import { endedOnSigninRefusal, endedOnKeyLimit, KEY_LIMIT_NOTICE, SIGNIN_NOTICE } from './lib/signin'
@@ -62,6 +63,14 @@ import type { HookPayload, TranscriptEntry, TranscriptContentBlock } from './lib
 // timeout did not reap a hook the kernel was throttling (one lived 2:56 h),
 // so the hook ends itself; bounded transcript reads keep the loop free to fire.
 setTimeout(() => process.exit(0), 9_000).unref()
+
+// DIVE-12251: the bridge cannot see a send from this process; told here, it
+// does not show (or takes off) its "I'll answer you next" line.
+const sendMessage: typeof deliver = async (chatId, ...rest) => {
+  const ok = await deliver(chatId, ...rest)
+  if (ok) noteHookSent(stateDir(), chatId)
+  return ok
+}
 
 const payload = await readPayload<HookPayload>()
 

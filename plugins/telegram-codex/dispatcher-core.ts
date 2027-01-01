@@ -1,3 +1,4 @@
+import { BUSY_LINE_MS, codexStep, needsNoWords } from './busyline.ts'
 import { migrateState } from './compat.ts'
 import { isUsageLimit, limitResetAt, MAX_HELD, RESUME_PAD_MS } from './limit-hold.ts'
 import { cutItPrompt, replyTooLong, REPLY_CUT_TRIES } from './replycap.ts'
@@ -85,6 +86,11 @@ export type DispatchMessage = {
   goal?: { op: GoalOp; objective?: string }
   /** DIVE-10452: the thread a `resume-session` control reopens (/resume). */
   resumeThread?: string
+  /**
+   * DIVE-12251: this turn is work the owner paused with «Answer me now», and
+   * this is what first asked for it. Set by the dispatcher only.
+   */
+  pausedWork?: string
 }
 
 export type GoalOp = 'set' | 'status' | 'pause' | 'resume' | 'clear'
@@ -115,11 +121,15 @@ export const GOAL_OPS: readonly GoalOp[] = ['set', 'status', 'pause', 'resume', 
  * clear, at once, even mid-turn. A goal set while idle also starts a turn on
  * it. `resume-session` is /resume: at the turn boundary, reopen the thread
  * /checkpoint saved (`thread/resume`), the current one kept as a receipt.
+ *
+ * DIVE-12251: `answer-now` is the owner's tap on the busy line. It pauses the
+ * turn another chat or a teammate started, answers the owner's waiting
+ * message, then goes on with the paused work (answerNow).
  */
 export type ControlOp = 'compact' | 'new-session' | 'set-effort' | 'set-model' | 'usage' | 'account' | 'interrupt' | 'pick-model'
-  | 'goal' | 'resume-session'
-export const CONTROL_OPS: readonly ControlOp[] = ['compact', 'new-session', 'set-effort', 'set-model', 'usage', 'account', 'interrupt', 'pick-model', 'goal', 'resume-session']
-export const IMMEDIATE_CONTROLS: readonly ControlOp[] = ['set-effort', 'set-model', 'usage', 'account', 'interrupt', 'pick-model', 'goal']
+  | 'goal' | 'resume-session' | 'answer-now'
+export const CONTROL_OPS: readonly ControlOp[] = ['compact', 'new-session', 'set-effort', 'set-model', 'usage', 'account', 'interrupt', 'pick-model', 'goal', 'resume-session', 'answer-now']
+export const IMMEDIATE_CONTROLS: readonly ControlOp[] = ['set-effort', 'set-model', 'usage', 'account', 'interrupt', 'pick-model', 'goal', 'answer-now']
 
 /** DIVE-10452: a Codex thread id /resume may name (a UUID-like slug). */
 export function isThreadId(id: unknown): id is string {
@@ -402,7 +412,11 @@ export type PublishMeta = {
   turnId: string
   itemId?: string
   /** `progress`/`progress-done` drive the adapter's one silent ack (DIVE-5504). */
-  kind: 'message' | 'error' | 'control' | 'progress' | 'progress-done' | 'limit'
+  kind: 'message' | 'error' | 'control' | 'progress' | 'progress-done' | 'limit' | 'busy' | 'busy-done'
+  /** DIVE-12251: on `busy`, the «Answer me now» button may be offered. */
+  pausable?: boolean
+  /** DIVE-12251: on `busy`, the tap could not pause the turn; say so on the line. */
+  refused?: boolean
   /** false: deliver silently. Only a turn's last answer notifies (DIVE-5504). */
   notify?: boolean
   /** Tool steps so far, on progress events. */
@@ -448,6 +462,11 @@ export interface DispatchSink {
    * dispatcher just starts the next message.
    */
   restart?(why: string): void
+  /**
+   * DIVE-12251: tell an owner whose message waits behind a running turn, after
+   * BUSY_LINE_MS. Read per message; absent or false = nothing is said.
+   */
+  busyReply?(): boolean
   /** DIVE-10630: a line for the seat's log (a stale message dropped, a reset skipped). */
   log?(line: string): void
 }
@@ -777,6 +796,17 @@ function carryNote(carry: string[]): string {
  * One short line, not a transcript. It rides the next turn's input so the model
  * learns what it lost without the dispatcher re-sending the lost message.
  */
+/** DIVE-12251: said to the model with the message the owner paused it for. */
+export const ANSWER_NOW_LINE = '[5dive] Your owner paused your work to get an answer to the message below now. Answer it, briefly. '
+  + 'Do not go on with the paused work in this turn: it comes back to you by itself right after.'
+
+/** DIVE-12251: the paused work, back in its own turn and its own chat. */
+export function pausedWorkText(asked: string): string {
+  return '[5dive] Your owner paused this work for a quick answer, which they now have. Go on from where you were. '
+    + 'A step that was running when you were paused may be half done: check it first, and do not redo finished steps. '
+    + `If the owner's message changed what you should do, follow that. The work was started by: "${asked}"`
+}
+
 /** DIVE-9316: the preface of a message re-run after its turn was cut off. */
 export function dropRetryLine(attempt: number): string {
   return `[5dive retry ${attempt}/${MAX_DROP_RETRIES}] Your last turn on the message below was cut off by a dropped connection `
@@ -1068,6 +1098,12 @@ export class ChannelDispatcher {
   private openItems = new Set<string>()
   private ownerWaits = 0
   private stalled?: { turnId: string; at: number }
+  /** DIVE-12251: the turn «Answer me now» paused, and the chat to answer first. */
+  private pausing?: { turnId: string; routeKey: string }
+  /** DIVE-12251: owner messages waiting on a busy agent, one entry per chat. */
+  private waits = new Map<string, { route: DispatchRoute; queued: boolean; shown: boolean; cancel(): void }>()
+  /** DIVE-12251: the running turn's step in plain words, whoever started it. */
+  private step = ''
   /** DIVE-9977: the host is restarting a wedged app-server; start nothing on it. */
   private restarting = false
 
@@ -1262,6 +1298,7 @@ export class ChannelDispatcher {
           || this.state.active!.routeKey !== routeKey(message.route)) {
           this.state.pending.push(message)
           this.persist()
+          this.armWait(message, true)
           return 'queued'
         }
         const active = this.state.active!
@@ -1278,6 +1315,7 @@ export class ChannelDispatcher {
         this.markSeen(message.id)
         this.touch()
         this.persist()
+        this.armWait(message, false)
         return 'steered'
       }
 
@@ -1304,6 +1342,8 @@ export class ChannelDispatcher {
     const route = message.route
     if (message.control === 'interrupt') {
       await this.interrupt(route)
+    } else if (message.control === 'answer-now') {
+      await this.answerNow(route)
     } else if (message.control === 'goal') {
       await this.goalControl(message)
     } else if (message.control === 'pick-model') {
@@ -1511,7 +1551,9 @@ export class ChannelDispatcher {
    * DIVE-9629: /stop. Interrupts the running turn through the app-server; the
    * turn's own `turn/completed` (status `interrupted`) then says it stopped.
    * Drops a usage-limit hold too, so /stop is also how the owner cancels the
-   * auto-resume. Queued messages stay queued: they are newer asks.
+   * auto-resume. Queued messages stay queued: they are newer asks. Work paused
+   * by «Answer me now» is not one of them (DIVE-12251): it is the work the owner
+   * is stopping, so it is dropped even when its answer turn is what runs now.
    */
   private async interrupt(route: DispatchRoute): Promise<void> {
     const r = await this.enqueueSerial(async () => {
@@ -1522,25 +1564,126 @@ export class ChannelDispatcher {
         this.state.limitHold = undefined
         this.persist()
       }
+      const kept = this.state.pending.filter(m => !m.pausedWork)
+      const paused = kept.length < this.state.pending.length
+      if (paused) {
+        this.state.pending = kept
+        this.persist()
+      }
       const active = this.state.active
-      if (!active) return { dropped, turn: false as const }
+      if (!active) return { dropped, paused, turn: false as const }
       try {
         await this.rpc.request('turn/interrupt', { threadId: this.requireThread(), turnId: active.turnId })
       } catch (err) {
-        return { dropped, turn: false as const, error: errText(err) }
+        return { dropped, paused, turn: false as const, error: errText(err) }
       }
       this.stopping = active.turnId
-      return { dropped, turn: true as const }
+      return { dropped, paused, turn: true as const }
     })
-    const held = r.dropped ? ` The message${r.dropped === 1 ? '' : 's'} waiting for the usage limit to reset won't run.` : ''
+    const held = (r.dropped ? ` The message${r.dropped === 1 ? '' : 's'} waiting for the usage limit to reset won't run.` : '')
+      + (r.paused ? " The work you paused won't go on." : '')
     if (r.error) {
       await this.sink.publish(route, `Could not stop the current turn: ${r.error}.${held}`, { turnId: '', kind: 'error' })
     } else if (!r.turn) {
-      await this.sink.publish(route, r.dropped ? `✋ Stopped.${held}` : 'Nothing is running.', { turnId: '', kind: 'control' })
+      await this.sink.publish(route, held ? `✋ Stopped.${held}` : 'Nothing is running.', { turnId: '', kind: 'control' })
     } else if (held) {
       await this.sink.publish(route, `✋ Stopping.${held}`, { turnId: '', kind: 'control' })
     }
     // A running turn's stop is said by its turn/completed, once it has stopped.
+  }
+
+  /** DIVE-12251: one wait per chat, so a burst of messages shares one line. */
+  private armWait(message: DispatchMessage, queued: boolean): void {
+    if (message.route.source !== 'telegram' || message.control || needsNoWords(message.text)) return
+    let on = false
+    try { on = Boolean(this.sink.busyReply?.()) } catch {}
+    if (!on) return
+    const key = routeKey(message.route)
+    const open = this.waits.get(key)
+    if (open) { open.queued ||= queued; return }
+    const wait = { route: message.route, queued, shown: false, cancel: () => {} }
+    this.waits.set(key, wait)
+    wait.cancel = this.clock.later(() => {
+      void this.enqueueSerial(async () => {
+        if (this.waits.get(key) !== wait || !this.state.active) return
+        wait.shown = true
+        await this.publishProgress(wait.route, this.step || 'Working',
+          { turnId: '', kind: 'busy', pausable: wait.queued && !this.pauseRefusal(key) })
+      })
+    }, BUSY_LINE_MS)
+  }
+
+  /** The chat was answered, or its message's own turn began: the line goes. */
+  private async endWait(route: DispatchRoute): Promise<void> {
+    const wait = this.waits.get(routeKey(route))
+    if (!wait) return
+    this.waits.delete(routeKey(route))
+    wait.cancel()
+    if (wait.shown) await this.publishProgress(route, 'answered', { turnId: '', kind: 'busy-done' })
+  }
+
+  /**
+   * DIVE-12251: why the running turn cannot be paused for <key>'s waiting
+   * message right now, or '' when it can. Each is a state the queue depends on:
+   * a compaction or a rewrite would be lost, a reset still queued must run
+   * before what was sent after it, a goal turn is restarted by Codex itself,
+   * and a turn waiting for an approval is already waiting for the owner.
+   */
+  private pauseRefusal(key: string): string {
+    const active = this.state.active
+    if (!active) return 'nothing is running'
+    if (this.state.compacting || active.message.control) return 'the session is being compacted'
+    if (active.message.cut) return 'a reply is being shortened'
+    if (active.message.id.startsWith('goal:') || this.state.goal) return 'a goal is running'
+    if (this.ownerWaits > 0) return 'a step is waiting for an approval'
+    if (this.stalled || this.stopping || this.pausing) return 'the turn is already stopping'
+    const at = this.state.pending.findIndex(m => !m.control && routeKey(m.route) === key)
+    if (at < 0) return 'nothing is waiting'
+    if (this.state.pending.slice(0, at).some(m => m.control)) return 'a session change is queued first'
+    return ''
+  }
+
+  /**
+   * DIVE-12251: «Answer me now». Interrupts the turn through the app-server;
+   * its `turn/completed` (interrupted) then queues the owner's message first
+   * and the paused work right behind it, on the same thread, so the work goes
+   * on with everything it had. Only ever from the owner's tap.
+   */
+  private async answerNow(route: DispatchRoute): Promise<void> {
+    const key = routeKey(route)
+    const why = await this.enqueueSerial(async () => {
+      // Its own turn already runs (or it was answered): the tap has its wish.
+      if (!this.state.pending.some(m => !m.control && routeKey(m.route) === key)) return null
+      if (this.pausing?.routeKey === key) return null // a second tap
+      const refusal = this.pauseRefusal(key)
+      if (refusal) return refusal
+      const turnId = this.state.active!.turnId
+      // Before the request, and kept if it fails: an interrupt that timed out
+      // may still land, and the work it cuts off must then be picked up again.
+      this.pausing = { turnId, routeKey: key }
+      try {
+        await withTimeout(this.rpc.request('turn/interrupt', { threadId: this.requireThread(), turnId }),
+          INTERRUPT_REQUEST_TIMEOUT_MS, 'turn/interrupt')
+      } catch (err) {
+        return errText(err)
+      }
+      return null
+    })
+    if (!why) return
+    this.sink.log?.(`answer-now not possible: ${why}`)
+    await this.publishProgress(route, this.step || 'Working', { turnId: '', kind: 'busy', refused: true })
+  }
+
+  /** The owner's waiting messages first, the paused work next, then the rest. */
+  private queuePaused(key: string, paused: DispatchMessage | null): void {
+    const mine = (m: DispatchMessage) => !m.control && routeKey(m.route) === key
+    // Only what was sent before any queued control: order around it is a contract.
+    const cut = this.state.pending.findIndex(m => m.control)
+    const head = cut < 0 ? this.state.pending : this.state.pending.slice(0, cut)
+    const tail = cut < 0 ? [] : this.state.pending.slice(cut)
+    const first = head.filter(mine).map((m, i) => i || !paused ? m
+      : { ...m, context: [m.context, ANSWER_NOW_LINE].filter(Boolean).join('\n') })
+    this.state.pending = [...first, ...(paused ? [paused] : []), ...head.filter(m => !mine(m)), ...tail]
   }
 
   /**
@@ -1767,10 +1910,13 @@ export class ChannelDispatcher {
   /**
    * At a turn boundary, a rollout past ROLLOUT_ROTATE_BYTES rotates before a
    * restart could meet it at the boot cap. A failed start keeps the old thread.
+   * Not while work paused by «Answer me now» waits (DIVE-12251): it goes on with
+   * what this thread holds, and the boundary after it rotates instead.
    */
   private async rotateIfLarge(route: DispatchRoute): Promise<void> {
     const threadId = this.state.threadId
     if (!threadId) return
+    if ([...this.state.pending, ...(this.state.limitHold?.messages ?? [])].some(m => m.pausedWork)) return
     const bytes = this.rolloutBytes(threadId)
     if (bytes === null || bytes <= ROLLOUT_ROTATE_BYTES) return
     const before = { context: this.state.context, recent: this.state.recent, handoff: this.state.handoff, notice: this.state.notice }
@@ -1828,6 +1974,8 @@ export class ChannelDispatcher {
 
   /** A new active turn: its clock starts now, with nothing open. */
   private watchTurn(): void {
+    this.step = ''
+    this.pausing = undefined
     this.openItems.clear()
     this.stalled = undefined
     this.touch()
@@ -1882,6 +2030,7 @@ export class ChannelDispatcher {
         { turnId, kind: 'progress-done', steps: progress.steps })
     }
     this.state.active = undefined
+    if (!this.waits.get(active.routeKey)?.queued) await this.endWait(active.route)
     if (active.message.control === 'compact') this.state.compacting = undefined
     this.state.lastTurnError = {
       at: new Date().toISOString(),
@@ -1960,7 +2109,10 @@ export class ChannelDispatcher {
         this.touch()
         const itemId = params?.item?.id
         if (typeof itemId === 'string' && itemId) {
-          if (method === 'item/started') this.openItems.add(itemId)
+          if (method === 'item/started') {
+            this.openItems.add(itemId)
+            this.step = codexStep(params.item.type) ?? this.step
+          }
           else if (method === 'item/completed') this.openItems.delete(itemId)
         }
       }
@@ -2106,19 +2258,24 @@ export class ChannelDispatcher {
         // DIVE-9629: /stop asked for this. Not an error, and never re-run.
         const stopped = params?.turn?.status === 'interrupted' && this.stopping === turnId
         if (this.stopping === turnId) this.stopping = undefined
+        // DIVE-12251: «Answer me now» paused it. Not an error, and it goes on
+        // after the answer. A turn that finished first has nothing to go on with.
+        const pausing = this.pausing?.turnId === turnId ? this.pausing : undefined
+        this.pausing = undefined
+        const paused = Boolean(pausing) && !stopped && params?.turn?.status === 'interrupted'
         // DIVE-9977: the stall watchdog interrupted it. Never re-run, never held.
-        const stalled = !stopped && this.stalled?.turnId === turnId && params?.turn?.status !== 'completed'
+        const stalled = !stopped && !paused && this.stalled?.turnId === turnId && params?.turn?.status !== 'completed'
         this.stalled = undefined
         this.openItems.clear()
         // DIVE-9629: the plan's usage limit. Hold the message and run it again
         // when the window resets, rather than drop it. A teammate turn is not
         // held: its heartbeat brings the work back.
         let holdUntil: number | null = null
-        if (failedDetail && !fallback && !requeue && !stopped && !stalled && !answered && !completed.message.control
+        if (failedDetail && !fallback && !requeue && !stopped && !paused && !stalled && !answered && !completed.message.control
           && completed.route.source !== 'agent' && isUsageLimit(params?.turn?.error ?? { message: failedDetail })) {
           holdUntil = await this.freshLimitReset()
         }
-        if (failedDetail && !fallback && !stopped) {
+        if (failedDetail && !fallback && !stopped && !paused) {
           this.state.lastTurnError = {
             at: new Date().toISOString(),
             detail: clipUnits((stalled ? `stalled with no progress; ${failedDetail}` : failedDetail).replace(/\s+/g, ' ').trim(), 240),
@@ -2135,7 +2292,7 @@ export class ChannelDispatcher {
         if (progress) await this.flushHeld(params?.turn?.status === 'completed', completed.route)
         // A turn that only ever wrote commentary still owes the chat an answer:
         // its last commentary becomes it, rather than vanishing with the ack.
-        if (progress && !progress.answered && progress.note) {
+        if (progress && !progress.answered && progress.note && !paused) {
           const { text, itemId } = progress.note
           await this.publishAnswer(completed.route, text, { turnId, itemId, kind: 'message', notify: params?.turn?.status === 'completed' })
         }
@@ -2148,6 +2305,7 @@ export class ChannelDispatcher {
           await this.publishProgress(completed.route, params?.turn?.status === 'completed'
             ? `✅ Done in ${took}${steps}`
             : stopped ? `✋ Stopped after ${took}${steps}`
+            : paused ? `⏸ Paused after ${took}${steps}`
             : stalled ? `⚠️ Stalled after ${took}${steps}`
             : holdUntil ? `⏳ Usage limit after ${took}${steps}`
             : fallback ? `🔁 Switching to ${fallback.model}`
@@ -2155,6 +2313,14 @@ export class ChannelDispatcher {
           { turnId, kind: 'progress-done', steps: progress.steps })
         }
         this.state.active = undefined
+        const wait = this.waits.get(completed.routeKey)
+        if (wait && !wait.queued) await this.endWait(completed.route)
+        if (pausing) {
+          const asked = completed.message.pausedWork ?? snippet(completed.message.text)
+          this.queuePaused(pausing.routeKey, paused && !answered
+            ? { id: `paused-${turnId}`, text: pausedWorkText(asked), route: completed.route, pausedWork: asked }
+            : null)
+        }
         // DIVE-7811: the reply was over the cap. A finished turn gets the model
         // to rewrite it, next and ahead of the queue; a failed one sends it as
         // written, never silence.
@@ -2190,6 +2356,8 @@ export class ChannelDispatcher {
           // Ahead of the queue, like the plan retry: it is the same message.
           // No error notice: the retry is the answer; the ack above says it.
           this.state.pending.unshift({ ...completed.message, dropRetry: dropRetry + 1 })
+        } else if (paused) {
+          // The owner asked for it, and the work goes on: nothing to say here.
         } else if (stopped) {
           await this.sink.publish(completed.route, '✋ Stopped.', { turnId, kind: 'control' })
         } else if (heldSent) {
@@ -2304,7 +2472,8 @@ export class ChannelDispatcher {
     if (recovery) this.state.recovery = undefined
     if (handoff) this.state.handoff = undefined
     this.noteChat(message.route)
-    this.remember(message)
+    if (!message.pausedWork) this.remember(message)
+    await this.endWait(message.route)
     this.markSeen(message.id)
     this.persist()
   }
@@ -2328,6 +2497,7 @@ export class ChannelDispatcher {
       return
     }
     await this.sink.publish(route, text, await this.publishToOwner(route, text, meta))
+    if (!this.waits.get(routeKey(route))?.queued) await this.endWait(route)
   }
 
   /**

@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { busyReplyOn } from './busyline.ts'
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import {
   appendFileSync, chmodSync, existsSync, statSync, mkdirSync, readFileSync, readdirSync, renameSync,
@@ -396,7 +397,7 @@ function takeResumeNowMarker(): boolean {
 const LITE_TELEGRAM = CHANNELS.has('telegram') && resolveProfile({ ...process.env, TELEGRAM_STATE_DIR }) === 'lite'
 // DIVE-10630: a call that never answers fails, so it cannot hold the queue's lock;
 // the app-server is then restarted the way a stalled turn's is (DIVE-9977).
-const dispatcher = new ChannelDispatcher(timedRpc(rpc, { onTimeout: why => restartWedged(`app-server is wedged: ${why}`) }), stateStore(), { publish, log: line => process.stderr.write(`codex-dispatcher: ${line}\n`), ownerRoute: pairedOwnerRoute, usage: recordUsageSample, transcript: chatTranscript, ...(LITE_TELEGRAM ? { instructions: liteDeveloperInstructions(DEVELOPER_INSTRUCTIONS) } : {}), restart: restartWedged, receipts: attachReceipts }, WORKDIR, configuredModel, rolloutSize, undefined, takeResumeNowMarker)
+const dispatcher = new ChannelDispatcher(timedRpc(rpc, { onTimeout: why => restartWedged(`app-server is wedged: ${why}`) }), stateStore(), { publish, log: line => process.stderr.write(`codex-dispatcher: ${line}\n`), ownerRoute: pairedOwnerRoute, busyReply: () => busyReplyOn(), usage: recordUsageSample, transcript: chatTranscript, ...(LITE_TELEGRAM ? { instructions: liteDeveloperInstructions(DEVELOPER_INSTRUCTIONS) } : {}), restart: restartWedged, receipts: attachReceipts }, WORKDIR, configuredModel, rolloutSize, undefined, takeResumeNowMarker)
 
 // ── approvals (DIVE-5504) ───────────────────────────────────────────────────
 //
