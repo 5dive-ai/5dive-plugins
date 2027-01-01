@@ -19,7 +19,8 @@ import { stateDir, signalTurnEnded } from './lib/paths'
 import { readPayload } from './lib/payload'
 import { readEntries, inboundWindow } from './lib/transcript'
 import { getOwnerChatIds, getCallerChat, type CallerChat } from './lib/access'
-import { sendMessage } from './lib/telegram'
+import { sendMessage as deliver } from './lib/telegram'
+import { noteHookSent } from './lib/busyline'
 import { capturePane, getTmuxContext } from './lib/tmux'
 import { resumePrompt } from './lib/resume-prompt'
 import { claimNotify, notifyStampPath, pruneStaleNotifyStamps, pruneOldResumeLogs, type DedupResult } from './lib/notify-dedup'
@@ -33,6 +34,13 @@ import { endedOnSigninRefusal, endedOnKeyLimit, endedOnOrgRefusal, isOrgRefusalP
 import { verifyNotice, verifyRequest } from './lib/verify'
 import { RESUME_LOCK_TTL_MS, resumeLogDir as makeResumeLogDir, tryAcquireResumeLock } from './lib/resume-lock'
 import { onDemoAccount, readDemoKey, isKeyLimitText, claimDemoNotice, releaseDemoNotice, demoNoticeText, demoNoticeButtons, demoNoticeMarkup, demoAccountUrl } from './lib/demo-key'
+
+// DIVE-12251: the bridge cannot see a send from this process (stop-reply-check, same rule).
+const sendMessage: typeof deliver = async (chatId, ...rest) => {
+  const ok = await deliver(chatId, ...rest)
+  if (ok) noteHookSent(stateDir(), chatId)
+  return ok
+}
 
 // DIVE-7434: this hook's own deadline, under hooks.json's 10s. Claude Code's
 // timeout did not reap a hook the kernel was throttling (one lived 2:56 h),

@@ -134,6 +134,7 @@ import {
   GROUP_PAGE,
 } from './grouplog'
 import { ackReactionFor } from './hooks/lib/lite.ts'
+import { BusyLines, busyLineText, busyReplyOn, IDLE_GRACE_MS, needsNoWords, readHookSent, readMidTask, saveLines, takeLeftLines, turnBusy, waitsForOwner, writeMidTask, type BusyStep } from './hooks/lib/busyline.ts'
 import { replyTooLong } from './replycap.ts'
 import { TAP_STRINGS, tapLang, liteStatusText, liteDuration } from './hooks/lib/lite.ts'
 import { onDemoAccount, readDemoKey, claimDemoNotice, releaseDemoNotice, rearmDemoNotice, pruneDemoStamps, demoNoticeText, demoNoticeButtons, demoNoticeMarkup, demoAccountUrl } from './hooks/lib/demo-key.ts'
@@ -504,6 +505,7 @@ const TYPING_CEILING_MS = 30 * 60 * 1000
 const TYPING_STOP_FILE = join(STATE_DIR, 'typing-stop')
 const STATUS_LABEL_FILE = join(STATE_DIR, 'status-label.json')
 const typingLoops = new Map<string, ReturnType<typeof setInterval>>()
+const typingStartedAt = new Map<string, number>() // DIVE-12251: evidence of a running turn
 // After a reply, Telegram shows the message and drops "typing…". Re-sending it
 // on the very next tick would put "typing…" under what may be the turn's FINAL
 // message for ~5s before the Stop signal lands, so the loop skips one beat.
@@ -581,6 +583,7 @@ function startTypingLoop(chat_id: string, opts: { quiet?: boolean } = {}) {
     void ackStatus.tick(chat_id)
   }, TYPING_INTERVAL_MS)
   typingLoops.set(chat_id, handle)
+  typingStartedAt.set(chat_id, startedAt)
   // Only stop THIS loop — a ceiling timer outliving its loop used to cut short
   // a later turn's loop for the same chat.
   setTimeout(() => {
@@ -592,10 +595,63 @@ function stopTypingLoop(chat_id: string) {
   if (handle) {
     clearInterval(handle)
     typingLoops.delete(chat_id)
+    typingStartedAt.delete(chat_id)
   }
   // The turn is over: take the status line back off the ack.
   void ackStatus.endTurn(chat_id)
 }
+
+// ── DIVE-12251: the owner wrote while the agent was busy ────────────────────
+//
+// hooks/lib/busyline.ts holds the rules. This side knows when a message landed
+// on a running turn, keeps mid-task.json (which the PostToolUse hook turns into
+// "answer now" for the agent), and after 20 s with nothing sent shows the owner
+// one silent line, removed once the agent answers. Owner's private chat only.
+function currentStep(): (BusyStep & { mainAt: number }) | null {
+  try {
+    const j = JSON.parse(readFileSync(STATUS_LABEL_FILE, 'utf8'))
+    if (typeof j.label !== 'string' || !j.label) return null
+    return { label: j.label.slice(0, 60), ...(typeof j.generic === 'string' ? { generic: j.generic } : {}), mainAt: Number(j.mainAt ?? j.at) || 0 }
+  } catch {
+    return null
+  }
+}
+function agentBusy(): boolean {
+  let stopAt = 0
+  try { stopAt = statSync(TYPING_STOP_FILE).mtimeMs } catch {}
+  // A step from before this process started belongs to a session that is gone.
+  const mainAt = currentStep()?.mainAt ?? 0
+  return turnBusy({ stepAt: mainAt > ROUTE_BOOT_MS ? mainAt : 0, loopAt: Math.max(0, ...typingStartedAt.values()), stopAt, now: Date.now() })
+}
+const busyLines = new BusyLines({
+  send: async chatId => {
+    const step = currentStep()
+    if (!busyReplyOn() || waitsForOwner(step) || hookAnswered(chatId)) return null
+    // A partner's client never sees our step names (DIVE-5121).
+    return (await bot.api.sendMessage(chatId, busyLineText(langOfChat(chatId), LITE ? null : step), { disable_notification: true })).message_id
+  },
+  remove: (chatId, messageId) => bot.api.deleteMessage(chatId, messageId),
+  later: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return () => clearTimeout(t) },
+  save: lines => saveLines(STATE_DIR, lines),
+  onAnswered: () => writeMidTask(STATE_DIR, null),
+})
+/** A hook (the Stop relay, a limit notice) reached the owner from its own process. */
+function hookAnswered(chatId: string): boolean {
+  const sent = readHookSent(STATE_DIR)
+  return sent?.chatId === chatId && sent.at > (readMidTask(STATE_DIR)?.at ?? Infinity)
+}
+let idleSince = 0
+setInterval(() => {
+  const open = busyLines.open()
+  if (!open.length) { idleSince = 0; return }
+  for (const chat of open) if (hookAnswered(chat)) busyLines.answered(chat)
+  // The turn ended and no new one began: the line must not outlive the work.
+  if (agentBusy()) { idleSince = 0; return }
+  idleSince ||= Date.now()
+  if (Date.now() - idleSince >= IDLE_GRACE_MS) for (const chat of busyLines.open()) busyLines.answered(chat)
+}, 5_000).unref?.()
+writeMidTask(STATE_DIR, null)
+for (const l of takeLeftLines(STATE_DIR)) void bot.api.deleteMessage(l.chatId, l.messageId).catch(() => {})
 
 type PendingEntry = {
   senderId: string
@@ -2149,6 +2205,7 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
         })))
 
         markReplySent()
+        busyLines.answered(chat_id, reply_to)
         // DIVE-5419: the newest text reply is the ack the server keeps a status
         // line on until the turn ends. A reply sent with no loop running (a
         // turn that did not start from an inbound) opens one, quietly.
@@ -2219,7 +2276,10 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
         // way. On the NEWEST inbound it is also the answer (the house rule is
         // to react to an acknowledgement rather than reply to it), so it clears
         // "unanswered" too; on an older message it must not.
-        if (isLatestInbound(args.chat_id as string, Number(args.message_id))) markReplySent()
+        if (isLatestInbound(args.chat_id as string, Number(args.message_id))) {
+          markReplySent()
+          busyLines.answered(String(args.chat_id), Number(args.message_id))
+        }
         else markContact()
         return { content: [{ type: 'text', text: 'reacted' }] }
       }
@@ -8075,6 +8135,8 @@ async function handleInbound(
     }
   }
 
+  // DIVE-12251: read before this message starts a typing loop of its own.
+  const landedMidTask = busyReplyOn() && agentBusy()
   // Typing indicator — re-sent every 4s until the next outbound reply.
   startTypingLoop(chat_id)
 
@@ -8107,6 +8169,11 @@ async function handleInbound(
   if (photo && 'error' in photo) attachment ??= photo.attachment
 
   markInbound(chat_id, msgId)
+  if (landedMidTask && msgId != null && ctx.chat?.type === 'private' && senderRole(access, String(from.id)) === 'owner'
+    && (attachment || imagePath || !needsNoWords(text))) {
+    writeMidTask(STATE_DIR, { chatId: chat_id, messageId: msgId, at: Date.now() })
+    busyLines.arm(chat_id, msgId)
+  }
 
   // DIVE-1028: persist this inbound to the bounded rolling log so a restarted
   // session can recover recent context via the `recent_messages` tool. Placed

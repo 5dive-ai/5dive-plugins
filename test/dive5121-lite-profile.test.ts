@@ -176,6 +176,8 @@ describe('no profile set = the plugin as it is today', () => {
       /^\s*(?:const|let) alertIdent = LITE \? null : gateAlertIdent\(/, // DIVE-11054: let, narrowed by mayAnswerGate after
       /^\s*const gateReply = LITE \? null : parseGateReply\(text\)$/,
       /^\s*\.\.\.\(LITE \? \{ instructions: LITE_INSTRUCTIONS \} : \{\}\),$/,
+      // DIVE-12251: lite's busy line never names the step.
+      /^\s*return \(await bot\.api\.sendMessage\(chatId, busyLineText\(langOfChat\(chatId\), LITE \? null : step\), \{ disable_notification: true \}\)\)\.message_id$/,
       // DIVE-5368: the group join lines take the profile as data (groupjoin.ts).
       /^\s*lite: LITE,$/,
       // DIVE-5419: lite gets "typing…" but no status edits on a client's chat.
@@ -192,7 +194,8 @@ describe('no profile set = the plugin as it is today', () => {
     // DIVE-6859: 15 — lite gets the Yes/No pair, so its guard is gone.
     // DIVE-8012: 16 — the org-policy notice's `lang, LITE)`.
     // DIVE-10106: 17 — the sign-in drop notice's `langOfChat(chat), LITE)`.
-    expect(uses).toHaveLength(17)
+    // DIVE-12251: 18 — the busy line's `LITE ? null : step`.
+    expect(uses).toHaveLength(18)
   })
 
   test('the lite front door is registered only under LITE, ahead of every other update handler', () => {

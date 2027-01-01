@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Added — telegram 0.5.178, telegram-codex 0.5.88: an owner who writes to a busy agent hears back within seconds (DIVE-12251)
+
+- Off for everyone until the host names the agent in `/etc/5dive/busy-reply` (agent names, or `*`). Two of our own agents run it first.
+- Claude: a message that arrives in the middle of a task gets its "answer now" reminder at the agent's next step, not after 60 seconds, and also when another agent started the task. Once per message, never for an "ok", and it grants no permission.
+- Claude and Codex: if nothing has reached the owner 20 seconds after that message, one silent line says what the agent is doing and that the answer is next. It is removed when the answer comes. A quick answer shows nothing, several messages in a row show one line.
+- Codex: a message waiting behind other work also offers «Answer me now». It pauses the work, answers, then goes on with the work where it was. When a pause is not safe, the line says so. Nothing is ever interrupted without the tap.
+
 ### Fixed — devteam 0.4.16: the checker sees what the owner added after the job was written (DIVE-12235)
 
 - `task grade-context` now prints the owner's follow-ups under their own heading, newest first. It printed the acceptance criteria only, and a follow-up lands in the task's text, so a check covered the first version of the job.

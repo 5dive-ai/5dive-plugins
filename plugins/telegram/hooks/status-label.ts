@@ -11,13 +11,13 @@
 // What a label may contain is decided in lib/status-label.ts (DIVE-4123 leak
 // line: no command text, file contents or transcript).
 
-import { writeFileSync, renameSync } from 'fs'
+import { readFileSync, writeFileSync, renameSync } from 'fs'
 import { readPayload } from './lib/payload'
 import { loadAccess } from './lib/access'
 import { labelFor } from './lib/status-label'
 import { statusLabelFile, TG_TOOL_PREFIX } from './lib/paths'
 
-const payload = await readPayload<{ tool_name?: string; tool_input?: unknown }>()
+const payload = await readPayload<{ tool_name?: string; tool_input?: unknown; agent_id?: string }>()
 
 const access = loadAccess()
 if (!access.allowFrom || access.allowFrom.length === 0) process.exit(0)
@@ -27,7 +27,14 @@ if (label) {
   try {
     const file = statusLabelFile()
     const tmp = `${file}.tmp.${process.pid}`
-    writeFileSync(tmp, JSON.stringify({ at: Date.now(), label }), { mode: 0o600 })
+    const at = Date.now()
+    // DIVE-12251: `mainAt` is the MAIN thread's last step. A helper still at
+    // work after the turn ended must not make an idle agent read as busy.
+    let mainAt = at
+    if (payload.agent_id) try { mainAt = Number(JSON.parse(readFileSync(file, 'utf8')).mainAt) || 0 } catch { mainAt = 0 }
+    // The tool's fixed phrase, for a chat that is not in English.
+    const generic = labelFor(payload.tool_name, {}, TG_TOOL_PREFIX)
+    writeFileSync(tmp, JSON.stringify({ at, label, mainAt, ...(generic && generic !== label ? { generic } : {}) }), { mode: 0o600 })
     renameSync(tmp, file)
   } catch {
     // cosmetic — a lost label just shows the previous one
