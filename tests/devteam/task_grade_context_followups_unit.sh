@@ -68,6 +68,17 @@ has "B1: the words that opened the row are shown" "$P" $'The follow-up that open
 has "B2: the first job's asks are shown as still in force" "$P" $'--- Still in force from DIVE-7, except where the follow-up above replaces it ---\nBrief:\nKEEP-THE-LOGO'
 [[ "$(grep -c OLDER-ASK <<<"$P")" == 1 ]] && ok_t "B3: a carried follow-up is shown once, inside that block" || bad_t "B3: shown once" "$(grep -c OLDER-ASK <<<"$P")"
 hasnt "B4: the old result stays out" "$P" "OLD-RESULT-PROSE"
+# A follow-up on a follow-up: the CLI puts DIVE-7's block inside DIVE-8's. `cut` is the
+# same row after the CLI cut a long brief, which takes DIVE-7's End line with it.
+MORE='[... cut. The rest: 5dive task show DIVE-8]'
+for want in whole cut; do
+  inner="$CARRIED"; [[ $want == cut ]] && inner="${CARRIED%$'\n--- End of'*}"$'\n'"$MORE"
+  row "DIVE-1$([[ $want == cut ]] && echo 2 || echo 1)" 'Follow-up: a border' $'NEW-ASK\n\nFollows DIVE-8: and bigger\n\n--- Still in force from DIVE-8, except where the follow-up above replaces it ---\nBrief:\nAND-BIGGER\n\nFollows DIVE-7: Make a button\n\n'"$inner"$'\nDone when:\nMID-DONEWHEN\nFollow-ups on it, newest first (the newest wins):\n--- Follow-up from the owner, 2026-12-02 10:00Z:\nMID-ASK\n--- End of what is still in force from DIVE-8 ---\n\nIts result: MID-RESULT\n\n--- Follow-up from the owner, 2026-12-03 10:00Z:\nLATEST-ASK'
+  P=$(packet "DIVE-1$([[ $want == cut ]] && echo 2 || echo 1)")
+  order=$(grep -oE 'LATEST-ASK|NEW-ASK|Still in force from DIVE-8|KEEP-THE-LOGO|MID-DONEWHEN|MID-ASK|End of what is still in force from DIVE-8|MID-RESULT' <<<"$P" | tr '\n' '|')
+  [[ "$order" == 'LATEST-ASK|NEW-ASK|Still in force from DIVE-8|KEEP-THE-LOGO|MID-DONEWHEN|MID-ASK|End of what is still in force from DIVE-8|' ]] \
+    && ok_t "B5: two deep ($want): its own asks first, the middle row's once and inside its block, no old result" || bad_t "B5: two deep ($want)" "$order"
+done
 
 # --- C. the instruction --------------------------------------------------------
 for m in temp rubric; do

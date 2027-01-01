@@ -1351,7 +1351,10 @@ _task_grade_materialize_tree() {  # <repo-git-dir> <sha> <tree>
 #     it ("see ADD 2"), and is cut at 2100 characters: a follow-up is at most 2000;
 #   - on a row that was itself opened by a follow-up, the text that opened it;
 #   - the earlier job's asks such a row carries, between the two marker lines the
-#     CLI writes (_task_followup_in_force in the core's src/task/answer.sh).
+#     CLI writes (_task_followup_in_force in the core's src/task/answer.sh). It can
+#     hold an older block, and the CLI's cut can take the older one's End line, so it
+#     ends at the End line naming the row its first line named: not at the next End
+#     line, and not by counting them.
 # Bounded at about 16000 + 13000 characters. Whatever is left out is counted.
 _task_grade_followups() {  # <id> <ident>
   local LC_ALL=C.UTF-8 id="$1" ident="$2" body title carried="" opener="" b i used=0 left=0 out=""
@@ -1360,14 +1363,13 @@ _task_grade_followups() {  # <id> <ident>
   body=$(db "SELECT COALESCE(body,'') FROM tasks WHERE id=${id};" 2>/dev/null || printf '')
   [[ "$body" == *"--- Follow-up from "* || "$body" == *"Follows "* ]] || return 0
   title=$(db "SELECT title FROM tasks WHERE id=${id};" 2>/dev/null || printf '')
-  carried=$(awk '/^--- Still in force from /{on=1} on{print} /^--- End of what is still in force from /{if(on) exit}' <<<"$body")
+  carried=$(awk '!own && /^--- Still in force from /{own=$6; sub(/,$/, "", own)} own{print} own && /^--- End of what is still in force from / && $10 == own{exit}' <<<"$body")
   # part[0] is everything before the first dated follow-up, then one part each, oldest first.
   mapfile -d $'\x1e' -t part < <(printf '%s\n' "$body" | awk '
     /^## COMPUTED GRADE \(DIVE-4825\)/ { table=1; fence=0; next }
     table { if (/^```/ && ++fence == 2) table=0; next }
-    /^--- Still in force from / { skip=1 }
-    /^--- End of what is still in force from / { skip=0; next }
-    skip { next }
+    !own && /^--- Still in force from / { own=$6; sub(/,$/, "", own) }
+    own { if (/^--- End of what is still in force from / && $10 == own) own=""; next }
     /^--- Follow-up from .*, 20[0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]Z:$/ { printf "\036" }
     { print }')
   for (( i=${#part[@]}-1; i>0; i-- )); do
