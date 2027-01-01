@@ -1551,7 +1551,9 @@ export class ChannelDispatcher {
    * DIVE-9629: /stop. Interrupts the running turn through the app-server; the
    * turn's own `turn/completed` (status `interrupted`) then says it stopped.
    * Drops a usage-limit hold too, so /stop is also how the owner cancels the
-   * auto-resume. Queued messages stay queued: they are newer asks.
+   * auto-resume. Queued messages stay queued: they are newer asks. Work paused
+   * by «Answer me now» is not one of them (DIVE-12251): it is the work the owner
+   * is stopping, so it is dropped even when its answer turn is what runs now.
    */
   private async interrupt(route: DispatchRoute): Promise<void> {
     const r = await this.enqueueSerial(async () => {
@@ -1562,21 +1564,28 @@ export class ChannelDispatcher {
         this.state.limitHold = undefined
         this.persist()
       }
+      const kept = this.state.pending.filter(m => !m.pausedWork)
+      const paused = kept.length < this.state.pending.length
+      if (paused) {
+        this.state.pending = kept
+        this.persist()
+      }
       const active = this.state.active
-      if (!active) return { dropped, turn: false as const }
+      if (!active) return { dropped, paused, turn: false as const }
       try {
         await this.rpc.request('turn/interrupt', { threadId: this.requireThread(), turnId: active.turnId })
       } catch (err) {
-        return { dropped, turn: false as const, error: errText(err) }
+        return { dropped, paused, turn: false as const, error: errText(err) }
       }
       this.stopping = active.turnId
-      return { dropped, turn: true as const }
+      return { dropped, paused, turn: true as const }
     })
-    const held = r.dropped ? ` The message${r.dropped === 1 ? '' : 's'} waiting for the usage limit to reset won't run.` : ''
+    const held = (r.dropped ? ` The message${r.dropped === 1 ? '' : 's'} waiting for the usage limit to reset won't run.` : '')
+      + (r.paused ? " The work you paused won't go on." : '')
     if (r.error) {
       await this.sink.publish(route, `Could not stop the current turn: ${r.error}.${held}`, { turnId: '', kind: 'error' })
     } else if (!r.turn) {
-      await this.sink.publish(route, r.dropped ? `✋ Stopped.${held}` : 'Nothing is running.', { turnId: '', kind: 'control' })
+      await this.sink.publish(route, held ? `✋ Stopped.${held}` : 'Nothing is running.', { turnId: '', kind: 'control' })
     } else if (held) {
       await this.sink.publish(route, `✋ Stopping.${held}`, { turnId: '', kind: 'control' })
     }
@@ -1901,10 +1910,13 @@ export class ChannelDispatcher {
   /**
    * At a turn boundary, a rollout past ROLLOUT_ROTATE_BYTES rotates before a
    * restart could meet it at the boot cap. A failed start keeps the old thread.
+   * Not while work paused by «Answer me now» waits (DIVE-12251): it goes on with
+   * what this thread holds, and the boundary after it rotates instead.
    */
   private async rotateIfLarge(route: DispatchRoute): Promise<void> {
     const threadId = this.state.threadId
     if (!threadId) return
+    if ([...this.state.pending, ...(this.state.limitHold?.messages ?? [])].some(m => m.pausedWork)) return
     const bytes = this.rolloutBytes(threadId)
     if (bytes === null || bytes <= ROLLOUT_ROTATE_BYTES) return
     const before = { context: this.state.context, recent: this.state.recent, handoff: this.state.handoff, notice: this.state.notice }

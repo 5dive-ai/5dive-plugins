@@ -184,7 +184,8 @@ export type BusyIO = {
   onAnswered?(chatId: string): void
 }
 
-type Wait = { first: number; cancel: () => void; shown?: number; closed?: boolean }
+/** `first`/`last`: the oldest and newest message waiting. `sending`: the line is on its way out. */
+type Wait = { first: number; last: number; cancel: () => void; sending?: boolean; spent?: boolean; shown?: number; closed?: boolean }
 
 export class BusyLines {
   private waits = new Map<string, Wait>()
@@ -192,25 +193,46 @@ export class BusyLines {
 
   /** A message landed on a busy agent. One wait per chat: a burst shares it. */
   arm(chatId: string, messageId: number): void {
-    if (this.waits.has(chatId)) return
-    const w: Wait = { first: messageId, cancel: () => {} }
+    const open = this.waits.get(chatId)
+    if (open) {
+      open.last = Math.max(open.last, messageId)
+      // The first try showed nothing: a newer message gets its own 20 s.
+      if (open.spent) this.time(chatId, open)
+      return
+    }
+    const w: Wait = { first: messageId, last: messageId, cancel: () => {} }
     this.waits.set(chatId, w)
+    this.time(chatId, w)
+  }
+
+  private time(chatId: string, w: Wait): void {
+    w.spent = false
+    w.cancel()
     w.cancel = this.io.later(() => { void this.show(chatId, w) }, this.ms)
   }
 
   /** Show it now (Codex: the dispatcher has already waited). */
   async showNow(chatId: string): Promise<void> {
     if (this.waits.has(chatId)) return
-    const w: Wait = { first: 0, cancel: () => {} }
+    const w: Wait = { first: 0, last: 0, cancel: () => {} }
     this.waits.set(chatId, w)
     await this.show(chatId, w)
   }
 
-  /** The agent answered. An answer to an OLDER message leaves the wait as it is. */
+  /**
+   * The agent answered. An answer to an OLDER message leaves the wait as it is.
+   * One inside a burst leaves the newer messages waiting: a line already up
+   * stays, otherwise their 20 s start at this answer.
+   */
   answered(chatId: string, replyTo?: number): boolean {
     const w = this.waits.get(chatId)
     if (!w) return true
     if (replyTo && replyTo < w.first) return false
+    if (replyTo && replyTo < w.last) {
+      w.first = replyTo + 1
+      if (w.shown == null && !w.sending) this.time(chatId, w)
+      return false
+    }
     this.waits.delete(chatId)
     w.closed = true
     w.cancel()
@@ -224,8 +246,10 @@ export class BusyLines {
 
   private async show(chatId: string, w: Wait): Promise<void> {
     let id: number | null = null
+    w.sending = true
     try { id = await this.io.send(chatId) } catch {}
-    if (id == null) return
+    w.sending = false
+    if (id == null) { w.spent = true; return }
     // Answered while the line was on its way out: take it straight back.
     if (w.closed) { this.take(chatId, id); return }
     w.shown = id

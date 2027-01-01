@@ -6,6 +6,7 @@
 - Claude: a message that arrives in the middle of a task gets its "answer now" reminder at the agent's next step, not after 60 seconds, and also when another agent started the task. Once per message, never for an "ok", and it grants no permission.
 - Claude and Codex: if nothing has reached the owner 20 seconds after that message, one silent line says what the agent is doing and that the answer is next. It is removed when the answer comes. A quick answer shows nothing, several messages in a row show one line.
 - Codex: a message waiting behind other work also offers «Answer me now». It pauses the work, answers, then goes on with the work where it was. When a pause is not safe, the line says so. Nothing is ever interrupted without the tap.
+- `/stop` drops the paused work too, and on Claude `/stop` and `/clear` take the line off at once.
 
 ### Fixed — devteam 0.4.16: the checker sees what the owner added after the job was written (DIVE-12235)
 

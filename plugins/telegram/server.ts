@@ -616,15 +616,23 @@ function currentStep(): (BusyStep & { mainAt: number }) | null {
     return null
   }
 }
+// /stop and /clear cut a turn off with no Stop hook, so nothing else says it ended.
+let cutOffAt = 0
+function endBusyWaits(): void {
+  cutOffAt = Date.now()
+  for (const chat of busyLines.open()) busyLines.answered(chat)
+}
 function agentBusy(): boolean {
-  let stopAt = 0
-  try { stopAt = statSync(TYPING_STOP_FILE).mtimeMs } catch {}
+  let stopAt = cutOffAt
+  try { stopAt = Math.max(stopAt, statSync(TYPING_STOP_FILE).mtimeMs) } catch {}
   // A step from before this process started belongs to a session that is gone.
   const mainAt = currentStep()?.mainAt ?? 0
   return turnBusy({ stepAt: mainAt > ROUTE_BOOT_MS ? mainAt : 0, loopAt: Math.max(0, ...typingStartedAt.values()), stopAt, now: Date.now() })
 }
 const busyLines = new BusyLines({
   send: async chatId => {
+    // The turn ended inside the 20 s: nothing is being finished, so no line.
+    if (!agentBusy()) { busyLines.answered(chatId); return null }
     const step = currentStep()
     if (!busyReplyOn() || waitsForOwner(step) || hookAnswered(chatId)) return null
     // A partner's client never sees our step names (DIVE-5121).
@@ -3676,6 +3684,7 @@ function applyEffort(level: string, chatId: number): ApplyResult {
 // callers that surface a confirmation to the user (e.g. the carry-over button)
 // branch their copy on this so they don't claim success when nothing was sent.
 function proxyToClaudeTUI(line: string, autoConfirm?: RegExp): boolean {
+  if (line === '/clear') endBusyWaits()
   const user = process.env.USER ?? process.env.LOGNAME ?? ''
   const target = user.startsWith('agent-') ? user : ''
   if (!target) return false
@@ -4294,6 +4303,7 @@ const commandHandlers: Record<string, CommandHandler> = {
     }
     try {
       await execFileP(TMUX, ['send-keys', '-t', `${target}:0`, 'C-c'])
+      endBusyWaits()
       await ctx.reply(`Sent Ctrl-C to ${target}.`)
     } catch (err) {
       await ctx.reply(`Failed to send Ctrl-C: ${err instanceof Error ? err.message : String(err)}`)
@@ -4773,6 +4783,7 @@ const commandHandlers: Record<string, CommandHandler> = {
     }
     try {
       await execFileP(TMUX, ['send-keys', '-t', `${target}:0`, '/clear', 'Enter'])
+      endBusyWaits()
       await ctx.reply(`Sent /clear — context wiped, session continues. (For a full process respawn use /restart.)`)
     } catch (err) {
       await ctx.reply(`Failed to send /clear: ${err instanceof Error ? err.message : String(err)}`)
@@ -5760,6 +5771,7 @@ async function liteCommand(ctx: Context, cmd: LiteCommand, lang: Lang, text: str
     try {
       if (!user.startsWith('agent-')) throw new Error(`no agent pane (USER=${user || '?'})`)
       await execFileP(TMUX, ['send-keys', '-t', `${user}:0`, ...keys])
+      endBusyWaits()
       await ctx.reply(cmd === 'stop' ? s.stopped : s.cleared)
     } catch (err) {
       recordOpsDetail(`/${cmd}`, err instanceof Error ? err.message : String(err))

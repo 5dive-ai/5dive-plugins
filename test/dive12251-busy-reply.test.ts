@@ -9,7 +9,7 @@
 //   (C) Codex: a message behind another source's turn is never silent, and
 //       «Answer me now» pauses the turn, answers, and goes on with the work.
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as B from '../plugins/telegram/hooks/lib/busyline.ts'
@@ -108,10 +108,10 @@ function lines(o: { slowSend?: boolean } = {}) {
   const timers: Array<{ at: number; fn: () => void; off?: boolean }> = []
   const sent: number[] = []
   const removed: number[] = []
-  let release = () => {}
+  const held: Array<() => void> = []
   const l = new B.BusyLines({
     send: async () => {
-      if (o.slowSend) await new Promise<void>(r => { release = r })
+      if (o.slowSend) await new Promise<void>(r => { held.push(r) })
       sent.push(++id)
       return id
     },
@@ -124,7 +124,7 @@ function lines(o: { slowSend?: boolean } = {}) {
     for (const t of timers) if (!t.off && t.at <= now) { t.off = true; t.fn() }
     await Bun.sleep(0)
   }
-  return { l, sent, removed, pass, release: () => release() }
+  return { l, sent, removed, pass, release: () => { for (const r of held.splice(0)) r() } }
 }
 
 describe('(B) one silent line after 20 s, gone once answered', () => {
@@ -152,6 +152,39 @@ describe('(B) one silent line after 20 s, gone once answered', () => {
     expect(h.l.answered('42', 5)).toBe(false)
     await h.pass(20_000)
     expect(h.sent).toHaveLength(1)
+  })
+  test('an answer inside a burst: the newer message still gets its line, 20 s from that answer', async () => {
+    const h = lines()
+    h.l.arm('42', 9)
+    await h.pass(10_000)
+    h.l.arm('42', 10)
+    expect(h.l.answered('42', 9)).toBe(false)
+    await h.pass(19_000)
+    expect(h.sent).toEqual([])
+    await h.pass(1_000)
+    expect(h.sent).toEqual([101])
+    expect(h.l.answered('42', 10)).toBe(true)
+    expect(h.removed).toEqual([101])
+  })
+  test('an answer inside a burst, line already up: it stays, and no second one comes', async () => {
+    const h = lines()
+    h.l.arm('42', 9); h.l.arm('42', 10)
+    await h.pass(20_000)
+    h.l.answered('42', 9)
+    await h.pass(60_000)
+    expect([h.sent, h.removed]).toEqual([[101], []])
+    h.l.answered('42', 10)
+    expect(h.removed).toEqual([101])
+  })
+  test('an answer inside a burst while the line is on its way out: still one line', async () => {
+    const h = lines({ slowSend: true })
+    h.l.arm('42', 9); h.l.arm('42', 10)
+    await h.pass(20_000)
+    h.l.answered('42', 9)
+    await h.pass(20_000) // the first send is still out: no second one may start
+    h.release()
+    await h.pass(60_000)
+    expect([h.sent, h.removed]).toEqual([[101], []])
   })
   test('answered while the line is on its way out: it is taken back', async () => {
     const h = lines({ slowSend: true })
@@ -215,12 +248,143 @@ describe('(B) one silent line after 20 s, gone once answered', () => {
   })
 })
 
+// The block of server.ts that decides when the line shows, run as written on a
+// fake clock: matching its source text let three broken versions of it pass.
+function server(o: { on?: boolean } = {}) {
+  const src = read('telegram/server.ts')
+  const from = src.indexOf('function currentStep()')
+  const to = src.indexOf('type PendingEntry = {')
+  expect(from > 0 && to > from).toBe(true)
+  const js = new Bun.Transpiler({ loader: 'ts' }).transformSync(src.slice(from, to) + '\n;__out({ agentBusy, busyLines, endBusyWaits });')
+  const boot = 1_800_000_000_000
+  let now = boot
+  let q: any
+  const sent: string[] = []
+  const removed: number[] = []
+  const timers: Array<{ at: number; fn: () => void; off: boolean }> = []
+  const ticks: Array<() => void> = []
+  const typingStartedAt = new Map<string, number>()
+  const stop = join(dir, 'typing-stop')
+  const label = join(dir, 'status-label.json')
+  const env: Record<string, unknown> = {
+    ...B, readFileSync, statSync, STATUS_LABEL_FILE: label, TYPING_STOP_FILE: stop, STATE_DIR: dir, ROUTE_BOOT_MS: boot - 1,
+    typingStartedAt, LITE: false, langOfChat: () => 'en', busyReplyOn: () => o.on !== false, Date: { now: () => now },
+    bot: { api: {
+      sendMessage: async (_c: string, text: string) => { sent.push(text); return { message_id: 100 + sent.length } },
+      deleteMessage: async (_c: string, id: number) => { removed.push(id) },
+    } },
+    setTimeout: (fn: () => void, ms: number) => { const t = { at: now + ms, fn, off: false }; timers.push(t); return t },
+    clearTimeout: (t: { off: boolean }) => { t.off = true },
+    setInterval: (fn: () => void) => { ticks.push(fn); return {} },
+    __out: (v: unknown) => { q = v },
+  }
+  new Function(...Object.keys(env), js)(...Object.values(env))
+  return {
+    q, sent, removed,
+    step: (l = 'Run unit tests') => writeFileSync(label, JSON.stringify({ at: now, mainAt: now, label: l })),
+    endTurn: () => { writeFileSync(stop, ''); utimesSync(stop, now / 1000, now / 1000); typingStartedAt.clear() },
+    hookSent: () => B.noteHookSent(dir, '42', now),
+    /** What handleInbound does with an owner's message. */
+    inbound: (id: number) => {
+      const busy = q.agentBusy()
+      typingStartedAt.set('42', now)
+      if (busy) { B.writeMidTask(dir, { chatId: '42', messageId: id, at: now }); q.busyLines.arm('42', id) }
+      return busy
+    },
+    pass: async (seconds: number) => {
+      for (let i = 0; i < seconds; i++) {
+        now += 1000
+        for (const t of timers) if (!t.off && t.at <= now) { t.off = true; t.fn() }
+        if (((now - boot) / 1000) % 5 === 0) for (const f of ticks) f()
+        await Bun.sleep(0)
+      }
+    },
+  }
+}
+
+describe('(B) the Claude server, on a fake clock', () => {
+  const busy = async () => { const h = server(); h.step(); await h.pass(1); expect(h.inbound(9)).toBe(true); return h }
+  test('busy for 20 s: one line, gone with the answer', async () => {
+    const h = await busy()
+    await h.pass(19)
+    expect(h.sent).toEqual([])
+    await h.pass(1)
+    expect(h.sent).toEqual(["⏳ Finishing a step: Run unit tests.\nI'll answer you next."])
+    h.q.busyLines.answered('42', 9)
+    expect(h.removed).toEqual([101])
+    expect(B.readMidTask(dir)).toBeNull()
+  })
+  test('an idle agent arms nothing', async () => {
+    const h = server()
+    expect(h.inbound(9)).toBe(false)
+    h.step(); await h.pass(1); h.endTurn(); await h.pass(1)
+    expect(h.inbound(10)).toBe(false)
+    await h.pass(30)
+    expect(h.sent).toEqual([])
+  })
+  test('the turn ended inside the 20 s with nothing sent: no line, and the wait is over', async () => {
+    const h = await busy()
+    await h.pass(5); h.endTurn(); await h.pass(15)
+    expect(h.q.busyLines.open()).toEqual([]) // at the 20 s, not a minute later
+    await h.pass(70)
+    expect(h.sent).toEqual([])
+  })
+  test('the turn ended with the line up: it does not outlive the work by more than a minute or so', async () => {
+    const h = await busy()
+    await h.pass(20); h.endTurn()
+    await h.pass(70)
+    expect([h.sent.length, h.removed]).toEqual([1, [101]])
+  })
+  test('a hook reached the owner just before the 20 s: no line', async () => {
+    const h = await busy()
+    await h.pass(19) // the 5 s check has just run without seeing it
+    h.hookSent()
+    await h.pass(1)
+    expect(h.sent).toEqual([])
+  })
+  test('an answer to the first of two: the second keeps its reminder and its line', async () => {
+    const h = await busy()
+    await h.pass(10); h.inbound(10); await h.pass(1)
+    h.q.busyLines.answered('42', 9)
+    expect(B.readMidTask(dir)?.messageId).toBe(10)
+    await h.pass(20)
+    expect(h.sent).toHaveLength(1)
+  })
+  test('the agent waits for the owner: nothing then, but a later message gets its line', async () => {
+    const h = server()
+    h.step('Waiting for your answer'); await h.pass(1); h.inbound(9)
+    await h.pass(25)
+    expect(h.sent).toEqual([])
+    h.step(); h.inbound(10)
+    await h.pass(20)
+    expect(h.sent).toHaveLength(1)
+  })
+  test('/stop and /clear take the line off at once, and the cut-off turn no longer reads as busy', async () => {
+    const h = await busy()
+    await h.pass(25)
+    h.q.endBusyWaits()
+    expect(h.removed).toEqual([101])
+    expect(B.readMidTask(dir)).toBeNull()
+    await h.pass(1)
+    expect(h.q.agentBusy()).toBe(false)
+    h.step() // new work after it does
+    expect(h.q.agentBusy()).toBe(true)
+  })
+  test('every /stop and /clear handler does it', () => {
+    const src = read('telegram/server.ts')
+    expect(src).toMatch(/`\$\{target\}:0`, 'C-c'\]\)\n\s+endBusyWaits\(\)/)
+    expect(src).toMatch(/`\$\{target\}:0`, '\/clear', 'Enter'\]\)\n\s+endBusyWaits\(\)/)
+    expect(src).toMatch(/`\$\{user\}:0`, \.\.\.keys\]\)\n\s+endBusyWaits\(\)/)
+    expect(src).toMatch(/function proxyToClaudeTUI\([^\n]*\n  if \(line === '\/clear'\) endBusyWaits\(\)/)
+  })
+})
+
 // ── (C) Codex ───────────────────────────────────────────────────────────────
 
 const tg = (id: string, text = `question ${id}`): DispatchMessage => ({ id, text, route: { source: 'telegram', chat_id: '42' } })
 const work = (id: string, text = 'build the report'): DispatchMessage => ({ id, text, route: { source: 'agent', chat_id: 'main' } })
 
-function codex(o: { on?: boolean; interrupt?: 'ok' | 'error' } = {}) {
+function codex(o: { on?: boolean; interrupt?: 'ok' | 'error'; bytes?: number } = {}) {
   let saved: DispatcherState | null = { threadId: 'thread-1', seen: [], pending: [] }
   const requests: Array<{ method: string; params: any }> = []
   const out: Array<{ chat: string; text: string; meta: any }> = []
@@ -230,6 +394,7 @@ function codex(o: { on?: boolean; interrupt?: 'ok' | 'error' } = {}) {
   const rpc: RpcPort = {
     async request(method, params: any) {
       requests.push({ method, params })
+      if (method === 'thread/start') return { thread: { id: 'thread-2' } }
       if (method === 'thread/resume') return { thread: { id: params.threadId } }
       if (method === 'turn/start') return { turn: { id: `turn-${n++}` } }
       if (method === 'turn/steer') return { turnId: params.expectedTurnId }
@@ -240,7 +405,7 @@ function codex(o: { on?: boolean; interrupt?: 'ok' | 'error' } = {}) {
   const d = new ChannelDispatcher(rpc, { load: () => structuredClone(saved), save: s => { saved = structuredClone(s) } }, {
     publish: async (route, text, meta) => { out.push({ chat: `${route.source}:${route.chat_id}`, text, meta }) },
     busyReply: () => o.on !== false,
-  }, '/w', undefined, undefined, {
+  }, '/w', undefined, () => o.bytes ?? null, {
     now: () => now,
     later: (fn, ms) => { const t = { at: now + ms, fn, off: false }; timers.push(t); return () => { t.off = true } },
   })
@@ -248,6 +413,7 @@ function codex(o: { on?: boolean; interrupt?: 'ok' | 'error' } = {}) {
     d, out,
     busy: () => out.filter(p => p.meta.kind === 'busy' || p.meta.kind === 'busy-done').map(p => p.meta),
     started: () => requests.filter(r => r.method === 'turn/start').map(r => ({ id: r.params.clientUserMessageId, said: r.params.input.map((i: any) => i.text).join('\n') })),
+    threads: () => requests.filter(r => r.method === 'turn/start').map(r => r.params.threadId),
     interrupts: () => requests.filter(r => r.method === 'turn/interrupt').length,
     step: (turnId: string, type: string) => d.notification('item/started', { threadId: 'thread-1', turnId, item: { id: 'i1', type, command: 'cat /secret' } }),
     answer: (turnId: string, text = 'done') => d.notification('item/completed', { threadId: 'thread-1', turnId, item: { type: 'agentMessage', id: `m-${turnId}`, text, phase: 'final_answer' } }),
@@ -401,6 +567,27 @@ describe('(C) «Answer me now»', () => {
     await h.end('turn-1', 'interrupted')
     expect(h.pending()).toEqual([])
     expect(h.started().map(s => s.id)).toEqual(['job', 'q1'])
+  })
+  test('/stop while the answer runs: the paused work is dropped too, newer asks are not', async () => {
+    const h = await waiting()
+    await h.tap()
+    await h.end('turn-1', 'interrupted')
+    await h.d.submit(work('later', 'another job'))
+    await h.d.submit({ ...tg('s', '/stop'), control: 'interrupt' })
+    expect(h.pending()).toEqual(['later'])
+    expect(h.out.at(-1)!.text).toBe("✋ Stopping. The work you paused won't go on.")
+    await h.end('turn-2', 'interrupted')
+    expect(h.started().map(s => s.id)).toEqual(['job', 'q1', 'later'])
+  })
+  test('a thread past the size limit rotates after the paused work, not under it', async () => {
+    const h = await waiting({ bytes: 200 * 1024 * 1024 })
+    await h.tap()
+    await h.end('turn-1', 'interrupted')
+    await h.end('turn-2')
+    expect(h.threads()).toEqual(['thread-1', 'thread-1', 'thread-1'])
+    expect(h.state().threadId).toBe('thread-1')
+    await h.end('turn-3')
+    expect(h.state().threadId).toBe('thread-2')
   })
   test('the button is the owner’s alone, and only the tap sends the control', () => {
     const src = read('telegram-codex/server.ts')
