@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Fixed — devteam 0.4.16: the checker sees what the owner added after the job was written (DIVE-12235)
+
+- `task grade-context` now prints the owner's follow-ups under their own heading, newest first. It printed the acceptance criteria only, and a follow-up lands in the task's text, so a check covered the first version of the job.
+- A task opened by a follow-up on a finished one also shows the words that opened it and what the first job asked for, which the CLI now carries over.
+- The checker's instruction says to name each of them as met or missed, and that one missed is a reject. The section is bounded, and anything left out is counted.
+
 ### Fixed — browser 1.121.1: an empty second Telegram account no longer makes a live login read as logged out (DIVE-12205)
 
 - `plugins/browser` synced from 5dive-ai/5dive-browser 1.121.1 (`bash tests/browser_mirror.sh sync`). Opening Telegram Web with `?account=2`, where no second account is signed in, shows a sign-in page. The login check took that page as its answer, refused every later step and asked the owner to sign in again. It now checks the login's own address first, and never moves the tab while a person is using it.
