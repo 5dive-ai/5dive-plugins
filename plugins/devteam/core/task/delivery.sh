@@ -1339,7 +1339,59 @@ _task_grade_materialize_tree() {  # <repo-git-dir> <sha> <tree>
 }
 
 # `task grade-context` is the grader's only entry point. It intentionally never
-# selects tasks.body, routing history, or a maker transcript.
+# prints routing history, a maker transcript, or tasks.body as a whole. Two things
+# are read out of the body: the computed grade table, and the owner's follow-ups.
+#
+# DIVE-12235: a follow-up lands in the body, never in acceptance_criteria, so a
+# grade from this packet covered the first version of the job only (DIVE-6003; on
+# DIVE-9773 the follow-up was graded past and shipped wrong).
+# `_task_grade_followups <id> <ident>` prints them for the packet, or nothing:
+#   - each dated `--- Follow-up from <who>, <stamp>:` block, newest first. A block
+#     runs to the next one, because seats record the detail of an ask right under
+#     it ("see ADD 2"), and is cut at 2100 characters: a follow-up is at most 2000;
+#   - on a row that was itself opened by a follow-up, the text that opened it;
+#   - the earlier job's asks such a row carries, between the two marker lines the
+#     CLI writes (_task_followup_in_force in the core's src/task/answer.sh). It can
+#     hold an older block, and the CLI's cut can take the older one's End line, so it
+#     ends at the End line naming the row its first line named: not at the next End
+#     line, and not by counting them.
+# Bounded at about 16000 + 13000 characters. Whatever is left out is counted.
+_task_grade_followups() {  # <id> <ident>
+  local LC_ALL=C.UTF-8 id="$1" ident="$2" body title carried="" opener="" b i used=0 left=0 out=""
+  local more="[... cut. The rest: 5dive task show ${ident}]"
+  local -a part=()
+  body=$(db "SELECT COALESCE(body,'') FROM tasks WHERE id=${id};" 2>/dev/null || printf '')
+  [[ "$body" == *"--- Follow-up from "* || "$body" == *"Follows "* ]] || return 0
+  title=$(db "SELECT title FROM tasks WHERE id=${id};" 2>/dev/null || printf '')
+  carried=$(awk '!own && /^--- Still in force from /{own=$6; sub(/,$/, "", own)} own{print} own && /^--- End of what is still in force from / && $10 == own{exit}' <<<"$body")
+  # part[0] is everything before the first dated follow-up, then one part each, oldest first.
+  mapfile -d $'\x1e' -t part < <(printf '%s\n' "$body" | awk '
+    /^## COMPUTED GRADE \(DIVE-4825\)/ { table=1; fence=0; next }
+    table { if (/^```/ && ++fence == 2) table=0; next }
+    !own && /^--- Still in force from / { own=$6; sub(/,$/, "", own) }
+    own { if (/^--- End of what is still in force from / && $10 == own) own=""; next }
+    /^--- Follow-up from .*, 20[0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]Z:$/ { printf "\036" }
+    { print }')
+  for (( i=${#part[@]}-1; i>0; i-- )); do
+    b="${part[i]}"; b="${b%"${b##*[![:space:]]}"}"
+    (( ${#b} > 2100 )) && b="${b:0:2100}"$'\n'"$more"
+    if (( used + ${#b} > 14000 )); then left=$i; break; fi
+    used=$(( used + ${#b} )); out+="${b}"$'\n\n'
+  done
+  (( left )) && out+="[${left} older follow-up(s) NOT shown: 5dive task show ${ident}]"$'\n\n'
+  if [[ "$title" == "Follow-up: "* ]]; then
+    opener=$(awk '/^Follows [A-Za-z0-9_]+-[0-9]+: /{found=1; exit} {t=t $0 "\n"} END{if(found) printf "%s", t}' <<<"${part[0]:-}")
+    opener="${opener%"${opener##*[![:space:]]}"}"
+    (( ${#opener} > 2100 )) && opener="${opener:0:2100}"$'\n'"$more"
+    [[ -n "$opener" ]] && out+="The follow-up that opened this row:"$'\n'"${opener}"$'\n\n'
+  fi
+  if [[ -n "$carried" ]]; then
+    (( ${#carried} > 13000 )) && carried="${carried:0:13000}"$'\n'"$more"
+    out+="${carried}"$'\n\n'
+  fi
+  [[ -n "$out" ]] || return 0
+  printf '%s\n%s' "OWNER FOLLOW-UPS (DIVE-12235; asked after the job was written, newest first). CHECK EACH ONE. Where two conflict the newest wins, and a follow-up wins over the acceptance criteria above. A note that only reports or hands over asks for nothing:" "${out%$'\n\n'}"
+}
 # ── DIVE-4831 — THE PACKET'S SHA IS READ FROM THE FORGE, NOT FROM THE BOARD ──
 #
 # `delivered_sha` is a column the board wrote at some earlier delivery. Three
@@ -1638,6 +1690,7 @@ cmd_task_grade_context() {
   # delimiter is NOT the fix here: it would turn every one of those expansions into
   # literal text and emit a packet naming no task, no tree and no sha.
   criteria_b=$(printf '%s' "$criteria" | head -c 16384)
+  local followups=""; followups=$(_task_grade_followups "$id" "$ident" 2>/dev/null || printf '')
   # DIVE-4899: the tree below is the PRIMARY's. A companion bound beside it is
   # part of the same delivery and owes the same grade, so the packet names each
   # one rather than letting the grader read one tree as the whole change.
@@ -1659,7 +1712,9 @@ PR_HEAD_CHECK: ${_sha_state}${_pr_head:+ (pull-request head ${_pr_head:0:12})}${
 ${_gc_comp}
 ACCEPTANCE CRITERIA (bounded at 16384 bytes):
 ${criteria_b}
-
+${followups:+
+${followups}
+}
 DELIVERY CLAIM BLOCK (the CHECKED lines are the commands and reported outputs to re-run):
 ${claim}
 ${ctable:+
