@@ -131,7 +131,7 @@ jobs:
           bash tests/browser_mirror.sh run
           browser_plugin_unit.sh browser_connect_request_unit.sh browser_reflex_propose_unit.sh
           browser_tmpdir_unit.sh browser_input_drive_unit.sh browser_routine_delta_unit.sh
-          browser_probe_timeout_unit.sh browser_served_probe_unit.sh browser_launch_env_unit.sh
+          browser_probe_timeout_unit.sh browser_probe_late_signin_unit.sh browser_served_probe_unit.sh browser_launch_env_unit.sh
           browser_act_upload_unit.sh browser_act_show_expect_unit.sh browser_signin_form_unit.sh
           browser_read_lists_unit.sh browser_pay_checkout_unit.sh browser_fetch_nudge_unit.sh
           browser_finish_check_unit.sh browser_lease_wait_unit.sh

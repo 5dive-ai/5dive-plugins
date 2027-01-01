@@ -748,7 +748,8 @@ async function serveMode(profile, sock, broker, input) {
       try {
         if (behalf) brokerCall(['_broker-audit', site, req.op, String(req.url || '')], behalf);
         if (input) await inputRequest(ctx, profile, req, send, end, behalf);
-        else if (req.op === 'probe') await probeRequest(ctx, req, send, end, profile, cdpHand);
+        else if (req.op === 'probe') await probeRequest(ctx, req, send, end, profile, cdpHand,
+          behalf ? (why) => brokerCall(['_broker-audit', site, 'signed-out', why], behalf) : null);
         else if (req.op === 'tree') await treeRequest(ctx, req, send, end, profile, cdpHand);
         else if (req.op === 'snapshot') await snapshotRequest(ctx, req, send, end, profile, cdpHand);
         else if (req.op === 'render') await renderRequest(ctx, req, send, end, profile, cdpHand);
@@ -1042,7 +1043,21 @@ function samePage(a, b) {
   catch (e) { return false; }
 }
 
-async function probeRequest(ctx, req, send, end, profile, cdpHand) {
+// WHAT A SIGNED-OUT PAGE LEAVES BEHIND (DIVE-12265). "Logged out" alone cannot
+// tell a login the SITE ended from a cookie this browser lost. So a probe notes the
+// NAMES of the cookies it went in with, never a value, and every 401/403 the
+// site itself answered, as a path with no query and no long (token-like) part.
+const plainPath = (u) => {
+  try { return new URL(u).pathname.split('/').map(x => (x.length > 24 ? '…' : x)).join('/').slice(0, 80); } catch (e) { return ''; }
+};
+async function cookieNames(ctx, url) {
+  try {
+    const all = await within(1000, Promise.resolve(ctx.cookies(url)), 'cookies timed out');
+    return [...new Set(all.map(c => String(c.name).replace(/[^\w.-]/g, '').slice(0, 40)))].sort().slice(0, 40);
+  } catch (e) { return null; }   // could not look: not the same as "none"
+}
+
+async function probeRequest(ctx, req, send, end, profile, cdpHand, auditOut) {
   if (typeof req.url !== 'string' || !/^https?:\/\//.test(req.url)) {
     send({ t: 'err', msg: 'probe needs an http(s) url to load' }); return end(E_NOTHING_RAN);
   }
@@ -1064,7 +1079,26 @@ async function probeRequest(ctx, req, send, end, profile, cdpHand) {
   const hardMs = Number(req.hard) > 0 ? Math.min(Number(req.hard), PROBE_HARD_MS) : PROBE_HARD_MS;
   const t0 = Date.now();
   const left = () => hardMs - (Date.now() - t0);
-  const deadline = (positive || landed)
+  // AN APP THAT DRAWS ITS SIGN-IN LATE (DIVE-12265): SMMplanner's shell holds no
+  // login state and its form came 0.9-8 s after DCL, so the one look at 800 ms
+  // read a dead login as alive. Its adapter says so (`draws_late`), and the look
+  // goes on for the signed-out marker. A live login never shows one, so where the
+  // adapter names the call the app asks "who am I" with (`session_api`, refused
+  // whenever signed out), its success ends the wait once the app has drawn.
+  const late = !!req.late, undrawn = reOf(req.undrawn), sessionApi = reOf(req.session_api);
+  const drawn = (html) => !(undrawn && undrawn.test(html)) && !emptyDocument(html);
+  const refused = new Set();
+  let apiOk = false, cookies = null;
+  const onResponse = (r) => {
+    try {
+      const code = r.status(), u = r.url();
+      if (!frontTab.onSite(u, host)) return;
+      if ((code === 401 || code === 403) && refused.size < 8) refused.add(`${code} ${plainPath(u)}`);
+      if (sessionApi && code >= 200 && code < 300 && r.request().method() === 'GET' && sessionApi.test(u)) apiOk = true;
+    } catch (e) { /* evidence only */ }
+  };
+  const listen = (p) => { try { p.on('response', onResponse); } catch (e) { /* evidence only */ } };
+  const deadline = (positive || landed || late)
     ? Math.max(settle, Number(req.wait) > 0 ? Number(req.wait) : PROBE_WAIT_MS)
     : settle;
   const step = Math.min(Number(process.env.FIVEDIVE_BROWSER_PROBE_POLL_MS || 400), Math.max(1, deadline));
@@ -1074,7 +1108,8 @@ async function probeRequest(ctx, req, send, end, profile, cdpHand) {
   const outRe = reOf(until.logged_out), challengeRe = reOf(until.challenge);
   let page, reused = false, over = false, movedFrom = '';
   const urlNow = () => { try { return page.url(); } catch (e) { return ''; } };
-  const said = (html) => (html !== null && marks.some(r => r.test(html))) || (!!landed && landed.test(urlNow()));
+  const said = (html) => (html !== null && marks.some(r => r.test(html))) || (!!landed && landed.test(urlNow()))
+    || (late && apiOk && html !== null && drawn(html));
   // A SIGN-IN FORM ON ANOTHER ADDRESS IS NOT THE PROFILE'S ANSWER (DIVE-12205). The
   // reused tab is read where it stands, and Telegram Web's `?account=2` of an empty
   // second slot is a QR page in a profile that is signed in: it read "logged out",
@@ -1097,6 +1132,7 @@ async function probeRequest(ctx, req, send, end, profile, cdpHand) {
     return now === null ? contentSettled(page, Math.min(NAV_SETTLE_MS, left())) : now;
   };
   const work = (async () => {
+    if (req.report_url) cookies = await cookieNames(ctx, req.url);   // before the page can clear them
     const existing = singleTab ? siteTab(ctx, host) : null;
     if (existing) {
       // ONE TAB PER SINGLE-TAB SITE (DIVE-10842): read the tab already on the
@@ -1104,6 +1140,7 @@ async function probeRequest(ctx, req, send, end, profile, cdpHand) {
       // into "[Inactive] Many sessions... Reload App") and close any strays.
       reused = true;
       page = existing;
+      listen(page);
       await closeSiteStrays(ctx, host, existing);
       if (startNav.promise && !startNav.done && (startNav.page === existing || (!startNav.page && frontTab.onSite(startNav.url, host)))) {
         try { await within(Math.max(1, Math.min(Number(process.env.FIVEDIVE_BROWSER_PROBE_TIMEOUT || 20000), left())), startNav.promise, 'start navigation timed out'); }
@@ -1145,6 +1182,7 @@ async function probeRequest(ctx, req, send, end, profile, cdpHand) {
     }
     page = scratch(popup.mine(await ctx.newPage()));
     if (over) return null;
+    listen(page);
     page.setDefaultTimeout(Math.max(1, Math.min(Number(process.env.FIVEDIVE_BROWSER_PROBE_TIMEOUT || 20000), left())));
     // A REDIRECT THAT INTERRUPTS THE LOAD IS THE LOAD (DIVE-6795's goTo), which
     // the admin's own hop to /store/<id> can do.
@@ -1183,6 +1221,12 @@ async function probeRequest(ctx, req, send, end, profile, cdpHand) {
     // it reaches the caller's stderr and never the document it greps.
     if (req.report_url) send({ t: 'log', line: `5dive-probe-final-url: ${finalUrl}` });
     if (req.report_url && movedFrom) send({ t: 'log', line: `5dive-probe-moved-from: ${movedFrom}` });
+    if (req.report_url) {
+      const why = `cookies: ${cookies === null ? 'not read' : cookies.join(' ') || 'none'}; refused by the site: ${[...refused].join(', ') || 'none'}`;
+      send({ t: 'log', line: `5dive-probe-signin-evidence: ${why}` });
+      // A brokered seat cannot write the owner's audit file, so the owner's daemon does.
+      if (auditOut && outRe && outRe.test(html) && !(challengeRe && challengeRe.test(html))) auditOut(why);
+    }
     send({ t: 'out', data: html.endsWith('\n') ? html : html + '\n' });
     end(0);
   } catch (e) {
@@ -1191,6 +1235,7 @@ async function probeRequest(ctx, req, send, end, profile, cdpHand) {
     end(E_FAILED);
   } finally {
     over = true;
+    if (reused && page) { try { page.off('response', onResponse); } catch (e) { /* only a listener */ } }
     // The abandoned work may still reject once its tab is gone; that is expected.
     work.catch(() => {});
     // NEVER WAIT ON THE CLOSE: a tab whose script never yields can hold close()

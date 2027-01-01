@@ -451,6 +451,15 @@ without a scheduled probe the agent finds out **mid-publish**. So:
   uses both. Every served probe also has one hard deadline (`FIVEDIVE_BROWSER_PROBE_HARD_MS`,
   default 35000): past it the probe answers, its tab is closed, and the session is free again. A
   page that is mid-redirect when it is read is looked at again, not reported as a failed load.
+- **An app that draws its sign-in form late says so** (DIVE-12265): with only a signed-out marker, one
+  look at 0.8 s read a signed-out SMMplanner as `authenticated`. `probe.draws_late: true` keeps the served
+  probe looking for that marker up to its wait, and a page that still has not drawn is `UNKNOWN`.
+  `probe.undrawn_when_dom_matches` names the app's own loader (a cookie banner over a spinner is not a drawn
+  page); `probe.session_api_matches` names the app's "who am I" call, refused whenever signed out, whose success
+  ends the wait once the page has drawn. Prefer `logged_in_when_dom_matches` where a signed-in page was measured.
+- **A logged-out read in the served browser says what it saw** (DIVE-12265): a `signed-out` row in
+  `<profile>/.5dive-audit.jsonl` with the cookie names the probe went in with (never a value) and the site's own
+  401/403 answers (path only). The login cookie missing = this browser lost it; there and refused = the site ended it.
 - **`status` looks again in a served browser when the quick look saw nothing** (DIVE-10556). On an adapter
   with `probe.wait_ms`, a cold probe that shows neither marker starts the served browser the way an act
   does (private: no broker, no offer), probes there with that wait, and stops it again. A browser
