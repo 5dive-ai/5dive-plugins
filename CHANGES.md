@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Fixed — browser 1.121.2: a signed-out SMMplanner or X no longer reads "authenticated" (DIVE-12265)
+
+- `plugins/browser` synced from 5dive-ai/5dive-browser 1.121.2 (`bash tests/browser_mirror.sh sync`). Those two sites draw their sign-in form seconds after the page loads, and the check in an open browser looked once at 0.8 s. It now keeps looking for the form, and a page that never finishes drawing is UNKNOWN. Every other site keeps its quick look.
+- A "logged out" verdict in an open browser now records the names of the login's cookies, never a value, and any 401/403 from the site, so a login the site ended can be told from a lost cookie.
+- A live X login's check in an open browser now takes about 8 seconds.
+
 ### Added — telegram 0.5.178, telegram-codex 0.5.88: an owner who writes to a busy agent hears back within seconds (DIVE-12251)
 
 - Off for everyone until the host names the agent in `/etc/5dive/busy-reply` (agent names, or `*`). Two of our own agents run it first.

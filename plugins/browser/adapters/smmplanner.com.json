@@ -4,6 +4,11 @@
   "probe": {
     "url": "https://smmplanner.com/home/posts",
     "logged_out_when_dom_matches": "type=[\"']?password",
+    "draws_late": true,
+    "wait_ms": 12000,
+    "undrawn_when_dom_matches": "id=\"smmplanner-front\">((<!--[^>]*-->)*</div>|<div class=\"MuiContainer-root[^\"]*\"><div class=\"[^\"]*\"><div class=\"[^\"]*\"><span class=\"MuiCircularProgress-root)",
+    "session_api_matches": "^https://smmplanner\\.com/api/v1/users/me([?]|$)",
+    "_comment_late": "DIVE-12265, measured signed out 2027-01-01 in a real Chrome: the form is drawn 0.9-4.1 s after the DOM is ready, 8.1 s on a busy browser. Until then #smmplanner-front is empty, then a full-page spinner ('Loading') under a cookie banner, which has text and a button: that is what undrawn_when_dom_matches names. The app asks /api/v1/users/me who it is and is answered 401 whenever signed out, so a 2xx there ends the wait. UNMEASURED: that a live login gets a 2xx there; if it does not, its check only takes the full wait_ms.",
     "_comment": "UNMEASURED HALF: no SMMplanner login exists here, so the signed-in render of /home/posts (the post list) was not observed; a post list has no password field. If one ever shows, status reads 'session expired' and asks a person — never 'authenticated' on a logged-out page.",
     "challenge_when_dom_matches": "(hcaptcha|cf-challenge|/checkpoint/challenge|two-factor|verify-your-identity)",
     "_comment_challenge": "NO BARE g-recaptcha HERE, same trap as reddit.com: the sign-in page loads Google's INVISIBLE reCAPTCHA (<textarea name=\"g-recaptcha-response\">, 6 matches on the plain logged-out page), and the probe tests challenge FIRST, so the default list would have read a plain sign-in page as a robot check. This is the default list minus g-recaptcha."

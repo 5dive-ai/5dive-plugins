@@ -3127,6 +3127,20 @@ _site_probe_wait_ms() {
   w=$(jq -r '.probe.wait_ms // empty' "$a" 2>/dev/null)
   [[ "$w" =~ ^[0-9]{1,5}$ ]] && echo "$w"
 }
+# AN APP THAT DRAWS ITS SIGN-IN FORM LATE (DIVE-12265). With only a signed-out
+# marker, "not there" meant "signed in", read 0.8 s after load. SMMplanner's form
+# came 0.9-8 s after it, so a dead login read authenticated. `draws_late` says: keep
+# looking for the marker up to the probe's wait, and a page that still has not
+# drawn is UNKNOWN. `undrawn_when_dom_matches` is what its loader looks like (a
+# cookie banner over a spinner is not "drawn"); `session_api` is the app's own "who
+# am I" call, refused whenever signed out, whose success ends the wait early.
+_late_json() {  # <site> -> '{}' or '{"late":true[,"undrawn":"…"][,"session_api":"…"]}'
+  local a; a="$(_adapter_path "$1")"
+  [[ -f "$a" ]] || { printf '{}\n'; return 0; }
+  jq -c '.probe // {} | if .draws_late == true then {late:true}
+    + (if .undrawn_when_dom_matches then {undrawn:.undrawn_when_dom_matches} else {} end)
+    + (if .session_api_matches then {session_api:.session_api_matches} else {} end) else {} end' "$a" 2>/dev/null || printf '{}\n'
+}
 # ONE TAB PER SITE (DIVE-10842). Some web apps (Telegram Web /a/ and /k/) hold
 # an origin-wide single-tab lock: opening a second tab for a probe, read or
 # render kicks the live tab into "[Inactive] Many sessions... Reload App".
@@ -3819,6 +3833,7 @@ _probe() {
   local positive; positive=$(_site_logged_in_marker "$site")
   local landed; landed=$(_site_logged_in_url "$site")
   local challenge; challenge=$(_site_challenge_marker "$site")
+  local late; late=$(_late_json "$site"); [[ -n "$late" ]] || late='{}'
   # THE GENERIC CHECK (DIVE-4943 scope 2), and only for a page verb's gate: with no
   # adapter, the one thing we can still recognise is a page that is VISIBLY a
   # sign-in — a password field, or a form that posts to a login/session/auth path.
@@ -3851,9 +3866,9 @@ _probe() {
       # the verdict below is still made HERE, by grep, on the document it sends
       # back. Two regex engines must never both be allowed to decide a login.
       _daemon_call "$dir" "$(jq -nc --arg u "$url" --arg o "$marker" --arg i "$positive" \
-            --arg c "$challenge" --arg l "$landed" --argjson w "$total" --argjson sgl "$(_single_tab_json "$site")" \
+            --arg c "$challenge" --arg l "$landed" --argjson w "$total" --argjson sgl "$(_single_tab_json "$site")" --argjson late "$late" \
             '{op:"probe", url:$u, wait:$w, until:({logged_out:$o, logged_in:$i, challenge:$c}
-              + (if $l == "" then {} else {logged_in_url:$l} end)), report_url:true} + $sgl')" \
+              + (if $l == "" then {} else {logged_in_url:$l} end)), report_url:true} + $sgl + $late')" \
           >"$dom" 2>"$dom.err"
       rc=$?
     else
@@ -3984,6 +3999,13 @@ _probe() {
   local moved=""; (( warm )) && moved=$(sed -n 's/^5dive-probe-moved-from: //p' "$dom.err" 2>/dev/null | tail -1)
   [[ -n "$moved" && "$verdict" == authenticated ]] \
     && printf '%s: the open %s tab was on a sign-in form at %s; this profile is signed in, so the tab is now on %s\n' "$PROG" "$site" "$moved" "$url" >&2
+  # DIVE-12265: a late-drawing app that has not drawn has said nothing about its login.
+  local undrawn=0 umark evid=""
+  if [[ -z "$verdict" && "$late" != '{}' ]]; then
+    umark=$(jq -r '.undrawn // empty' <<<"$late")
+    { [[ -n "$umark" ]] && grep -qiE "$umark" "$dom"; } || _empty_capture "$dom" && undrawn=1
+  fi
+  (( warm )) && evid=$(sed -n 's/^5dive-probe-signin-evidence: //p' "$dom.err" 2>/dev/null | tail -1)
   rm -f "$dom" "$dom.err"
   local via=headless; (( warm )) && via=served
   case "$verdict" in
@@ -4006,6 +4028,9 @@ _probe() {
       # DIVE-7881: the kind is in the words, for the page verbs (_challenge_state_kind).
       echo "CHALLENGE — a $ckind check is on the page (the agent clears it itself; it asks you first only where you turned that stop on: 5dive browser gate)"; return 1 ;;
     expired)
+      # Why it ended, for whoever reads it later (DIVE-12265): cookie names and the
+      # site's own refusals. A brokered seat's row is written by the owner's daemon.
+      [[ -n "$evid" ]] && (( ! _SITE_BROKERED )) && _audit_row "$dir" signed-out "$evid"
       _signed_in_forget "$dir"; _owner_done_forget "$dir"
       _stamp "$dir" expired; echo "session expired — human action required${gwhy:+ (generic check: $gwhy)}"; return 1 ;;
     authenticated)
@@ -4063,7 +4088,9 @@ _probe() {
   # a logged-in page looks like and the page never showed it inside the budget,
   # the honest answer is that we could not read the state — never `authenticated`
   # by elimination, which is exactly the inference a single-page app breaks.
-  if [[ -n "$positive" || -n "$landed" ]]; then
+  if [[ -n "$positive" || -n "$landed" ]] || (( undrawn )); then
+    local unsaid="the page never showed either the signed-in or the signed-out marker"
+    (( undrawn )) && unsaid="the page never finished drawing, neither its sign-in form nor a signed-in page,"
     # A QUICK LOOK THAT SAW NOTHING IS NOT YET AN ANSWER (DIVE-10556): see
     # _probe_served_look. Only `status` asks for it, and it answers here.
     local swhy="" sl="" slrc=0 sfailed=0
@@ -4078,12 +4105,12 @@ _probe() {
     # the same login signed in and ran: an agent believed the line and asked its
     # owner to connect again, 31 times in 1.5 h on wry-rune (box report 3331).
     if (( warm )); then
-      echo "UNKNOWN (the page never showed either the signed-in or the signed-out marker within ${total}ms in the served browser — the state could not be read; acting verbs stay refused)"
+      echo "UNKNOWN ($unsaid within ${total}ms in the served browser — the state could not be read; acting verbs stay refused)"
     elif (( ! sfailed && ! _SITE_BROKERED )) && [[ "${FIVEDIVE_BROWSER_ACT_KEEP:-1}" == 1 && "$(_site_drive "$site")" == cdp ]] && _retry_possible; then
       # The same tests _act_keep_page makes before it starts one.
-      echo "UNKNOWN (the page never showed either the signed-in or the signed-out marker within ${total}ms in a quick look — not a stop sign: an act on $site starts a served browser and checks again there)"
+      echo "UNKNOWN ($unsaid within ${total}ms in a quick look — not a stop sign: an act on $site starts a served browser and checks again there)"
     else
-      echo "UNKNOWN (the page never showed either the signed-in or the signed-out marker within ${total}ms${swhy:+, and no served browser looked longer: $swhy} — the state could not be read; acting verbs stay refused)"
+      echo "UNKNOWN ($unsaid within ${total}ms${swhy:+, and no served browser looked longer: $swhy} — the state could not be read; acting verbs stay refused)"
     fi
     return 0
   fi
@@ -5613,7 +5640,8 @@ cmd_capture() {
       _daemon_call "$dir" "$(jq -nc --arg u "$url" --arg o "$(_site_logged_out_marker "$site")" \
             --arg i "$(_site_logged_in_marker "$site")" --arg c "$(_site_challenge_marker "$site")" \
             --argjson w "${FIVEDIVE_BROWSER_PROBE_WAIT_MS:-8000}" --argjson sgl "$(_single_tab_json "$site")" \
-            '{op:"probe", url:$u, wait:$w, until:{logged_out:$o, logged_in:$i, challenge:$c}} + $sgl')" \
+            --argjson late "$(_late_json "$site")" \
+            '{op:"probe", url:$u, wait:$w, until:{logged_out:$o, logged_in:$i, challenge:$c}} + $sgl + $late')" \
         >"$out/signed-in.html" 2>/dev/null )
     irc=$?
   else
