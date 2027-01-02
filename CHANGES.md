@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Fixed — dashboard 0.5.63, teams 0.8.1: a long message reaches the agent whole (DIVE-12328)
+
+- On a session where the message is typed in (channels are off), anything over 6,000 characters was cut and the sender was not told. It is now typed whole, up to 30,000 characters, in pieces. About 6,000 characters of Chinese were over what the terminal takes in one go, so that message did not arrive at all; now it does.
+- Dashboard: the agent is told which folder the owner's Files opens on, and to keep files there when asked. Before, it could say "saved in your Files" about a folder of its own.
+
 ### Fixed — devteam 0.4.17, buzz 0.2.4: run helpers in isolated mode (DIVE-12297)
 
 - The python helpers start in python's isolated mode, so they behave the same from any folder. Nothing changes in what the commands do.
