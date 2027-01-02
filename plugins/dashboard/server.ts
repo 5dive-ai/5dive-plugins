@@ -181,6 +181,9 @@ const API_BASE = resolveApiBase()
 // (install/update.sh create it 2775 claude:claude). Reply attachments are
 // copied here so the dashboard download always resolves.
 const OUTBOX_DIR = process.env.DASHBOARD_OUTBOX ?? '/home/claude/chat-downloads'
+// DIVE-12328: the app's Files opens on that folder. Agents said "saved in your Files" about a
+// folder of their own, which the owner cannot find.
+const OWNER_FILES_RULE = `The owner's Files (in the app: Your server › Files) opens on ${OUTBOX_DIR}. A file you attach to a reply is there by itself; save anything else they ask to keep there too. Never say a file is in their Files when it is anywhere else.`
 // DIVE-6816: a chat-only self-hosted box (chatonly.ts). The marker is read on
 // every use, so a box linked or unlinked while this runs follows it.
 const CHAT_ONLY_MARKER = process.env.DASHBOARD_CHAT_ONLY_MARKER ?? '/etc/5dive/chat-only'
@@ -497,6 +500,8 @@ const mcp = new Server(
       // DIVE-10516: no progress lines in the owner's chat.
       OWNER_CHAT_RULE,
       '',
+      OWNER_FILES_RULE,
+      '',
       'If the message carries an "[Attached file: <path>]" line, read that path. To share a file back, pass its absolute path in the reply files array.',
       '',
       'Voice notes: a message whose text starts with "[voice note]" was SPOKEN by the person; the rest is its transcript. If it carries a "[Voice note: <path>]" line instead, run `5dive-transcribe <path>` first and answer what it says. Answer a voice note FIRST, before any other tool, with ONE reply call that sets voice: true, in one to three short spoken sentences with no lists, links or code. Do not send a reply before that one to say what you are about to do: every reply to a voice note is spoken. Do not run 5dive-speak yourself. A typed message gets text only.',
@@ -505,6 +510,8 @@ const mcp = new Server(
       '',
       // DIVE-10516: no progress lines in the owner's chat.
       OWNER_CHAT_RULE,
+      '',
+      OWNER_FILES_RULE,
       '',
       'Inbound arrives as <channel source="dashboard" chat_id="dashboard" message_id="..." user="..." ts="...">. Pass chat_id back to reply (which also accepts an optional buttons array of 1–10 tap labels and returns "sent (id: <N>)"), react (with chat_id, message_id, emoji), or edit_message (with chat_id, message_id, text to edit one of your own messages in place). If the tag has image_path, Read that path (an uploaded file). To share a file back, pass its absolute path in the reply files array — the dashboard serves it as a download.',
       '',
