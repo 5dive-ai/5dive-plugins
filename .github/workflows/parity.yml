@@ -75,6 +75,9 @@ jobs:
       # silence, not a green.
       - name: devteam core files harness
         run: bash tests/devteam_core_unit.sh
+      # DIVE-12320: no python3 call of the devteam, buzz and crew commands without -I.
+      - name: helpers isolated mode harness
+        run: bash tests/helpers_isolated_mode_unit.sh
       # DIVE-9324: `5dive partner hire` moved here from the CLI (plugins/hosted),
       # and its harness came with it.
       - name: hosted plugin harness
