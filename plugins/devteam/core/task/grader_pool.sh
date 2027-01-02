@@ -194,7 +194,7 @@ cmd_task_grader_replay() {
               WHERE kind IN ('task.delivered','task.done','task.rejected')
                 AND ts >= datetime('now','-${days} days')
               ORDER BY ts, id;")
-  printf '%s\n' "$rows" | python3 -c '
+  printf '%s\n' "$rows" | python3 -I -c '
 import sys, datetime as dt, json as J
 cap=int(sys.argv[1]); days=int(sys.argv[2]); want_json=sys.argv[3]=="1"
 svc=float(sys.argv[4]) if len(sys.argv)>4 and sys.argv[4] else None

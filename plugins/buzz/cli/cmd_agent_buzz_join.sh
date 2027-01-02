@@ -74,7 +74,7 @@ print("%064x" % pt[0])
 '
 
 # <hex private key on stdin> -> 64-char x-only pubkey hex on stdout
-_buzz_xonly_pubkey() { python3 -c "$_BUZZ_XONLY_PY"; }
+_buzz_xonly_pubkey() { python3 -I -c "$_BUZZ_XONLY_PY"; }
 
 # ---------------------------------------------------------------------------
 # Run the buzz binary as the agent user.
@@ -120,7 +120,7 @@ _buzz_cli() { # <runas> <bin> <relay> <key> <buzz args...>
 # Pull one field out of a buzz JSON array/object without assuming jq can see a
 # file only the agent user can read (this parses a string we already hold).
 _buzz_pick() { # <python expr over `d`> ; json on stdin
-  python3 -c "
+  python3 -I -c "
 import json, sys
 try:
     d = json.load(sys.stdin)
@@ -181,7 +181,7 @@ _buzz_lists_channel_id() { # <cid> ; json on stdin
   local cid="$1" body verdict
   [[ -n "$cid" ]] || return 1
   body=$(cat)
-  verdict=$(python3 -c "
+  verdict=$(python3 -I -c "
 import json, sys
 want = sys.argv[1]
 try:
@@ -210,7 +210,7 @@ print('HIT' if want in set(ids(rows)) else 'MISS')
 
 # channel_id for <name> in a \`channels list\` payload, or empty.
 _buzz_channel_id() { # <name> ; json on stdin
-  python3 -c "
+  python3 -I -c "
 import json, sys
 want = sys.argv[1]
 try:
@@ -233,7 +233,7 @@ for r in rows:
 # NAMED after a uuid. Name match first: a relay is free to reuse a string in
 # both fields and the name is what the operator meant.
 _buzz_channel_ref_id() { # <name-or-id> ; json on stdin
-  python3 -c "
+  python3 -I -c "
 import json, sys
 want = sys.argv[1]
 try:
@@ -266,7 +266,7 @@ _buzz_set_channel_ids() { # <runas> <cfg-path> <ids-csv> <names-csv>
   local runas="$1" cfg="$2" ids="$3" names="$4"
   local -a pre=()
   [[ "$runas" != "$(id -un)" ]] && pre=(sudo -u "$runas")
-  "${pre[@]}" env CFG="$cfg" IDS="$ids" NAMES="$names" python3 -c '
+  "${pre[@]}" env CFG="$cfg" IDS="$ids" NAMES="$names" python3 -I -c '
 import json, os, sys
 path = os.environ["CFG"]
 with open(path) as f:
@@ -318,7 +318,7 @@ _buzz_server_owner_file() { printf '%s/buzz/owner.json\n' "$STATE_DIR"; }
 # or nothing — never fails the caller, because "absent" is a normal answer here.
 _buzz_read_owner_key() { # <user> <file>
   local out
-  out=$(sudo -u "$1" python3 -c "
+  out=$(sudo -u "$1" python3 -I -c "
 import json, sys
 try:
     print(json.load(open(sys.argv[1])).get('private_key', '') or '')
@@ -369,7 +369,7 @@ _buzz_server_owner_key() { # [rotate]
   pub=$(printf '%s' "$key" | _buzz_xonly_pubkey) || return 1
   # Root-owned, 0600, and the key is never an argv element — the same discipline
   # config.json and the mirrors below are written with.
-  printf '%s' "$key" | env OWNER_FILE="$file" PUB="$pub" python3 -c '
+  printf '%s' "$key" | env OWNER_FILE="$file" PUB="$pub" python3 -I -c '
 import json, os, sys
 key = sys.stdin.read().strip()
 path = os.environ["OWNER_FILE"]
@@ -395,7 +395,7 @@ _buzz_owner_key() { # <name> <user> [rotate]
   state=$(_buzz_state_dir "$name")
   key=$(_buzz_server_owner_key "$rotate") || return 1
   pub=$(printf '%s' "$key" | _buzz_xonly_pubkey) || return 1
-  printf '%s' "$key" | sudo -u "$user" env STATE="$state" PUB="$pub" python3 -c '
+  printf '%s' "$key" | sudo -u "$user" env STATE="$state" PUB="$pub" python3 -I -c '
 import json, os, sys
 key = sys.stdin.read().strip()
 state = os.environ["STATE"]
@@ -454,7 +454,7 @@ _buzz_dm_id_for() { # <runas> <bin> <relay> <owner_key> <owner_pub> <agent_pub> 
   # 1. the cheap answer, if the relay ever serves it.
   body=$(_buzz_cli "$user" "$bin" "$relay" "$okey" dms list 2>/dev/null) || body=""
   if [[ -n "$body" ]]; then
-    found=$(APUB="$apub" python3 -c "
+    found=$(APUB="$apub" python3 -I -c "
 import json, os, sys
 want = os.environ['APUB']
 try:
@@ -809,7 +809,7 @@ _buzz_owner() {
   # The three fields the Buzz apps decode, and only those (DIVE-3300). `nsec` is
   # the bech32 form the app's importer expects; `pubkey` is derived from the same
   # key rather than copied, so the pair cannot drift.
-  RELAY="$relay" python3 -c "
+  RELAY="$relay" python3 -I -c "
 import json, os, sys
 d = json.load(sys.stdin)
 key = d['private_key']

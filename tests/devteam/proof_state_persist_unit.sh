@@ -200,7 +200,7 @@ fi
 
 # --- Case 6: the payload carries a publisher IDENTITY ------------------------
 # cliVersion DATES the artifact; it does not identify the machine that wrote it.
-awk "/python3 <<'PROOFPY'/{f=1;next} f&&/^PROOFPY\$/{f=0} f" src/cmd_proof.sh > "$TMP/proof.py"
+awk "/python3 (-I )?<<'PROOFPY'/{f=1;next} f&&/^PROOFPY\$/{f=0} f" src/cmd_proof.sh > "$TMP/proof.py"
 [ -s "$TMP/proof.py" ] || bad_t "extract payload builder" "empty"
 WD="$TMP/wd"; mkdir -p "$WD"
 run_build() { # <extra env assignments via caller env> ; runs in $WD

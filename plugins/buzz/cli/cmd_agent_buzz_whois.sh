@@ -135,7 +135,7 @@ if len(out) != 32:
     sys.exit("npub payload is not 32 bytes")
 print(out.hex())
 '
-_buzz_npub_to_hex() { python3 -c "$_BUZZ_NPUB_DECODE_PY"; }
+_buzz_npub_to_hex() { python3 -I -c "$_BUZZ_NPUB_DECODE_PY"; }
 
 # ---------------------------------------------------------------------------
 # THE READER

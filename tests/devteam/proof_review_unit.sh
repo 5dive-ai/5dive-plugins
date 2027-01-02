@@ -23,7 +23,7 @@ cd "$(dirname "$0")/.."
 SRC=src/cmd_proof.sh
 [[ -f "$SRC" ]] || SRC=../plugins/devteam/core/cmd_proof.sh   # run in place from the plugins repo
 TMP="$(mktemp -d /tmp/proof-review.XXXXXX)"
-awk "/python3 <<'REVIEWPY'/{f=1;next} f&&/^REVIEWPY\$/{f=0} f" "$SRC" > "$TMP/review.py"
+awk "/python3 (-I )?<<'REVIEWPY'/{f=1;next} f&&/^REVIEWPY\$/{f=0} f" "$SRC" > "$TMP/review.py"
 [[ -s "$TMP/review.py" ]] || { echo "FAIL - could not extract the REVIEWPY block from $SRC"; exit 1; }
 
 PASS=0; FAIL=0

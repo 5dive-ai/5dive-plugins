@@ -158,7 +158,7 @@ print("    wrote " + path)
   # `sudo -u` without a tty and with stdin piped is exactly the shape the rest of
   # agent_setup.sh uses (bash -s <<EOF), so no new privilege assumption here.
   printf '%s' "$key" | "${pre[@]}" env STATE="$state" RELAY="$relay" \
-      CHANS="$chans" POLL="$poll" BIN="$bin" python3 -c "$prog" >&2
+      CHANS="$chans" POLL="$poll" BIN="$bin" python3 -I -c "$prog" >&2
 }
 
 # The last mile, as its own step so the BRANCH is gradeable without a relay.
