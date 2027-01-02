@@ -686,7 +686,7 @@ _rv_offer_write() {  # _rv_offer_write <seat> <site> [input]
 _peercred_ok() {
   [[ -z "${FIVEDIVE_BROWSER_NO_BROKER:-}" ]] || return 1
   command -v python3 >/dev/null 2>&1 || return 1
-  python3 -c 'import socket; socket.SO_PEERCRED' >/dev/null 2>&1
+  python3 -I -c 'import socket; socket.SO_PEERCRED' >/dev/null 2>&1
 }
 
 # ---------------------------------------------------------- resolution order
@@ -1620,7 +1620,7 @@ _group_forget_cookies() {  # <group-dir> <site> -> 0 when they were cleared
   command -v python3 >/dev/null 2>&1 || return 1
   for db in "$gd/Default/Network/Cookies" "$gd/Default/Cookies"; do
     [[ -f "$db" ]] || continue
-    python3 - "$db" "$base" <<'PY' 2>/dev/null || return 1
+    python3 -I - "$db" "$base" <<'PY' 2>/dev/null || return 1
 import sqlite3, sys
 db, base = sys.argv[1], sys.argv[2]
 c = sqlite3.connect(db, timeout=5)
@@ -2532,7 +2532,7 @@ _heal_chrome_crash_dir() {  # <seat> -> "<moved-to>\t<owner>" when it moved one
   home=$(getent passwd "$seat" 2>/dev/null | cut -d: -f6)
   [[ "$uid" =~ ^[0-9]+$ && "$home" == /?* ]] || return 0
   command -v python3 >/dev/null 2>&1 || return 0
-  python3 - "$home" "$uid" 2>/dev/null <<'PY' || true
+  python3 -I - "$home" "$uid" 2>/dev/null <<'PY' || true
 import os, pwd, sys, time
 home, uid = sys.argv[1], int(sys.argv[2])
 D = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -7321,7 +7321,7 @@ _session_cookies_keep() {  # <profile-dir> [<seconds>]  (its Chrome has exited) 
   command -v python3 >/dev/null 2>&1 || { printf '%s: no python3 here, so a login that lasts only while the browser runs is lost on this restart.\n' "$PROG" >&2; return 1; }
   for db in "$d/Default/Network/Cookies" "$d/Default/Cookies"; do
     [[ -f "$db" ]] || continue
-    n=$(python3 - "$db" "$keep" 2>/dev/null <<'PY'
+    n=$(python3 -I - "$db" "$keep" 2>/dev/null <<'PY'
 import sqlite3, sys, time
 db, keep = sys.argv[1], int(sys.argv[2])
 c = sqlite3.connect(db, timeout=5)

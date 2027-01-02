@@ -17,8 +17,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * What on this phone is the owner's alone: the 5dive app, our signed-in pages, and an Approve / Decline / Allow
- * button in a chat or a notification. The server asks lib/owner.py the same thing before it sends a step; this
+ * What on this phone is the owner's alone: the 5dive app, our signed-in pages, and an answer in a chat or a
+ * notification (an Approve / Decline / Allow button, a button under a message, a task answered in words). The server asks lib/owner.py the same thing before it sends a step; this
  * is the copy a changed server cannot get round. Same list (res/raw/owner.txt), same answers: tests/owner_unit.py
  * runs both over the same screens. Nothing of Android in here, so that it can.
  */
@@ -29,6 +29,9 @@ final class Rule {
     static final String PAGE_HERE = "a 5dive page is on the screen, and only the owner uses it: press home first";
     static final String NOTE_TAP = "a 5dive notification is the owner's to tap";
     static final String ANSWER = "only the owner taps Approve, Decline or Allow here";
+
+    static final String BUTTON = "only the owner presses a button under a message here";
+    static final String TASK = "only the owner answers a task in a chat: clear the text box, or press home";
 
     /** One control on the screen. */
     static final class Node {
@@ -74,6 +77,17 @@ final class Rule {
         if (w.isEmpty() || w.split(" ").length > 6) return false;
         for (String p : of("yes")) if (w.equals(p) || w.startsWith(p + " ") || (p.charAt(0) >= '\u3000' && w.startsWith(p))) return true;
         return false;
+    }
+
+    /** A line that starts with a task's number: sent to a bot, it answers the task. */
+    boolean task(String text) {
+        Pattern p = Pattern.compile("^(?:" + String.join("|", of("task")) + ") ?[0-9]");
+        for (String line : text.split("\\R")) if (p.matcher(words(line)).find()) return true;
+        return false;
+    }
+    /** The first line of an ask, as the bot writes it: [DIVE-12]. */
+    private boolean ask(Node n) {
+        return Pattern.compile("\\[(?:" + String.join("|", of("task")) + ")-[0-9]+\\]", Pattern.CASE_INSENSITIVE).matcher(n.text + " " + n.desc).find();
     }
 
     /** {"my.5dive.ai", "/x"}, or two empty strings when it is not an address. */
@@ -159,6 +173,30 @@ final class Rule {
         return false;
     }
 
+    /** The text boxes, without a browser's address. */
+    private List<Node> boxes(Node root) {
+        List<Node> o = new ArrayList<>();
+        for (Node n : root.all()) if (n.edit && !of("bar").contains(n.id)) o.add(n);
+        return o;
+    }
+    /** An ask is quoted in the line right over the text box: what is sent next answers it. */
+    private boolean replying(Node root, Node box) {
+        int high = box.b - box.t;
+        for (Node n : root.all()) if (!n.edit && n.b - n.t <= high && box.t - 3 * high <= n.t && n.b <= box.b && ask(n)) return true;
+        return false;
+    }
+    /** A text box on the screen holds an answer to a task, ready to send. */
+    private boolean draft(List<Node> roots) {
+        for (Node r : roots) if (answersHere(r)) for (Node b : boxes(r)) if (task(b.text) || (!words(b.text).isEmpty() && replying(r, b))) return true;
+        return false;
+    }
+    /** A button that is part of a control with words of its own: a message and its buttons. */
+    private static boolean underMessage(List<Node> under) {
+        for (Node n : under) if (n.cls.endsWith("Button")) for (Node m : under)
+            if (m != n && !m.cls.equals("android.webkit.WebView") && !words(m.text + " " + m.desc).isEmpty() && m.all().contains(n)) return true;
+        return false;
+    }
+
     private static void under(Node n, int x, int y, List<Node> out) { if (n.holds(x, y)) out.add(n); for (Node k : n.kids) under(k, x, y, out); }
 
     private static final Pattern HOME = Pattern.compile("launcher|\\.home|quickstep|trebuchet");
@@ -172,9 +210,24 @@ final class Rule {
         under(root, x, y, under);
         boolean shade = among(root.pkg, "shade");
         if (shade) for (Node n : under) if (of("row").contains(n.id)) for (Node m : n.all()) if (named(m)) return NOTE_TAP;
+        if (shade) for (Node n : under) if (of("row").contains(n.id)) for (Node m : n.all()) if (ask(m)) for (Node u : under) if (u.cls.endsWith("Button")) return BUTTON;
         if (shade || HOME.matcher(root.pkg).find())
             for (Node n : under) if (of("name").contains(words(n.text)) || of("name").contains(words(n.desc))) return APP_OPEN;
+        // The keyboard's own Send is in another window than the text.
+        boolean box = false;
+        for (Node n : under) box |= n.edit;
+        if (!box && draft(roots)) return TASK;
         if (!answersHere(root)) return "";
+        String why = yesAt(under);
+        if (!why.isEmpty()) return why;
+        for (Node n : under) if (!n.edit && (task(n.text) || task(n.desc))) return TASK;
+        if (among(root.pkg, "chat") && underMessage(under)) return BUTTON;
+        if (among(root.pkg, "browser")) for (Node a : root.all()) if (ask(a))
+            for (Node n : under) if (n.cls.endsWith("Button") && !words(n.text + " " + n.desc).isEmpty()) return BUTTON;
+        return "";
+    }
+
+    private String yesAt(List<Node> under) {
         Node hit = null;
         for (Node n : under) {
             if (n.edit) continue;
@@ -193,10 +246,31 @@ final class Rule {
     /** A drag that stays on one button still presses it. */
     String swipe(List<Node> roots, int x, int y, int x2, int y2) {
         String a = tap(roots, x, y);
-        return a.isEmpty() || tap(roots, x2, y2).isEmpty() ? "" : a;
+        if (a.isEmpty() || tap(roots, x2, y2).isEmpty()) return "";
+        return !(a.equals(BUTTON) || a.equals(TASK)) || pressed(roots, x, y) == pressed(roots, x2, y2) ? a : "";
+    }
+    /** The smallest control under a point, or null. */
+    private static Node pressed(List<Node> roots, int x, int y) {
+        for (Node r : roots) if (r.holds(x, y)) {
+            List<Node> under = new ArrayList<>();
+            under(r, x, y, under);
+            Node hit = null;
+            for (Node n : under) if (n.click && (hit == null || n.area() < hit.area())) hit = n;
+            return hit;
+        }
+        return null;
+    }
+
+    String type(List<Node> roots, String text) {
+        for (Node r : roots) if (answersHere(r)) {
+            if (task(text)) return TASK;
+            for (Node b : boxes(r)) if (task(b.text + text) || task(text + b.text) || replying(r, b)) return TASK;
+        }
+        return "";
     }
 
     String enter(List<Node> roots) {
+        if (draft(roots)) return TASK;
         for (Node root : roots) for (Node n : root.all()) if (n.focus && !n.edit) {
             String why = tap(Collections.singletonList(root), (n.l + n.r) / 2, (n.t + n.b) / 2);
             if (!why.isEmpty()) return why;

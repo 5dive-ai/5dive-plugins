@@ -4,10 +4,10 @@
   <string name="service_about">Yapay zekâ çalışanınız bu ekranı görebilir, sizin için dokunup yazabilir. Siz açana kadar kapalıdır. Bağlıyken ekranda bir işaret görünür, Durdur ise onu anında bitirir.</string>
   <string name="unpaired_title">Kodu tarayın</string>
   <string name="unpaired_body">Yapay zekâ çalışanınızla konuştuğunuz uygulamada Ayarlar\'ı, sonra Telefon kontrolü\'nü açın. Kodu bu telefonun kamerasıyla tarayın.</string>
-  <string name="confirm_title">Yapay zekâ çalışanınız bu telefonu kullansın mı?</string>
-  <string name="confirm_body">Yalnızca sizin sunucunuza yanıt verir:\n%1$s</string>
   <string name="other_title">Bu sizin sunucunuz mu?</string>
   <string name="other_body">%1$s\n\nYalnızca bu adresi tanıyorsanız bağlanın. Bu telefonu görebilecek ve kullanabilecek.</string>
+  <string name="replace_title">Başka bir sunucu bağlansın mı?</string>
+  <string name="replace_body">Bu telefon şu an buna bağlı:\n%1$s\n\nBunun yerine şuna bağlanacak:\n%2$s\n\nYalnızca bu adresi tanıyorsanız bağlanın. Bu telefonu görebilecek ve kullanabilecek.</string>
   <string name="confirm_button">Bağlan</string>
   <string name="wait_title">Bağlanıyor…</string>
   <string name="switch_title">Tek bir anahtar kaldı</string>

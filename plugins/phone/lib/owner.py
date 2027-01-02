@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """What on the phone is the owner's alone (DIVE-11757): the 5dive app, our signed-in
-pages, and an Approve / Decline / Allow button in a chat or a notification. An AI
-employee that could tap those would be giving itself the owner's yes.
+pages, and an answer in a chat or a notification: an Approve / Decline / Allow button,
+a button under a message, a message that starts with a task's number, a reply to an ask.
+An AI employee that could send those would be giving itself the owner's yes.
 
 No policy and no approval turns this off, so nothing here reads one. The app on the
 phone holds the same rule (app/src/.../Rule.java, the same list, app/res/raw/owner.txt).
@@ -10,6 +11,7 @@ phone holds the same rule (app/src/.../Rule.java, the same list, app/res/raw/own
   owner.py screen <dump.xml> [<app>]    may this screen be used? <app> owns the task in front
   owner.py tap <dump.xml> <x> <y> [<x2> <y2>]   may this point be touched?
   owner.py enter <dump.xml>             may Enter be pressed on what is chosen?
+  owner.py type <dump.xml> <text>       may this be typed here?
 
 Exit 0: yes. Exit 3: no, and the reason is printed. Standard library only.
 """
@@ -34,6 +36,8 @@ PAGE_OPEN = "that 5dive page is the owner's to open"
 PAGE_HERE = "a 5dive page is on the screen, and only the owner uses it: press home first"
 NOTE_TAP = "a 5dive notification is the owner's to tap"
 ANSWER = "only the owner taps Approve, Decline or Allow here"
+BUTTON = "only the owner presses a button under a message here"
+TASK = "only the owner answers a task in a chat: clear the text box, or press home"
 UNREAD = ("this page's address cannot be read, so a signed-in 5dive page here may not be recognised. "
           "If this is one, press home: it is the owner's. Approve, Decline and Allow are refused here")
 BOUNDS = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
@@ -53,6 +57,16 @@ def is_yes(text):
     w = words(text)
     return bool(w) and len(w.split()) <= 6 and any(
         w == p or w.startswith(p + " ") or (p[0] >= "\u3000" and w.startswith(p)) for p in R["yes"])
+
+
+def task(text):
+    """A line that starts with a task's number: sent to a bot, it answers the task."""
+    return any(re.match("(?:%s) ?[0-9]" % "|".join(R["task"]), words(line)) for line in (text or "").splitlines())
+
+
+def ask(text):
+    """The first line of an ask, as the bot writes it: [DIVE-12]."""
+    return bool(re.search(r"\[(?:%s)-[0-9]+\]" % "|".join(R["task"]), text or "", re.I))
 
 
 def split_address(text):
@@ -142,6 +156,29 @@ def answers_here(root):
     return False
 
 
+def boxes(root):
+    """The text boxes, without a browser's address."""
+    return [n for n in root.all() if n.edit and n.id not in R["bar"]]
+
+
+def replying(root, box):
+    """An ask is quoted in the line right over the text box: what is sent next answers it."""
+    high = box.box[3] - box.box[1]
+    return any(ask(n.text + " " + n.desc) and n.box[3] - n.box[1] <= high and box.box[1] - 3 * high <= n.box[1] and n.box[3] <= box.box[3]
+               for n in root.all() if not n.edit)
+
+
+def draft(roots):
+    """A text box on the screen holds an answer to a task, ready to send."""
+    return any(task(b.text) or (words(b.text) and replying(r, b)) for r in roots if answers_here(r) for b in boxes(r))
+
+
+def under_message(under):
+    """A button that is part of a control with words of its own: a message and its buttons."""
+    return any(n.cls.endswith("Button") and any(m is not n and words(m.text + " " + m.desc) and m.cls != "android.webkit.WebView"
+               and any(k is n for k in m.all()) for m in under) for n in under)
+
+
 def path_to(root, x, y):
     """Every control under a point, outermost first."""
     out = [root] if root.holds(x, y) else []
@@ -160,10 +197,15 @@ def tap(roots, x, y):
         for n in under:
             if n.id in R["row"] and any(named(m) for m in n.all()):
                 return NOTE_TAP
+            if n.id in R["row"] and any(ask(m.text + " " + m.desc) for m in n.all()) and any(m.cls.endswith("Button") for m in under):
+                return BUTTON
     # The app's own icon, on the home screen or among the recent apps.
     if re.search(r"launcher|\.home|quickstep|trebuchet", root.pkg) or among(root.pkg, "shade"):
         if any(words(t) in R["name"] for n in under for t in (n.text, n.desc)):
             return APP_OPEN
+    # The keyboard's own Send is in another window than the text.
+    if draft(roots) and not any(n.edit for n in under):
+        return TASK
     if not answers_here(root):
         return ""
     if any(is_yes(n.text) or is_yes(n.desc) for n in under if not n.edit):
@@ -173,16 +215,41 @@ def tap(roots, x, y):
     # A button whose words sit in a part of it; a message that holds buttons is not one.
     if hit and not any(n.click for n in hit.all() if n is not hit) and is_yes(" ".join(t for n in hit.all() if n is not hit for t in (n.text or n.desc,) if t)):
         return ANSWER
+    if any(task(n.text) or task(n.desc) for n in under if not n.edit):
+        return TASK
+    if among(root.pkg, "chat") and under_message(under):
+        return BUTTON
+    if among(root.pkg, "browser") and any(ask(n.text + " " + n.desc) for n in root.all()) \
+            and any(n.cls.endswith("Button") and words(n.text + " " + n.desc) for n in under):
+        return BUTTON
     return ""
 
 
 def swipe(roots, x, y, x2, y2):
     """A drag that stays on one button still presses it."""
     a, b = tap(roots, x, y), tap(roots, x2, y2)
-    return a if a and b else ""
+    if not a or not b:
+        return ""
+    return a if a not in (BUTTON, TASK) or pressed(roots, x, y) is pressed(roots, x2, y2) else ""
+
+
+def pressed(roots, x, y):
+    """The smallest control under a point, or None."""
+    root = next((r for r in roots if r.holds(x, y)), None)
+    return min((n for n in (path_to(root, x, y) if root else []) if n.click), default=None,
+               key=lambda n: (n.box[2] - n.box[0]) * (n.box[3] - n.box[1]))
+
+
+def typing(roots, text):
+    for root in roots:
+        if answers_here(root) and (task(text) or any(task(b.text + text) or task(text + b.text) or replying(root, b) for b in boxes(root))):
+            return TASK
+    return ""
 
 
 def enter(roots):
+    if draft(roots):
+        return TASK
     for root in roots:
         for n in root.all():
             if n.focus and not n.edit:
@@ -224,6 +291,8 @@ def main(a):
         why = swipe(load(a[1]), *map(int, a[2:]))
     elif len(a) == 2 and a[0] == "enter":
         why = enter(load(a[1]))
+    elif len(a) == 3 and a[0] == "type":
+        why = typing(load(a[1]), a[2])
     else:
         sys.exit(__doc__)
     if why:

@@ -52,11 +52,11 @@ and so does the switch: `python3 tests/phone_control_unit.py`.
 - It asks for notifications only because some phones (Samsung) will not let it turn the screen on without
   them. It sends none.
 - A setup link works once, for 30 minutes, and a new one ends the one before it. Opening a link only
-  asks: the owner reads which server it is and taps Connect.
+  asks: the owner reads which server it is and taps Connect. On a connected phone it names both servers.
 - One phone at a time. Pairing another one ends the first.
 - Only the owner can connect a phone or drop it. Every AI employee on the server can use it.
 - Stop works at once and survives a restart. Only the owner can start it again: the AI employee cannot
   open or tap this app.
-- The 5dive app, our signed-in pages and an Approve in a chat are the owner's: `Rule.java` refuses them on the
+- The 5dive app, our signed-in pages and an answer in a chat (a button under a message, a task answered in words) are the owner's: `Rule.java` refuses them on the
   phone, whatever the server sends. Nothing the server can send turns that off.
 - A command is handed to the phone once and never repeated.

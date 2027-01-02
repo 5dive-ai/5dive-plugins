@@ -163,7 +163,7 @@ function peerOf(conn) {
   const fd = conn && conn._handle && typeof conn._handle.fd === 'number' ? conn._handle.fd : -1;
   if (fd < 0) return null;
   let r;
-  try { r = cp.spawnSync('python3', ['-c', PEERCRED_PY], { stdio: [fd, 'pipe', 'ignore'] }); }
+  try { r = cp.spawnSync('python3', ['-I', '-c', PEERCRED_PY], { stdio: [fd, 'pipe', 'ignore'] }); }
   catch (e) { return null; }
   if (!r || r.status !== 0 || !r.stdout) return null;
   const m = String(r.stdout).trim().match(/^(\d+) (\d+) (\d+)$/);

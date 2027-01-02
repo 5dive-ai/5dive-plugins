@@ -4,10 +4,10 @@
   <string name="service_about">你的 AI 员工可以查看此屏幕，并替你点按和输入。在你开启之前它一直关闭。连接时屏幕上会有标志，点“停止”会立即结束。</string>
   <string name="unpaired_title">扫描二维码</string>
   <string name="unpaired_body">在你与 AI 员工对话的应用中，打开“设置”，再打开“手机控制”。用这部手机的相机扫描二维码。</string>
-  <string name="confirm_title">让你的 AI 员工使用这部手机？</string>
-  <string name="confirm_body">它只听从你的服务器：\n%1$s</string>
   <string name="other_title">这是你的服务器吗？</string>
   <string name="other_body">%1$s\n\n只有认识这个地址时才连接。它将能查看和使用这部手机。</string>
+  <string name="replace_title">要连接另一台服务器吗？</string>
+  <string name="replace_body">这部手机现在连接的是：\n%1$s\n\n将改为连接：\n%2$s\n\n只有认识这个地址时才连接。它将能查看和使用这部手机。</string>
   <string name="confirm_button">连接</string>
   <string name="wait_title">正在连接…</string>
   <string name="switch_title">还差一个开关</string>

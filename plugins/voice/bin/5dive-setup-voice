@@ -278,7 +278,7 @@ step_pip() {
   # first by adding pip in place, which keeps what is installed, then by
   # recreating it. Same step as 5dive-api scripts/inc/5dive-setup-voice.sh,
   # whose scripts/test-voice-backend.test.sh grades it.
-  if ! python3 -c 'import ensurepip' >/dev/null 2>&1; then
+  if ! python3 -I -c 'import ensurepip' >/dev/null 2>&1; then
     DEBIAN_FRONTEND=noninteractive apt-get update -qq
     DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-venv
     ok "python3-venv installed"
@@ -289,7 +289,7 @@ step_pip() {
        && [[ -x "$VENV/bin/pip" ]]; then
       ok "restored pip in the venv at $VENV"
     else
-      as_claude python3 -m venv --clear "$VENV"
+      as_claude python3 -I -m venv --clear "$VENV"
       ok "created venv at $VENV"
     fi
   fi

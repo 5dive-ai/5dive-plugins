@@ -4,10 +4,10 @@
   <string name="service_about">AI 직원이 이 화면을 보고 대신 누르고 입력해요. 켜기 전까지는 꺼져 있어요. 연결되면 화면에 표시가 나타나고, 중지를 누르면 바로 끝나요.</string>
   <string name="unpaired_title">코드를 스캔하세요</string>
   <string name="unpaired_body">AI 직원과 대화하는 앱에서 설정, 휴대폰 제어를 차례로 여세요. 이 휴대폰의 카메라로 코드를 스캔하세요.</string>
-  <string name="confirm_title">AI 직원이 이 휴대폰을 쓰게 할까요?</string>
-  <string name="confirm_body">내 서버에만 응답해요:\n%1$s</string>
   <string name="other_title">내 서버가 맞나요?</string>
   <string name="other_body">%1$s\n\n아는 주소일 때만 연결하세요. 이 휴대폰을 보고 쓸 수 있게 돼요.</string>
+  <string name="replace_title">다른 서버에 연결할까요?</string>
+  <string name="replace_body">지금 연결된 서버:\n%1$s\n\n새로 연결할 서버:\n%2$s\n\n아는 주소일 때만 연결하세요. 이 휴대폰을 보고 쓸 수 있게 돼요.</string>
   <string name="confirm_button">연결</string>
   <string name="wait_title">연결하는 중…</string>
   <string name="switch_title">스위치 하나만 남았어요</string>

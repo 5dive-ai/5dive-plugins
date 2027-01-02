@@ -9,10 +9,10 @@
   <string name="service_about">Your AI employee can see this screen, tap and type for you. It is off until you turn it on. A sign on the screen shows when it is connected, and Stop ends it at once.</string>
   <string name="unpaired_title">Scan the code</string>
   <string name="unpaired_body">In the app where you talk to your AI employee, open Settings, then Phone control. Scan the code with this phone\'s camera.</string>
-  <string name="confirm_title">Let your AI employee use this phone?</string>
-  <string name="confirm_body">It will answer only to your server:\n%1$s</string>
   <string name="other_title">Is this your server?</string>
   <string name="other_body">%1$s\n\nConnect only if you know this address. It will be able to see and use this phone.</string>
+  <string name="replace_title">Connect a different server?</string>
+  <string name="replace_body">This phone now answers to:\n%1$s\n\nIt would answer to this one instead:\n%2$s\n\nConnect only if you know this address. It will be able to see and use this phone.</string>
   <string name="confirm_button">Connect</string>
   <string name="wait_title">Connecting…</string>
   <string name="switch_title">One switch left</string>

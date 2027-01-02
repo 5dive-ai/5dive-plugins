@@ -235,7 +235,7 @@ mut=$(declare -f _push_do_run | python3 -c '
 import sys; s=sys.stdin.read()
 a="_push_author_scan \"$clean\" \"$repourl\" \"$branch\" \"$author\" \"the caller'"'"'s resolved target\" authoritative;"
 p="_push_pii_scan \"$clean\" \"$repourl\" \"$branch\" authoritative;"
-k="local now iat exp header payload unsigned sig jwt;"
+k="local jwt;"
 if not (a in s and p in s and k in s): sys.exit(1)
 s=s.replace(a,"",1).replace(p,"",1)
 s=s.replace(k,"local author; author=$(_push_expected_author); "+a+" "+p+" "+k,1)

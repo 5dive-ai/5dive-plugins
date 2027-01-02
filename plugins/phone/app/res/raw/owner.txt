@@ -60,6 +60,8 @@ chatsite discord.com
 shade com.android.systemui
 row expandableNotificationRow
 row status_bar_latest_event_content
+# How a task's number starts: a message that begins with one can answer it.
+task dive
 # The words on an answer only the owner gives: a button that starts with one.
 yes approve
 yes yes approve

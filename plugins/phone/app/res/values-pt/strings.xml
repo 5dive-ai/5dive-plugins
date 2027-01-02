@@ -4,10 +4,10 @@
   <string name="service_about">Seu funcionário de IA pode ver esta tela, tocar e digitar por você. Fica desligado até você ativar. Um aviso na tela mostra quando está conectado, e Parar encerra na hora.</string>
   <string name="unpaired_title">Escaneie o código</string>
   <string name="unpaired_body">No app em que você fala com seu funcionário de IA, abra Configurações e depois Controle do celular. Escaneie o código com a câmera deste celular.</string>
-  <string name="confirm_title">Deixar seu funcionário de IA usar este celular?</string>
-  <string name="confirm_body">Ele só vai responder ao seu servidor:\n%1$s</string>
   <string name="other_title">Este é o seu servidor?</string>
   <string name="other_body">%1$s\n\nConecte só se você conhece este endereço. Ele poderá ver e usar este celular.</string>
+  <string name="replace_title">Conectar outro servidor?</string>
+  <string name="replace_body">Este celular está conectado a:\n%1$s\n\nPassaria a estar conectado a:\n%2$s\n\nConecte só se você conhece este endereço. Ele poderá ver e usar este celular.</string>
   <string name="confirm_button">Conectar</string>
   <string name="wait_title">Conectando…</string>
   <string name="switch_title">Falta uma chave</string>

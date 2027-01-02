@@ -1,5 +1,17 @@
 ## Unreleased
 
+### Changed — phone 0.7.0: every answer in a chat is the owner's, and a new server is named (DIVE-12320)
+
+- `plugins/phone` synced from 5dive-ai/5dive-phone 0.7.0 (`bash tests/phone_mirror.sh sync`), with the 5dive Phone app 0.5.0. In a chat app on the owner's phone, a button under a message and a message that answers a task are the owner's alone. Connecting a phone always asks whose server it is, and a phone that has one names both.
+
+### Fixed — devteam 0.4.18: a push whose check takes long still signs in (DIVE-12320)
+
+- `5dive push` signs in to GitHub again after the checkout's own pre-push check. A check longer than nine minutes used to end in "Bad credentials".
+
+### Fixed — browser 1.121.3, voice 1.13.4, buzz 0.2.5, crew 0.1.1: run helpers in isolated mode (DIVE-12320)
+
+- The python helpers start in python's isolated mode, so they behave the same from any folder. Nothing changes in what the commands do. `plugins/browser` and `plugins/voice` are synced from their own repos.
+
 ### Fixed — devteam 0.4.17, buzz 0.2.4: run helpers in isolated mode (DIVE-12297)
 
 - The python helpers start in python's isolated mode, so they behave the same from any folder. Nothing changes in what the commands do.

@@ -22,7 +22,7 @@ import org.json.JSONObject;
 public final class MainActivity extends Activity {
     private static MainActivity now;
     private String askUrl, askCode, problem;
-    private boolean pairing, known;
+    private boolean pairing;
     static boolean sentToSwitch;
 
     static void refresh() { MainActivity a = now; if (a != null) a.runOnUiThread(a::draw); }
@@ -64,15 +64,13 @@ public final class MainActivity extends Activity {
         Uri u = i.getData();
         if (u == null || !u.isHierarchical() || !"fivedive-phone".equals(u.getScheme())) return;
         String url = u.getQueryParameter("u"), code = u.getQueryParameter("c");
-        problem = null; askUrl = askCode = null; known = false;
+        problem = null; askUrl = askCode = null;
         Uri s = Uri.parse(url == null ? "" : url);
         String host = s.getHost() == null ? "" : s.getHost(), path = s.getPath() == null ? "" : s.getPath();
         // The whole name, not its ending: getHost() decodes, so "evil.com%2F.5dive.com" would end right.
         // Plain letters only: a look-alike name shows as the xn-- it really is.
         if (!"https".equals(s.getScheme()) || s.getUserInfo() != null || !host.matches("([a-z0-9-]+\\.)+[a-z0-9-]+")
                 || !path.matches("(/[a-z0-9-]+)*") || code == null) { problem = getString(R.string.bad_link); return; }
-        // An owner may run their server on an address of their own: that one is asked about by name.
-        known = host.matches("([a-z0-9-]+\\.)+5dive\\.(com|app)");
         askUrl = "https://" + host + (s.getPort() > 0 ? ":" + s.getPort() : "") + path;
         askCode = code;
     }
@@ -150,7 +148,10 @@ public final class MainActivity extends Activity {
         if (pairing) screen(getString(R.string.wait_title), "");
         else if (askUrl != null) {
             String host = Uri.parse(askUrl).getHost();
-            screen(getString(known ? R.string.confirm_title : R.string.other_title), getString(known ? R.string.confirm_body : R.string.other_body, host));
+            // Every owner's server has an address of ours, so an address of ours does not make it this owner's.
+            String had = Store.token(this).isEmpty() ? null : Uri.parse(Store.url(this)).getHost();
+            if (had == null || had.equals(host)) screen(getString(R.string.other_title), getString(R.string.other_body, host));
+            else screen(getString(R.string.replace_title), getString(R.string.replace_body, had, host));
             button(R.string.confirm_button, blue, this::connect);
         } else if (Store.token(this).isEmpty()) screen(getString(R.string.unpaired_title), getString(R.string.unpaired_body));
         else if (!live && sentToSwitch && Build.VERSION.SDK_INT >= 33) {

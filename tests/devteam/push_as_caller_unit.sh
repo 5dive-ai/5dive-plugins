@@ -47,7 +47,7 @@ git(){ local -a a=("$@"); local i; for i in "${!a[@]}"; do
     [[ "${a[$i]}" == push && "${a[0]}" == -C && "${a[1]}" == /var/tmp/.5dive-push.* ]] && { find "${a[1]}" -type d | wc -l; find "${a[1]}" -perm /077; } > "$TMP/open"
     [[ "${a[$i]}" == https://github.com/acme/target.git ]] && a[$i]="file://$TMP/target.git"; done; command git "${a[@]}"; }
 curl(){ local x data="" prev="" url=""; for x in "$@"; do [[ "$prev" == -d ]] && data="$x"; prev="$x"; [[ "$x" == https://* ]] && url="$x"; done
-  case "$url" in */installation) echo '{"id":42}';; */access_tokens) echo '{"token":"tok-secret"}';; *) return 22;; esac; }
+  case "$url" in */installation) echo '{"id":42}';; */access_tokens) cut -d. -f2 | tr '_-' '/+' | { base64 -di 2>/dev/null; echo; } >> "$TMP/jwt.log"; echo '{"token":"tok-secret"}';; *) return 22;; esac; }
 N=0
 push(){ N=$((N+1)); seed_task "DIVE-$N" feat; G0 -C "$TMP/target.git" update-ref -d refs/heads/feat 2>/dev/null
   out=$( ( _push_do_stdin_write "DIVE-$N" "$TMP/$1" feat https://github.com/acme/target.git "${2:-}" | cmd_push_do ) 2>&1 ); rc=$?; }
@@ -67,6 +67,10 @@ p=$(prog hook "cat > $TMP/ran/hook.in; echo \"\$1\" > $TMP/ran/hook.arg; env > $
 grep -q "^refs/heads/feat $(as git -C "$TMP/hook" rev-parse feat) refs/heads/feat 0\{40\}$" "$TMP/ran/hook.in" 2>/dev/null && ok_t "…with the lines git push would give it" || bad_t "hook stdin" "$(cat "$TMP/ran/hook.in" 2>/dev/null)"
 [[ -s "$TMP/ran/hook.env" ]] || bad_t "the hook's environment was recorded" "no file"
 grep -qE 'extraheader|Authorization|GITHUB_APP|x-access|PII_GUARD' "$TMP/ran/hook.env" && bad_t "…and none of root's variables" "$(grep -oE '^[A-Z_0-9]+' "$TMP/ran/hook.env" | tr '\n' ' ')" || ok_t "…and none of root's variables"
+
+: > "$TMP/jwt.log"; new_work slow; as cp "$(prog slow 'sleep 3')" "$TMP/slow/.git/hooks/pre-push"; push slow
+mapfile -t iat < <(grep -oE '"iat":[0-9]+' "$TMP/jwt.log" | cut -d: -f2)
+{ [[ $rc -eq 0 && ${#iat[@]} == 2 ]] && (( iat[1] - iat[0] >= 3 )); } && ok_t "the sign-in for the push is made after the hook, however long it took" || bad_t "the sign-in for the push is made after the hook" "rc=$rc iat=${iat[*]:-none}"
 
 new_work refuse; as cp "$(prog refuse 'exit 1')" "$TMP/refuse/.git/hooks/pre-push"; push refuse
 { [[ $rc -ne 0 ]] && ! G0 -C "$TMP/target.git" rev-parse -q --verify refs/heads/feat >/dev/null; } && ok_t "a hook that refuses stops the push" || bad_t "a hook that refuses stops the push" "rc=$rc"
