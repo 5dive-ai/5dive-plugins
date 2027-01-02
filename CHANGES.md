@@ -2,7 +2,7 @@
 
 ### Changed — phone 0.7.0: every answer in a chat is the owner's, and a new server is named (DIVE-12320)
 
-- `plugins/phone` synced from 5dive-ai/5dive-phone 0.7.0 (`bash tests/phone_mirror.sh sync`), with the 5dive Phone app 0.5.0. In a chat app on the owner's phone, a button under a message and a message that answers a task are the owner's alone. Connecting a phone always asks whose server it is, and a phone that has one names both.
+- `plugins/phone` synced from 5dive-ai/5dive-phone 0.7.0 (`bash tests/phone_mirror.sh sync`), with the 5dive Phone app 0.5.0. In a chat app on the owner's phone, a button under a message and a message that answers a task or a permission request ("approve all", "go with recs" and the like) are the owner's alone. Connecting a phone always asks whose server it is, and a phone that has one names both.
 
 ### Fixed — devteam 0.4.18: a push whose check takes long still signs in (DIVE-12320)
 
