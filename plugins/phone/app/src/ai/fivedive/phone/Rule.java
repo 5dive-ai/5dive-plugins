@@ -59,7 +59,7 @@ final class Rule {
         String tasks = "(?:" + String.join("|", of("task")) + ")";
         said = Pattern.compile("^(?:" + tasks + " ?[0-9]|(?:" + String.join("|", of("say")).replace("#", "(?:" + tasks + " ?)?[0-9]+") + ")$)");
         named = Pattern.compile(tasks + "-[0-9]", Pattern.CASE_INSENSITIVE);
-        asked = Pattern.compile("[\\s\\ufeff]*(?:" + String.join("|", of("code")) + ")[\\s\\ufeff]+[a-km-z]{5}[\\s\\ufeff]*", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CHARACTER_CLASS);
+        asked = Pattern.compile("[\\s\\p{Z}\\ufeff]*(?:" + String.join("|", of("code")) + ")[\\s\\p{Z}\\ufeff]+[a-km-z]{5}[\\s\\p{Z}\\ufeff]*", Pattern.CASE_INSENSITIVE);      // Android takes no UNICODE_CHARACTER_CLASS
     }
 
     List<String> of(String kind) { return list.getOrDefault(kind, Collections.emptyList()); }
