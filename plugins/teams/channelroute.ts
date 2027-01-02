@@ -98,7 +98,35 @@ export function cacheDirName(cwd: string): string {
 export const INJECT_TYPED_LINE =
   '[teams] Inbound Microsoft Teams message (channels are off in this session) - answer it with the teams reply tool:'
 
-const MAX_CONTENT = 6000
+// DIVE-12328: above the longest message the owner can send (the app stops at
+// 8,000 characters, Teams at about 28,000), so a message is never cut on the way.
+const MAX_CONTENT = 30_000
+
+// tmux refuses a command over 16 KB ("command too long"), counted in BYTES, so a
+// long line is typed in pieces. 6,000 characters of Chinese were already too many.
+export const TYPE_CHUNK_BYTES = 8_000
+
+// `line` in pieces of at most `max` UTF-8 bytes, no character split in two.
+export function typeChunks(line: string, max = TYPE_CHUNK_BYTES): string[] {
+  const out: string[] = []
+  let piece = ''
+  let size = 0
+  for (const ch of line) {
+    const n = Buffer.byteLength(ch)
+    if (piece && size + n > max) {
+      out.push(piece)
+      piece = ''
+      size = 0
+    }
+    piece += ch
+    size += n
+  }
+  if (piece) out.push(piece)
+  return out
+}
+
+// tmux reads a `;` that ends an argument as its own command separator and drops it.
+const typed = (piece: string) => (piece.endsWith(';') ? `${piece.slice(0, -1)}\\;` : piece)
 
 function attr(v: string): string {
   return v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -415,7 +443,7 @@ export function makeSessionInjector(opts: {
       await clearDialog()
       await tmux('send-keys', '-t', opts.target, '-l', '--', `${INJECT_TYPED_LINE} `)
       await pause(pauseMs)
-      await tmux('send-keys', '-t', opts.target, '-l', '--', line)
+      for (const piece of typeChunks(line)) await tmux('send-keys', '-t', opts.target, '-l', '--', typed(piece))
       await pause(pauseMs)
       if (await dialogUp()) throw new PaneDialogOpen('it opened while the message was typed')
       await tmux('send-keys', '-t', opts.target, 'Enter')
