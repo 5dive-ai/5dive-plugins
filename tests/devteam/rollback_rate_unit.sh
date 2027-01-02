@@ -274,12 +274,12 @@ done
 #     runs the VERB. DIVE-1914's finding, turned on this ticket: a guard that
 #     cannot see the layer the bug lives in does not help however many assertions
 #     it carries. Two guards, one structural and one end-to-end.
-CHAIN="$(awk '/^  DIGEST_FILE="\$work\/digest.json"/{f=1} f{print} f&&/python3 <<.SCOREPY.$/{exit}' src/cmd_proof.sh)"
-BAD_CHAIN="$(grep -vcE '^[[:space:]]*[A-Z_]+=|python3 <<' <<<"$CHAIN")"
+CHAIN="$(awk '/^  DIGEST_FILE="\$work\/digest.json"/{f=1} f{print} f&&/python3 (-I )?<<.SCOREPY.$/{exit}' src/cmd_proof.sh)"
+BAD_CHAIN="$(grep -vcE '^[[:space:]]*[A-Z_]+=|python3 (-I )?<<' <<<"$CHAIN")"
 [[ -n "$CHAIN" && "$BAD_CHAIN" == "0" ]] \
   && ok_t "the renderer's env chain is unbroken — every continued line is an assignment" \
   || bad_t "non-assignment spliced into the renderer's env continuation chain" \
-           "a comment or statement there severs it and python3 runs with no DIGEST_FILE: $(grep -vE '^[[:space:]]*[A-Z_]+=|python3 <<' <<<"$CHAIN" | head -3)"
+           "a comment or statement there severs it and python3 runs with no DIGEST_FILE: $(grep -vE '^[[:space:]]*[A-Z_]+=|python3 (-I )?<<' <<<"$CHAIN" | head -3)"
 
 if [[ -x ./5dive ]]; then
   E2E="$(timeout 180 ./5dive proof scorecard 2>&1)"; E2E_RC=$?

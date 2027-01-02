@@ -28,7 +28,7 @@ cd "$(dirname "$0")/.."
 
 TMP="$(mktemp -d /tmp/proof-scorecard.XXXXXX)"
 
-awk "/python3 <<'SCOREPY'/{f=1;next} f&&/^SCOREPY\$/{f=0} f" src/cmd_proof.sh > "$TMP/score.py"
+awk "/python3 (-I )?<<'SCOREPY'/{f=1;next} f&&/^SCOREPY\$/{f=0} f" src/cmd_proof.sh > "$TMP/score.py"
 [[ -s "$TMP/score.py" ]] || { echo "FAIL - could not extract scorecard python"; exit 1; }
 
 PASS=0; FAIL=0

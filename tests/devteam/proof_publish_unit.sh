@@ -26,7 +26,7 @@ cd "$(dirname "$0")/.."
 TMP="$(mktemp -d /tmp/proof-publish.XXXXXX)"
 
 # Extract the embedded python builder (between the PROOFPY heredoc markers).
-awk "/python3 <<'PROOFPY'/{f=1;next} f&&/^PROOFPY\$/{f=0} f" src/cmd_proof.sh > "$TMP/proof.py"
+awk "/python3 (-I )?<<'PROOFPY'/{f=1;next} f&&/^PROOFPY\$/{f=0} f" src/cmd_proof.sh > "$TMP/proof.py"
 [[ -s "$TMP/proof.py" ]] || { echo "FAIL - could not extract proof python"; exit 1; }
 
 # run_build <workdir> <day_shipped> <day_asks> <week_shipped> <week_asks> [today]

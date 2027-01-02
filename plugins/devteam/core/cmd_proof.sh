@@ -552,7 +552,7 @@ _proof_build() {
     CORR_REFUSALS="$corr_refusals" CORR_FIRED_WINDOW="$corr_fired_win" \
     CORR_FIRED_LIFETIME="$corr_fired_life" CORR_SITES="$corr_sites" \
     CORR_LEDGER_SINCE="$corr_since" \
-    python3 <<'PROOFPY'
+    python3 -I <<'PROOFPY'
 import json, os, pathlib, sys
 
 def _load(name):
@@ -917,7 +917,7 @@ _proof_review_build() {
   [ -n "${TASKS_DB:-}" ] && [ -r "$TASKS_DB" ] || { echo "proof: no readable task board at '${TASKS_DB:-}'" >&2; return 1; }
   REVIEW_DB="$TASKS_DB" TODAY="$today" NOW_ISO="$now_iso" WINDOW_DAYS="$win_days" \
     METHODOLOGY_URL="$_PROOF_METHODOLOGY_URL" \
-    python3 <<'REVIEWPY'
+    python3 -I <<'REVIEWPY'
 import collections, datetime, json, os, pathlib, re, sqlite3
 
 today = datetime.date.fromisoformat(os.environ["TODAY"])
@@ -1621,7 +1621,7 @@ _proof_scorecard() {
   DIGEST_FILE="$work/digest.json" USAGE_FILE="$work/usage.json" DB_ROWS="$rows" GROUP_ROWS="$group_rows" \
   REFUSALS="$refusals" REFUSAL_SITES="$refusal_sites" SELF_PATH="$self" \
   SHIPS="$ships" ROLLBACKS="$rollbacks" ROLLBACKS_UNPROVEN="$rollbacks_unproven" LEDGER_SINCE="$ledger_since" \
-  WINDOW="$window" BY="$by" AS_JSON="$json" python3 <<'SCOREPY'
+  WINDOW="$window" BY="$by" AS_JSON="$json" python3 -I <<'SCOREPY'
 import os, json, sys
 
 dg = json.load(open(os.environ["DIGEST_FILE"]))

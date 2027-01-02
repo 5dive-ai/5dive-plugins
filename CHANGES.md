@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Fixed — devteam 0.4.17, buzz 0.2.4: run helpers in isolated mode (DIVE-12297)
+
+- The python helpers start in python's isolated mode, so they behave the same from any folder. Nothing changes in what the commands do.
+
 ### Fixed — browser 1.121.2: a signed-out SMMplanner or X no longer reads "authenticated" (DIVE-12265)
 
 - `plugins/browser` synced from 5dive-ai/5dive-browser 1.121.2 (`bash tests/browser_mirror.sh sync`). Those two sites draw their sign-in form seconds after the page loads, and the check in an open browser looked once at 0.8 s. It now keeps looking for the form, and a page that never finishes drawing is UNKNOWN. Every other site keeps its quick look.
