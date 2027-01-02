@@ -69,7 +69,7 @@ grep -q -- '--7d|--30d' <<<"$(grep 'usage: 5dive digest' src/cmd_digest.sh)" \
   || bad_t "help text not updated" "$(grep 'usage: 5dive digest' src/cmd_digest.sh)"
 
 # --------------------------------------------------------------- PYTHON layer
-awk "/python3 - >.*<<'PY'/{f=1;next} f&&/^PY\$/{f=0} f" src/cmd_digest.sh > "$TMP/digest.py"
+awk "/python3 (-I )?- >.*<<'PY'/{f=1;next} f&&/^PY\$/{f=0} f" src/cmd_digest.sh > "$TMP/digest.py"
 [[ -s "$TMP/digest.py" ]] || { echo "FAIL - could not extract digest python"; exit 1; }
 
 NOW=$(date +%s)
