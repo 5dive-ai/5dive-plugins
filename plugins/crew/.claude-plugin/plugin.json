@@ -1,7 +1,7 @@
 {
   "name": "crew",
   "description": "Run your CrewAI crew 24/7 on your own 5dive server: install it from git, give it your own AI key, run it on a schedule. Memory persists between runs. Nothing is sent to 5dive unless you add --receipt.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": {
     "name": "5dive",
     "email": "support@5dive.com"

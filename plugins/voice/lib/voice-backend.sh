@@ -160,7 +160,7 @@ voice_tts_format() {
 voice_persona_audio() {
   [[ -r "$VOICE_PERSONA_FILE" ]] || return 1
   command -v python3 >/dev/null 2>&1 || return 1
-  VOICE_PERSONA_FILE="$VOICE_PERSONA_FILE" python3 - 2>/dev/null <<'PY'
+  VOICE_PERSONA_FILE="$VOICE_PERSONA_FILE" python3 -I - 2>/dev/null <<'PY'
 import os, re, sys
 try:
     import yaml
@@ -267,7 +267,7 @@ voice_box_seats() {
 # python start for the whole box; an unreadable home is simply absent.
 voice_persona_bases() {
   command -v python3 >/dev/null 2>&1 || return 0
-  python3 -c '
+  python3 -I -c '
 import re, sys
 try:
     import yaml

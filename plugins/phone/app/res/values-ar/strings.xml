@@ -4,10 +4,10 @@
   <string name="service_about">يستطيع موظف الذكاء الاصطناعي رؤية هذه الشاشة والنقر والكتابة نيابةً عنك. يبقى متوقفًا حتى تفعّله. تظهر علامة على الشاشة عند الاتصال، وزر «إيقاف» ينهيه فورًا.</string>
   <string name="unpaired_title">امسح الرمز</string>
   <string name="unpaired_body">في التطبيق الذي تتحدث فيه مع موظف الذكاء الاصطناعي، افتح الإعدادات ثم «التحكم بالهاتف». امسح الرمز بكاميرا هذا الهاتف.</string>
-  <string name="confirm_title">هل تسمح لموظف الذكاء الاصطناعي باستخدام هذا الهاتف؟</string>
-  <string name="confirm_body">لن يستجيب إلا لخادمك:\n%1$s</string>
   <string name="other_title">هل هذا خادمك؟</string>
   <string name="other_body">%1$s\n\nاتصل فقط إذا كنت تعرف هذا العنوان. سيتمكن من رؤية هذا الهاتف واستخدامه.</string>
+  <string name="replace_title">هل تريد الاتصال بخادم آخر؟</string>
+  <string name="replace_body">هذا الهاتف متصل الآن بـ:\n%1$s\n\nوسيتصل بدلاً منه بـ:\n%2$s\n\nاتصل فقط إذا كنت تعرف هذا العنوان. سيتمكن من رؤية هذا الهاتف واستخدامه.</string>
   <string name="confirm_button">اتصال</string>
   <string name="wait_title">جارٍ الاتصال…</string>
   <string name="switch_title">بقي مفتاح واحد</string>

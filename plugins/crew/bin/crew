@@ -153,7 +153,7 @@ cmd_crew_install() {
     || { rm -rf "$dir"; fail "$E_GENERIC" "git clone failed for $url"; }
 
   step "creating venv + installing deps (crewai + repo requirements) ..."
-  python3 -m venv "$dir/venv" >/dev/null 2>&1 || { rm -rf "$dir"; fail "$E_GENERIC" "venv creation failed"; }
+  python3 -I -m venv "$dir/venv" >/dev/null 2>&1 || { rm -rf "$dir"; fail "$E_GENERIC" "venv creation failed"; }
   "$dir/venv/bin/pip" install --quiet --disable-pip-version-check crewai >/dev/null 2>&1 \
     || warn "base 'crewai' install hit an error — check $dir/repo deps"
   if [[ -f "$dir/repo/requirements.txt" ]]; then

@@ -66,7 +66,7 @@ fi
 
 # Runtime type per seat, for the mark fallback. A seat missing from the roster
 # is not an error — it gets the generic mark.
-TYPES=$(sudo 5dive agent list --json 2>/dev/null | python3 -c "
+TYPES=$(sudo 5dive agent list --json 2>/dev/null | python3 -I -c "
 import json, sys
 try:
     rows = json.load(sys.stdin)['data']
@@ -90,14 +90,14 @@ fail=0 published=0 skipped=0
 for seat in "${SEATS[@]}"; do
   cfg=$(config_path "$seat")
   raw=$(sudo cat "$cfg" 2>/dev/null) || { echo "SKIP  $seat — no buzz config at $cfg"; skipped=$((skipped+1)); continue; }
-  relay=$(echo "$raw" | python3 -c 'import json,sys; print(json.load(sys.stdin)["relay_url"])' 2>/dev/null)
-  key=$(echo "$raw"   | python3 -c 'import json,sys; print(json.load(sys.stdin)["private_key"])' 2>/dev/null)
+  relay=$(echo "$raw" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["relay_url"])' 2>/dev/null)
+  key=$(echo "$raw"   | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["private_key"])' 2>/dev/null)
   [ -n "$relay" ] && [ -n "$key" ] || { echo "SKIP  $seat — unreadable config"; skipped=$((skipped+1)); continue; }
 
   export BUZZ_RELAY_URL="$relay" BUZZ_PRIVATE_KEY="$key"
 
   # One field per line — a display_name with a space ("Lil bro") must not split.
-  fields=$(buzz users get 2>/dev/null | python3 -c "
+  fields=$(buzz users get 2>/dev/null | python3 -I -c "
 import json, sys
 try:
     p = json.load(sys.stdin)[0]
@@ -141,7 +141,7 @@ for k in ('pubkey', 'display_name', 'about'):
   fi
 
   # The assertion the row exists for: read it back, do not trust accepted:true.
-  got=$(buzz users get ${pubkey:+--pubkey "$pubkey"} 2>/dev/null | python3 -c '
+  got=$(buzz users get ${pubkey:+--pubkey "$pubkey"} 2>/dev/null | python3 -I -c '
 import json,sys
 try: print(json.load(sys.stdin)[0].get("picture",""))
 except Exception: print("")' 2>/dev/null)

@@ -60,6 +60,28 @@ chatsite discord.com
 shade com.android.systemui
 row expandableNotificationRow
 row status_bar_latest_event_content
+# How a task's number starts: a message that begins with one can answer it.
+task dive
+# Whole messages a bot takes as the owner's answer, in any case and with any marks
+# around them. # is a task's number, with or without the word before it.
+say approve #
+say approve all
+say clear all
+say clear all gates
+say go with recs
+say go with the recs
+say go with your recs
+say go with recommendations
+say go with the recommendations
+say go with your recommendations
+say go with recsommendations
+say go with the recsommendations
+say go with your recsommendations
+# The word before the five letters of a permission request: "yes abcde" answers it.
+code y
+code yes
+code n
+code no
 # The words on an answer only the owner gives: a button that starts with one.
 yes approve
 yes yes approve

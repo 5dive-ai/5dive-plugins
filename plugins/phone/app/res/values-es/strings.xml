@@ -4,10 +4,10 @@
   <string name="service_about">Tu empleado de IA puede ver esta pantalla, tocar y escribir por ti. Está apagado hasta que lo actives. Un aviso en la pantalla muestra cuándo está conectado, y Parar lo corta al instante.</string>
   <string name="unpaired_title">Escanea el código</string>
   <string name="unpaired_body">En la app donde hablas con tu empleado de IA, abre Ajustes y luego Control del teléfono. Escanea el código con la cámara de este teléfono.</string>
-  <string name="confirm_title">¿Dejar que tu empleado de IA use este teléfono?</string>
-  <string name="confirm_body">Solo responderá a tu servidor:\n%1$s</string>
   <string name="other_title">¿Es este tu servidor?</string>
   <string name="other_body">%1$s\n\nConecta solo si conoces esta dirección. Podrá ver y usar este teléfono.</string>
+  <string name="replace_title">¿Conectar otro servidor?</string>
+  <string name="replace_body">Este teléfono está conectado a:\n%1$s\n\nPasaría a estar conectado a:\n%2$s\n\nConecta solo si conoces esta dirección. Podrá ver y usar este teléfono.</string>
   <string name="confirm_button">Conectar</string>
   <string name="wait_title">Conectando…</string>
   <string name="switch_title">Falta un interruptor</string>

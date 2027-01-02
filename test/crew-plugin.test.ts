@@ -74,6 +74,7 @@ beforeAll(() => {
   // python3 -m venv <dir> → a venv whose pip is a no-op and whose python prints
   // what the crew "returned".
   stub('python3', `
+[[ "$1" == -I ]] && shift
 if [[ "$1" == -m && "$2" == venv ]]; then
   mkdir -p "$3/bin"
   printf '#!/usr/bin/env bash\\nexit 0\\n' >"$3/bin/pip"

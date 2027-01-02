@@ -4,10 +4,10 @@
   <string name="service_about">Ihr KI-Mitarbeiter kann diesen Bildschirm sehen und für Sie tippen und schreiben. Es ist aus, bis Sie es einschalten. Ein Zeichen auf dem Bildschirm zeigt die Verbindung an, und Stopp beendet sie sofort.</string>
   <string name="unpaired_title">Code scannen</string>
   <string name="unpaired_body">Öffnen Sie in der App, in der Sie mit Ihrem KI-Mitarbeiter sprechen, die Einstellungen und dann Telefonsteuerung. Scannen Sie den Code mit der Kamera dieses Telefons.</string>
-  <string name="confirm_title">Darf Ihr KI-Mitarbeiter dieses Telefon benutzen?</string>
-  <string name="confirm_body">Es hört nur auf Ihren Server:\n%1$s</string>
   <string name="other_title">Ist das Ihr Server?</string>
   <string name="other_body">%1$s\n\nVerbinden Sie nur, wenn Sie diese Adresse kennen. Sie kann dieses Telefon dann sehen und benutzen.</string>
+  <string name="replace_title">Anderen Server verbinden?</string>
+  <string name="replace_body">Dieses Telefon ist verbunden mit:\n%1$s\n\nStattdessen wäre es:\n%2$s\n\nVerbinden Sie nur, wenn Sie diese Adresse kennen. Sie kann dieses Telefon dann sehen und benutzen.</string>
   <string name="confirm_button">Verbinden</string>
   <string name="wait_title">Verbindung wird hergestellt…</string>
   <string name="switch_title">Noch ein Schalter</string>

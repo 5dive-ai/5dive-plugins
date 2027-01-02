@@ -86,7 +86,7 @@ final class Hands {
     }
 
     /**
-     * The 5dive app, our signed-in pages and an Approve in a chat are the owner's (Rule.java). This is asked here,
+     * The 5dive app, our signed-in pages and an answer in a chat are the owner's (Rule.java). This is asked here,
      * on the phone, whatever the server says, and there is nothing to send that turns it off.
      */
     private void owners(JSONObject cmd) throws Exception {
@@ -101,6 +101,7 @@ final class Hands {
             if (why.isEmpty() && op.equals("tap")) why = rule.tap(on, cmd.getInt("x"), cmd.getInt("y"));
             if (why.isEmpty() && op.equals("swipe")) why = rule.swipe(on, cmd.getInt("x1"), cmd.getInt("y1"), cmd.getInt("x2"), cmd.getInt("y2"));
             if (why.isEmpty() && op.equals("key") && k.equals("66")) why = rule.enter(on);
+            if (why.isEmpty() && op.equals("type")) why = rule.type(on, cmd.getString("text"));
         }
         if (!why.isEmpty()) { s.log(s.getString(R.string.log_owner)); throw new No(why); }
     }

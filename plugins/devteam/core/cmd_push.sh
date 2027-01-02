@@ -1368,6 +1368,19 @@ _push_record_ship_ledger() {
   return 0
 }
 
+# _push_app_jwt <app-id> <key-file>: a fresh App JWT (iat -60s for clock skew, exp
+# +9min < 10min max). Made again for each step that needs one: the checkout's own
+# pre-push check runs between the two, and may take longer than a JWT lasts.
+_push_app_jwt() {
+  local now header payload sig
+  now=$(date +%s)
+  b64() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+  header=$(printf '{"alg":"RS256","typ":"JWT"}' | b64)
+  payload=$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "$1" | b64)
+  sig=$(printf '%s' "${header}.${payload}" | openssl dgst -sha256 -sign "$2" -binary | b64)
+  printf '%s' "${header}.${payload}.${sig}"
+}
+
 # _push_mint_token <jwt> <installation-id> <request-body> <slug> — exchange the App
 # JWT for an installation token scoped by <request-body>, into _PUSH_TOK. Refuses
 # (fail) with GitHub's own reason. Extracted from cmd_push_do by DIVE-9177, which
@@ -1615,15 +1628,7 @@ _push_do_run() {
   [[ -n "$app_id" && -n "$inst" && -r "$pem" ]] || \
     fail "$E_GENERIC" "GitHub App env incomplete (need GITHUB_APP_ID, GITHUB_APP_INSTALLATION_ID, readable GITHUB_APP_PRIVATE_KEY_FILE)"
 
-  # Build a short-lived App JWT (iat -60s for clock skew, exp +9min < 10min max).
-  local now iat exp header payload unsigned sig jwt
-  now=$(date +%s); iat=$((now - 60)); exp=$((now + 540))
-  b64() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
-  header=$(printf '{"alg":"RS256","typ":"JWT"}' | b64)
-  payload=$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$iat" "$exp" "$app_id" | b64)
-  unsigned="${header}.${payload}"
-  sig=$(printf '%s' "$unsigned" | openssl dgst -sha256 -sign "$pem" -binary | b64)
-  jwt="${unsigned}.${sig}"
+  local jwt; jwt=$(_push_app_jwt "$app_id" "$pem")
 
   # Exchange for an installation token SCOPED to just the target repo +
   # contents:write (DIVE-1460 refinement 1) — a captured token can't touch other
@@ -1779,6 +1784,8 @@ _push_do_run() {
   fi
   [[ -n "$override" ]] && _push_log_override "${remote_sha}..${full_sha}" "$override"
 
+  # The check above may have outlasted the first JWT (DIVE-12320).
+  jwt=$(_push_app_jwt "$app_id" "$pem")
   _push_mint_token "$jwt" "$inst" "$body" "$slug"
   tok="$_PUSH_TOK"; _PUSH_TOK=""
 

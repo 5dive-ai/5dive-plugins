@@ -1,5 +1,17 @@
 ## Unreleased
 
+### Changed — phone 0.7.0: every answer in a chat is the owner's, and a new server is named (DIVE-12320)
+
+- `plugins/phone` synced from 5dive-ai/5dive-phone 0.7.0 (`bash tests/phone_mirror.sh sync`), with the 5dive Phone app 0.5.0. In a chat app on the owner's phone, a button under a message and a message that answers a task or a permission request ("approve all", "go with recs" and the like) are the owner's alone. Connecting a phone always asks whose server it is, and a phone that has one names both.
+
+### Fixed — devteam 0.4.18: a push whose check takes long still signs in (DIVE-12320)
+
+- `5dive push` signs in to GitHub again after the checkout's own pre-push check. A check longer than nine minutes used to end in "Bad credentials".
+
+### Fixed — browser 1.121.3, voice 1.13.4, buzz 0.2.5, crew 0.1.1: run helpers in isolated mode (DIVE-12320)
+
+- The python helpers start in python's isolated mode, so they behave the same from any folder. Nothing changes in what the commands do. `plugins/browser` and `plugins/voice` are synced from their own repos.
+
 ### Fixed — dashboard 0.5.63, teams 0.8.1: a long message reaches the agent whole (DIVE-12328)
 
 - On a session where the message is typed in (channels are off), anything over 6,000 characters was cut and the sender was not told. It is now typed whole, up to 30,000 characters, in pieces. About 6,000 characters of Chinese were over what the terminal takes in one go, so that message did not arrive at all; now it does.

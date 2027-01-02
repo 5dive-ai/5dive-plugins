@@ -4,10 +4,10 @@
   <string name="service_about">AI社員がこの画面を見て、代わりにタップや入力をします。オンにするまでは動きません。接続中は画面に印が出て、「停止」ですぐに終わります。</string>
   <string name="unpaired_title">コードをスキャン</string>
   <string name="unpaired_body">AI社員と話しているアプリで「設定」から「スマホ操作」を開き、このスマホのカメラでコードをスキャンしてください。</string>
-  <string name="confirm_title">AI社員にこのスマホを使わせますか？</string>
-  <string name="confirm_body">応答するのはあなたのサーバーだけです：\n%1$s</string>
   <string name="other_title">これはあなたのサーバーですか？</string>
   <string name="other_body">%1$s\n\n知っているアドレスの場合だけ接続してください。このスマホを見て操作できるようになります。</string>
+  <string name="replace_title">別のサーバーに接続しますか？</string>
+  <string name="replace_body">現在の接続先：\n%1$s\n\n新しい接続先：\n%2$s\n\n知っているアドレスの場合だけ接続してください。このスマホを見て操作できるようになります。</string>
   <string name="confirm_button">接続</string>
   <string name="wait_title">接続しています…</string>
   <string name="switch_title">あとスイッチ1つです</string>

@@ -893,7 +893,8 @@ _run_steps() {
       *)
         [[ -n "$res" ]] || _dump "$HOME_DIR/ui-now.xml"     # with a point, it was read just now
         # Typing with no box named goes to what is chosen, and a space presses a chosen button.
-        if [[ -n "$x" ]]; then _owner_ask_rule tap "$HOME_DIR/ui-now.xml" "$x" "$y"; else _owner_ask_rule enter "$HOME_DIR/ui-now.xml"; fi ;;
+        if [[ -n "$x" ]]; then _owner_ask_rule tap "$HOME_DIR/ui-now.xml" "$x" "$y"; else _owner_ask_rule enter "$HOME_DIR/ui-now.xml"; fi
+        [[ "$op" != type ]] || _owner_ask_rule type "$HOME_DIR/ui-now.xml" "$(jq -r '.text // ""' <<<"$s")" ;;
     esac
     # A kind the preflight could not see (a tap by position, a control that changed).
     by="-"

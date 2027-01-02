@@ -4,10 +4,10 @@
   <string name="service_about">Votre employé IA peut voir cet écran, toucher et écrire pour vous. C’est désactivé tant que vous ne l’activez pas. Un signe à l’écran indique la connexion, et Arrêter y met fin aussitôt.</string>
   <string name="unpaired_title">Scannez le code</string>
   <string name="unpaired_body">Dans l’app où vous parlez à votre employé IA, ouvrez Réglages, puis Contrôle du téléphone. Scannez le code avec l’appareil photo de ce téléphone.</string>
-  <string name="confirm_title">Laisser votre employé IA utiliser ce téléphone ?</string>
-  <string name="confirm_body">Il ne répondra qu’à votre serveur :\n%1$s</string>
   <string name="other_title">Est-ce votre serveur ?</string>
   <string name="other_body">%1$s\n\nConnectez seulement si vous connaissez cette adresse. Elle pourra voir et utiliser ce téléphone.</string>
+  <string name="replace_title">Connecter un autre serveur ?</string>
+  <string name="replace_body">Ce téléphone est connecté à :\n%1$s\n\nIl serait connecté à la place à :\n%2$s\n\nConnectez seulement si vous connaissez cette adresse. Elle pourra voir et utiliser ce téléphone.</string>
   <string name="confirm_button">Connecter</string>
   <string name="wait_title">Connexion…</string>
   <string name="switch_title">Encore un interrupteur</string>
