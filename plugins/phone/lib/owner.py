@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """What on the phone is the owner's alone (DIVE-11757): the 5dive app, our signed-in
 pages, and an answer in a chat or a notification: an Approve / Decline / Allow button,
-a button under a message, a message that starts with a task's number, a reply to an ask.
+a button under a message, a message that names a task's number or says "approve all" and
+the like, a yes to a permission request, a reply to an ask.
 An AI employee that could send those would be giving itself the owner's yes.
 
 No policy and no approval turns this off, so nothing here reads one. The app on the
@@ -38,6 +39,7 @@ NOTE_TAP = "a 5dive notification is the owner's to tap"
 ANSWER = "only the owner taps Approve, Decline or Allow here"
 BUTTON = "only the owner presses a button under a message here"
 TASK = "only the owner answers a task in a chat: clear the text box, or press home"
+CODE = "only the owner answers a permission request in a chat. If this is not one, end it with a full stop"
 UNREAD = ("this page's address cannot be read, so a signed-in 5dive page here may not be recognised. "
           "If this is one, press home: it is the owner's. Approve, Decline and Allow are refused here")
 BOUNDS = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
@@ -59,9 +61,29 @@ def is_yes(text):
         w == p or w.startswith(p + " ") or (p[0] >= "\u3000" and w.startswith(p)) for p in R["yes"])
 
 
+TASKS = "(?:%s)" % "|".join(R["task"])
+SAID = re.compile("%s ?[0-9]|(?:%s)$" % (TASKS, "|".join(s.replace("#", "(?:%s ?)?[0-9]+" % TASKS) for s in R["say"])))
+NAMED = re.compile(TASKS + "-[0-9]", re.I)
+ASKED = re.compile(r"[\s\ufeff]*(?:%s)[\s\ufeff]+[a-km-z]{5}[\s\ufeff]*" % "|".join(R["code"]), re.I)
+
+
+def sent(text):
+    """A text as it is, and as a chat app sends it: without the marks that only style it (**bold**)."""
+    # Telegram drops these characters from a message; the rest of them cannot be seen.
+    text = re.sub("[\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2069\u030a\u0333\u033f]", "", text or "")
+    return text, re.sub("[*_~|`]", "", re.sub(r"\[([^\[\]]*)\]\([^()]*\)", r"\1", text))
+
+
 def task(text):
-    """A line that starts with a task's number: sent to a bot, it answers the task."""
-    return any(re.match("(?:%s) ?[0-9]" % "|".join(R["task"]), words(line)) for line in (text or "").splitlines())
+    """A line that starts with a task's number, or a whole one from the list ("approve all"): sent to a bot, it answers a task."""
+    return any(SAID.match(words(part)) for t in sent(text) for part in [t] + t.splitlines())
+
+
+def answer(text):
+    """Why this may not be sent to a chat, or "". A task's number anywhere counts: the message can be shown as the owner's answer to it."""
+    if task(text) or any(NAMED.search(t) for t in sent(text)):
+        return TASK
+    return CODE if any(ASKED.fullmatch(part) for t in sent(text) for part in [t] + t.splitlines()) else ""
 
 
 def ask(text):
@@ -169,8 +191,9 @@ def replying(root, box):
 
 
 def draft(roots):
-    """A text box on the screen holds an answer to a task, ready to send."""
-    return any(task(b.text) or (words(b.text) and replying(r, b)) for r in roots if answers_here(r) for b in boxes(r))
+    """Why what a text box on the screen holds, ready to send, is the owner's to send, or ""."""
+    return next(filter(None, (answer(b.text) or (TASK if words(b.text) and replying(r, b) else "")
+                              for r in roots if answers_here(r) for b in boxes(r))), "")
 
 
 def under_message(under):
@@ -204,8 +227,9 @@ def tap(roots, x, y):
         if any(words(t) in R["name"] for n in under for t in (n.text, n.desc)):
             return APP_OPEN
     # The keyboard's own Send is in another window than the text.
-    if draft(roots) and not any(n.edit for n in under):
-        return TASK
+    why = draft(roots)
+    if why and not any(n.edit for n in under):
+        return why
     if not answers_here(root):
         return ""
     if any(is_yes(n.text) or is_yes(n.desc) for n in under if not n.edit):
@@ -230,7 +254,7 @@ def swipe(roots, x, y, x2, y2):
     a, b = tap(roots, x, y), tap(roots, x2, y2)
     if not a or not b:
         return ""
-    return a if a not in (BUTTON, TASK) or pressed(roots, x, y) is pressed(roots, x2, y2) else ""
+    return a if a not in (BUTTON, TASK, CODE) or pressed(roots, x, y) is pressed(roots, x2, y2) else ""
 
 
 def pressed(roots, x, y):
@@ -242,14 +266,19 @@ def pressed(roots, x, y):
 
 def typing(roots, text):
     for root in roots:
-        if answers_here(root) and (task(text) or any(task(b.text + text) or task(text + b.text) or replying(root, b) for b in boxes(root))):
-            return TASK
+        if answers_here(root):
+            why = answer(text)
+            for b in boxes(root):
+                why = why or answer(b.text + text) or answer(text + b.text) or (TASK if replying(root, b) else "")
+            if why:
+                return why
     return ""
 
 
 def enter(roots):
-    if draft(roots):
-        return TASK
+    why = draft(roots)
+    if why:
+        return why
     for root in roots:
         for n in root.all():
             if n.focus and not n.edit:

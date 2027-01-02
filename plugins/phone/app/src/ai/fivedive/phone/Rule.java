@@ -32,6 +32,7 @@ final class Rule {
 
     static final String BUTTON = "only the owner presses a button under a message here";
     static final String TASK = "only the owner answers a task in a chat: clear the text box, or press home";
+    static final String CODE = "only the owner answers a permission request in a chat. If this is not one, end it with a full stop";
 
     /** One control on the screen. */
     static final class Node {
@@ -46,6 +47,7 @@ final class Rule {
     }
 
     private final Map<String, List<String>> list = new HashMap<>();
+    private final Pattern said, named, asked;
 
     Rule(InputStream in) throws IOException {
         BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
@@ -54,6 +56,10 @@ final class Rule {
             int i = s.indexOf(' ');
             if (i > 0 && !s.startsWith("#")) list.computeIfAbsent(s.substring(0, i), k -> new ArrayList<>()).add(s.substring(i + 1).trim());
         }
+        String tasks = "(?:" + String.join("|", of("task")) + ")";
+        said = Pattern.compile("^(?:" + tasks + " ?[0-9]|(?:" + String.join("|", of("say")).replace("#", "(?:" + tasks + " ?)?[0-9]+") + ")$)");
+        named = Pattern.compile(tasks + "-[0-9]", Pattern.CASE_INSENSITIVE);
+        asked = Pattern.compile("[\\s\\ufeff]*(?:" + String.join("|", of("code")) + ")[\\s\\ufeff]+[a-km-z]{5}[\\s\\ufeff]*", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CHARACTER_CLASS);
     }
 
     List<String> of(String kind) { return list.getOrDefault(kind, Collections.emptyList()); }
@@ -79,11 +85,25 @@ final class Rule {
         return false;
     }
 
-    /** A line that starts with a task's number: sent to a bot, it answers the task. */
+    /** A text as it is, and as a chat app sends it: without the marks that only style it (**bold**). Each whole, then by line. */
+    private static List<String> sent(String text) {
+        // Telegram drops these characters from a message; the rest of them cannot be seen.
+        text = text.replaceAll("[\\u00ad\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u2069\\u030a\\u0333\\u033f]", "");
+        List<String> o = new ArrayList<>();
+        for (String t : new String[] {text, text.replaceAll("\\[([^\\[\\]]*)\\]\\([^()]*\\)", "$1").replaceAll("[*_~|`]", "")}) { o.add(t); Collections.addAll(o, t.split("\\R")); }
+        return o;
+    }
+    /** A line that starts with a task's number, or a whole one from the list ("approve all"): sent to a bot, it answers a task. */
     boolean task(String text) {
-        Pattern p = Pattern.compile("^(?:" + String.join("|", of("task")) + ") ?[0-9]");
-        for (String line : text.split("\\R")) if (p.matcher(words(line)).find()) return true;
+        for (String t : sent(text)) if (said.matcher(words(t)).find()) return true;
         return false;
+    }
+    /** Why this may not be sent to a chat, or "". A task's number anywhere counts: the message can be shown as the owner's answer to it. */
+    String answer(String text) {
+        if (task(text)) return TASK;
+        for (String t : sent(text)) if (named.matcher(t).find()) return TASK;
+        for (String t : sent(text)) if (asked.matcher(t).matches()) return CODE;
+        return "";
     }
     /** The first line of an ask, as the bot writes it: [DIVE-12]. */
     private boolean ask(Node n) {
@@ -185,10 +205,14 @@ final class Rule {
         for (Node n : root.all()) if (!n.edit && n.b - n.t <= high && box.t - 3 * high <= n.t && n.b <= box.b && ask(n)) return true;
         return false;
     }
-    /** A text box on the screen holds an answer to a task, ready to send. */
-    private boolean draft(List<Node> roots) {
-        for (Node r : roots) if (answersHere(r)) for (Node b : boxes(r)) if (task(b.text) || (!words(b.text).isEmpty() && replying(r, b))) return true;
-        return false;
+    /** Why what a text box on the screen holds, ready to send, is the owner's to send, or "". */
+    private String draft(List<Node> roots) {
+        for (Node r : roots) if (answersHere(r)) for (Node b : boxes(r)) {
+            String why = answer(b.text);
+            if (!why.isEmpty()) return why;
+            if (!words(b.text).isEmpty() && replying(r, b)) return TASK;
+        }
+        return "";
     }
     /** A button that is part of a control with words of its own: a message and its buttons. */
     private static boolean underMessage(List<Node> under) {
@@ -216,7 +240,8 @@ final class Rule {
         // The keyboard's own Send is in another window than the text.
         boolean box = false;
         for (Node n : under) box |= n.edit;
-        if (!box && draft(roots)) return TASK;
+        String held = draft(roots);
+        if (!box && !held.isEmpty()) return held;
         if (!answersHere(root)) return "";
         String why = yesAt(under);
         if (!why.isEmpty()) return why;
@@ -247,7 +272,7 @@ final class Rule {
     String swipe(List<Node> roots, int x, int y, int x2, int y2) {
         String a = tap(roots, x, y);
         if (a.isEmpty() || tap(roots, x2, y2).isEmpty()) return "";
-        return !(a.equals(BUTTON) || a.equals(TASK)) || pressed(roots, x, y) == pressed(roots, x2, y2) ? a : "";
+        return !(a.equals(BUTTON) || a.equals(TASK) || a.equals(CODE)) || pressed(roots, x, y) == pressed(roots, x2, y2) ? a : "";
     }
     /** The smallest control under a point, or null. */
     private static Node pressed(List<Node> roots, int x, int y) {
@@ -263,14 +288,20 @@ final class Rule {
 
     String type(List<Node> roots, String text) {
         for (Node r : roots) if (answersHere(r)) {
-            if (task(text)) return TASK;
-            for (Node b : boxes(r)) if (task(b.text + text) || task(text + b.text) || replying(r, b)) return TASK;
+            String why = answer(text);
+            for (Node b : boxes(r)) {
+                if (why.isEmpty()) why = answer(b.text + text);
+                if (why.isEmpty()) why = answer(text + b.text);
+                if (why.isEmpty() && replying(r, b)) why = TASK;
+            }
+            if (!why.isEmpty()) return why;
         }
         return "";
     }
 
     String enter(List<Node> roots) {
-        if (draft(roots)) return TASK;
+        String held = draft(roots);
+        if (!held.isEmpty()) return held;
         for (Node root : roots) for (Node n : root.all()) if (n.focus && !n.edit) {
             String why = tap(Collections.singletonList(root), (n.l + n.r) / 2, (n.t + n.b) / 2);
             if (!why.isEmpty()) return why;
